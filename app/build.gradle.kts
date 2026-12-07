@@ -1,13 +1,13 @@
-val hfCallerServiceBaseUrl = providers.gradleProperty("hfCallerServiceBaseUrl")
-    .orElse(providers.environmentVariable("HF_CALLER_SERVICE_BASE_URL"))
-    .getOrElse("")
-val escapedServiceBaseUrl = hfCallerServiceBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val hfCallerServiceBaseUrl = providers.gradleProperty("hfCallerServiceBaseUrl")
+    .orElse(providers.environmentVariable("HF_CALLER_SERVICE_BASE_URL"))
+    .getOrElse("")
+val escapedServiceBaseUrl = hfCallerServiceBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "com.hfcaller"
