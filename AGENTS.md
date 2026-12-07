@@ -2,7 +2,7 @@
 
 ## Project mission
 
-Maintain HF_Caller as a private, direct Android-to-Android communication app. It currently supports one-to-one text messages, images, voice calls, device pairing by exchanged invitation codes, and encrypted local/Google Drive backups.
+Maintain HF_Caller as a privacy-focused, direct Android-to-Android communication app. It currently supports one-to-one text messages, images, voice calls, device pairing by exchanged invitation codes, and encrypted local/Google Drive backups.
 
 Treat the current README and working implementation as the product contract. Do not replace the app architecture or remove working capabilities merely to simplify a change.
 
@@ -29,7 +29,7 @@ Treat the current README and working implementation as the product contract. Do 
    `./gradlew :app:connectedDebugAndroidTest`
 6. For device-dependent features, explicitly report what still requires two physical phones. At minimum, validate pairing, rejection of an untrusted identity, text and image transfer, voice calls, retry after a network interruption, local backup/restore, and Google Drive backup/restore.
 7. Inspect the diff for security, privacy, data-loss, and compatibility regressions before committing. Report actual test results; never claim that an emulator or physical-device test ran if it did not.
-8. Push tested work to the working branch and open or update a pull request to `main). Merge only after required checks pass and the change is safe.
+8. Push tested work to the working branch and open or update a pull request to `main`. Merge only after required checks pass and the change is safe.
 9. Keep preview builds clearly marked as drafts. Do not publish a stable release, sign a production APK, or change release visibility without explicit owner approval.
 
 ## Completion report
