@@ -147,16 +147,17 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
                             } else {
+                                val activeNumber = requireNotNull(number)
                                 CallerHome(
                                     name = ownName.ifBlank { "HF_Caller" },
-                                    ownNumber = number!!,
+                                    ownNumber = activeNumber,
                                     pin = identity.pin,
                                     connection = connection,
                                     store = store,
                                     share = ::shareText
                                 ) { linked, select, pair ->
                                     ContactsScreen(
-                                        ownNumber = number,
+                                        ownNumber = activeNumber,
                                         linked = linked,
                                         select = select,
                                         pair = pair,
