@@ -24,13 +24,17 @@ Response:
 
 The server validates E.164 numbers, applies per-IP and per-number rate limits, sends the code through the owner-approved SMS verification provider, and stores only challenge metadata needed to verify it. Never log the code. Return generic responses that do not reveal whether an account already exists.
 
-### 2. Confirm SMS verification
+### 2. Confirm SMS verification and register the display name
 
 POST /v1/phone/verification/confirm
 
 Request:
 
-    { "challengeId": "opaque-random-id", "code": "123456" }
+    {
+      "challengeId": "opaque-random-id",
+      "code": "123456",
+      "displayName": "Contact"
+    }
 
 Response:
 
@@ -41,7 +45,7 @@ Response:
       "expiresInSeconds": 3600
     }
 
-Tokens must be random, scoped to this app, stored server-side as hashes where practical, rotated on refresh and revocable. Bind the verified phone number to the challenge; never accept a phone number supplied separately during confirmation.
+The server binds the verified phone number to the challenge, stores the sanitized display name, and issues the session only after successful verification. Never accept a phone number supplied separately during confirmation. Tokens must be random, scoped to this app, stored server-side as hashes where practical, rotated on refresh and revocable.
 
 ### 3. Refresh session
 
