@@ -56,6 +56,21 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         isForeground = true
         runtime.connection.foreground = true
+        ensureBackgroundService()
+    }
+
+    private fun ensureBackgroundService() {
+        val number = getSharedPreferences("profile", MODE_PRIVATE).getString("number", null) ?: return
+        val verified = sessionStore.load()?.phoneNumber == number
+        val localDebug = BuildConfig.DEBUG && PhoneServiceClient.configured() == null
+        if ((verified || localDebug) && !ConnectionForegroundService.isRunning) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    this,
+                    Intent(this, ConnectionForegroundService::class.java)
+                )
+            }
+        }
     }
 
     override fun onStop() {
@@ -87,7 +102,7 @@ class MainActivity : ComponentActivity() {
                 val backgroundReceivingEnabled = ownNumber != null &&
                     (session?.phoneNumber == ownNumber || (BuildConfig.DEBUG && serviceClient == null))
                 val serviceIntent = Intent(this@MainActivity, ConnectionForegroundService::class.java)
-                if (backgroundReceivingEnabled) {
+                if (backgroundReceivingEnabled && !ConnectionForegroundService.isRunning) {
                     if (
                         Build.VERSION.SDK_INT >= 33 &&
                         checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
