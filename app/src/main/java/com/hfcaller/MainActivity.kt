@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(ownNumber, session?.accessToken) {
                 val backgroundReceivingEnabled = ownNumber != null &&
-                    (session?.phoneNumber == ownNumber || BuildConfig.DEBUG)
+                    (session?.phoneNumber == ownNumber || (BuildConfig.DEBUG && serviceClient == null))
                 val serviceIntent = Intent(this@MainActivity, ConnectionForegroundService::class.java)
                 if (backgroundReceivingEnabled) {
                     if (
@@ -294,6 +294,11 @@ class MainActivity : ComponentActivity() {
         } else {
             Text("يُرسل إلى خدمة الحسابات الرقم الذي تختار البحث عنه فقط، وليس دفتر جهات الاتصال كاملًا.")
         }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Text("اسمح بإشعارات HF_Caller لاستقبال تنبيه المكالمات عندما يكون التطبيق بالخلفية.")
+        }
         if (!granted) {
             Button(onClick = { requestPermission.launch(permission) }) {
                 Text("عرض جهات اتصال الهاتف")
@@ -440,7 +445,7 @@ private fun ProfileForm(
                     status = ""
                     scope.launch {
                         try {
-                            val verified = api.verifySms(current, code)
+                            val verified = api.verifySms(current, code, name.trim())
                             saveVerified(name.trim(), verified)
                         } catch (failure: Exception) {
                             status = failure.message ?: "رمز التحقق غير صالح أو انتهت صلاحيته."
