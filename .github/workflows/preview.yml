@@ -2,20 +2,41 @@ name: Build draft Android preview
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/preview.yml'
+      - 'app/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
   push:
     branches: [main]
     paths:
-      - .github/workflows/preview.yml
+      - '.github/workflows/preview.yml'
+      - 'app/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
 
 permissions:
   contents: read
 
+concurrency:
+  group: hf-caller-preview-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  build:
-    if: github.ref == 'refs/heads/main'
+  verify:
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -28,12 +49,32 @@ jobs:
         with:
           packages: platforms;android-35 build-tools;34.0.0
       - name: Build and verify
-        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Upload preview APK artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: hf-caller-preview-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  attach-preview:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: hf-caller-preview-apk
+          path: dist
       - name: Attach APK to the existing draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           test "$(gh release view v0.1.1-preview --json isDraft --jq .isDraft)" = true
-          cp app/build/outputs/apk/debug/app-debug.apk HF_Caller-0.1.1-preview.apk
-          gh release upload v0.1.1-preview HF_Caller-0.1.1-preview.apk
+          cp dist/app-debug.apk HF_Caller-0.1.1-preview.apk
+          gh release upload v0.1.1-preview HF_Caller-0.1.1-preview.apk --clobber
