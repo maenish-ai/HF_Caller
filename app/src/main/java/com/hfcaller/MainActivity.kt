@@ -149,9 +149,10 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text("HF_Caller", style = MaterialTheme.typography.headlineMedium)
                             val number = ownNumber
+                            val currentSession = session
                             val needsRegistration = number == null ||
-                                (session == null && (!BuildConfig.DEBUG || serviceClient != null)) ||
-                                (session != null && session.phoneNumber != number)
+                                (currentSession == null && (!BuildConfig.DEBUG || serviceClient != null)) ||
+                                (currentSession != null && currentSession.phoneNumber != number)
                             if (needsRegistration) {
                                 ProfileForm(
                                     api = serviceClient,
@@ -194,7 +195,7 @@ class MainActivity : ComponentActivity() {
                                         linked = linked,
                                         select = select,
                                         pair = pair,
-                                        sessionToken = session?.accessToken,
+                                        sessionToken = currentSession?.accessToken,
                                         api = serviceClient
                                     )
                                 }
