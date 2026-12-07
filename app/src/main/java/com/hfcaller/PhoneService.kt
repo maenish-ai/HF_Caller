@@ -27,10 +27,7 @@ internal data class PhoneSession(
 
 internal class PhoneServiceException(message: String) : IOException(message)
 
-/**
- * HTTPS-only adapter for the account service. The service handles phone verification,
- * account discovery and call coordination metadata only; it never receives chat content.
- */
+/** HTTPS-only adapter for account verification and selected-number directory lookup. */
 internal class PhoneServiceClient(baseUrl: String) {
     private val root: String
 
@@ -56,11 +53,15 @@ internal class PhoneServiceClient(baseUrl: String) {
         return SmsChallenge(id, phoneNumber, now + expires * 1000, now + resend * 1000)
     }
 
-    suspend fun verifySms(challenge: SmsChallenge, code: String): PhoneSession {
+    suspend fun verifySms(challenge: SmsChallenge, code: String, displayName: String): PhoneSession {
         require(code.matches(Regex("[0-9]{4,8}")))
+        require(displayName.isNotBlank() && displayName.length <= 100)
         val response = post(
             "/v1/phone/verification/confirm",
-            JSONObject().put("challengeId", challenge.id).put("code", code)
+            JSONObject()
+                .put("challengeId", challenge.id)
+                .put("code", code)
+                .put("displayName", displayName.trim())
         )
         val session = readSession(response)
         require(session.phoneNumber == challenge.phoneNumber)
@@ -126,8 +127,12 @@ internal class PhoneServiceClient(baseUrl: String) {
                 connection.setRequestProperty("User-Agent", "HF_Caller")
                 if (bearer != null) connection.setRequestProperty("Authorization", "Bearer " + bearer)
                 val bytes = body.toString().toByteArray(Charsets.UTF_8)
-                connection.setFixedLengthStreamingMode(bytes.size)
-                connection.outputStream.use { it.write(bytes) }
+                try {
+                    connection.setFixedLengthStreamingMode(bytes.size)
+                    connection.outputStream.use { it.write(bytes) }
+                } finally {
+                    bytes.fill(0)
+                }
                 val status = connection.responseCode
                 if (status !in 200..299) {
                     throw PhoneServiceException("خدمة الحسابات رفضت الطلب (HTTP " + status + ").")
@@ -178,7 +183,7 @@ internal object DirectoryLookupPolicy {
 
     fun validate(phoneNumbers: Collection<String>): List<String> {
         require(phoneNumbers.isNotEmpty() && phoneNumbers.size <= MAX_NUMBERS_PER_REQUEST)
-        val values = phoneNumbers.map(String::trim)
+        val values = phoneNumbers.map { it.trim() }
         require(values.all { it.matches(Regex("^\\+[1-9][0-9]{7,14}$")) })
         return values.distinct()
     }
