@@ -1,0 +1,334 @@
+package com.hfcaller
+
+import android.annotation.SuppressLint
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.Closeable
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
+import javax.net.ssl.SSLSocket
+
+internal class DirectConnection(
+    private val identity: PeerIdentity,
+    private val store: ChatStore
+) : Closeable {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sockets = ConcurrentHashMap.newKeySet<SSLSocket>()
+    private val sending = ConcurrentHashMap.newKeySet<String>()
+    private val connectionSlots = Semaphore(8)
+    private val lock = Any()
+    @Volatile private var listener: ServerSocket? = null
+    @Volatile private var closed = false
+    @Volatile var foreground = false
+    private var active: SSLSocket? = null
+    val updates = MutableStateFlow(0)
+    val available = MutableStateFlow<Boolean?>(null)
+    val status = MutableStateFlow("")
+    val incoming = MutableStateFlow<IncomingCall?>(null)
+    val inCall = MutableStateFlow(false)
+
+    data class IncomingCall(val peer: Peer, val answer: CompletableDeferred<Boolean>)
+
+    fun start() {
+        scope.launch {
+            val context = identity.context { pin -> store.peers().any { it.pin == pin } }
+            try {
+                context.serverSocketFactory.createServerSocket().use { server ->
+                    synchronized(lock) {
+                        if (closed) return@launch
+                        server.reuseAddress = true
+                        server.bind(InetSocketAddress(CALLER_PORT))
+                        listener = server
+                    }
+                    available.value = true
+                    while (!closed) {
+                        val socket = server.accept() as SSLSocket
+                        synchronized(lock) {
+                            if (closed || !connectionSlots.tryAcquire()) socket.close()
+                            else {
+                                sockets.add(socket)
+                                scope.launch {
+                                    try {
+                                        socket.use(::receive)
+                                    } catch (_: Exception) {
+                                        // Invalid or disconnected peers cannot stop the listener.
+                                    } finally {
+                                        sockets.remove(socket)
+                                        connectionSlots.release()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: IOException) {
+                if (!closed) available.value = false
+            }
+        }
+    }
+
+    fun send(peer: Peer) {
+        if (!sending.add(peer.pin)) return
+        scope.launch {
+            try {
+                while (true) {
+                    val pending = store.pending(peer.pin)
+                    if (pending.isEmpty()) break
+                    withPeer(peer) { socket ->
+                        val output = DataOutputStream(socket.outputStream)
+                        val input = DataInputStream(socket.inputStream)
+                        output.writeInt(MAGIC)
+                        output.writeByte(TRANSFER)
+                        output.writeInt(pending.size)
+                        output.flush()
+                        for (message in pending) {
+                            output.writeUTF(message.id)
+                            output.writeByte(message.kind)
+                            output.writeInt(message.bytes.size)
+                            output.write(message.bytes)
+                            output.flush()
+                            check(input.readUnsignedByte() == ACCEPTED)
+                            store.acknowledge(message)
+                            refresh()
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                if (!closed) status.value = "بقيت الرسائل معلّقة. تأكد من عنوان الهاتف الآخر وأن التطبيق مفتوح."
+            } finally {
+                sending.remove(peer.pin)
+            }
+        }
+    }
+
+    fun call(peer: Peer) {
+        scope.launch {
+            try {
+                withPeer(peer) { socket ->
+                    if (!claim(socket)) return@withPeer
+                    try {
+                        socket.soTimeout = RING_TIMEOUT + 5_000
+                        val output = DataOutputStream(socket.outputStream)
+                        output.writeInt(MAGIC)
+                        output.writeByte(CALL)
+                        output.flush()
+                        status.value = "جارٍ الاتصال بـ ${peer.name}…"
+                        val answer = DataInputStream(socket.inputStream).readUnsignedByte()
+                        if (answer == ACCEPTED) {
+                            status.value = "مكالمة مع ${peer.name}"
+                            audio(socket)
+                        } else status.value = "لم تُقبل المكالمة."
+                    } finally {
+                        release(socket)
+                    }
+                }
+            } catch (_: Exception) {
+                if (!closed) status.value = "انتهت المكالمة أو تعذّر الاتصال."
+            }
+        }
+    }
+
+    private inline fun withPeer(peer: Peer, action: (SSLSocket) -> Unit) {
+        val socket = connect(peer)
+        try {
+            socket.use(action)
+        } finally {
+            sockets.remove(socket)
+        }
+    }
+
+    private fun connect(peer: Peer): SSLSocket {
+        val factory = identity.context { it == peer.pin }.socketFactory
+        val socket = factory.createSocket() as SSLSocket
+        synchronized(lock) {
+            if (closed) {
+                socket.close()
+                throw IOException("Connection stopped")
+            }
+            sockets.add(socket)
+        }
+        try {
+            socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+            socket.tcpNoDelay = true
+            socket.soTimeout = 10_000
+            socket.connect(InetSocketAddress(peer.host, CALLER_PORT), 5_000)
+            socket.startHandshake()
+            return socket
+        } catch (failure: Exception) {
+            socket.close()
+            throw failure
+        } finally {
+            if (socket.isClosed) sockets.remove(socket)
+        }
+    }
+
+    private fun receive(socket: SSLSocket) {
+        socket.needClientAuth = true
+        socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+        socket.soTimeout = 10_000
+        socket.tcpNoDelay = true
+        socket.startHandshake()
+        val certificate = socket.session.peerCertificates.first() as java.security.cert.X509Certificate
+        val pin = PeerIdentity.fingerprint(certificate)
+        val peer = store.peers().firstOrNull { it.pin == pin } ?: return
+        val input = DataInputStream(socket.inputStream)
+        val output = DataOutputStream(socket.outputStream)
+        require(input.readInt() == MAGIC)
+        when (input.readUnsignedByte()) {
+            TRANSFER -> {
+                val count = input.readInt()
+                require(count in 1..25)
+                repeat(count) {
+                    val id = UUID.fromString(input.readUTF()).toString()
+                    val kind = input.readUnsignedByte()
+                    val size = input.readInt()
+                    require((kind == TEXT && size in 1..MAX_TEXT) || (kind == IMAGE && size in 1..MAX_IMAGE))
+                    val bytes = ByteArray(size).apply { input.readFully(this) }
+                    store.receive(pin, id, kind, bytes)
+                    output.writeByte(ACCEPTED)
+                    output.flush()
+                    refresh()
+                }
+            }
+            CALL -> {
+                if (!claim(socket)) {
+                    output.writeByte(REJECTED)
+                    output.flush()
+                    return
+                }
+                val request = IncomingCall(peer, CompletableDeferred())
+                incoming.value = request
+                try {
+                    val accepted = runBlocking { withTimeoutOrNull(RING_TIMEOUT.toLong()) { request.answer.await() } } == true
+                    incoming.compareAndSet(request, null)
+                    output.writeByte(if (accepted && foreground) ACCEPTED else REJECTED)
+                    output.flush()
+                    if (accepted && foreground) {
+                        status.value = "مكالمة مع ${peer.name}"
+                        audio(socket)
+                    }
+                } finally {
+                    incoming.compareAndSet(request, null)
+                    release(socket)
+                    if (!closed) status.value = "انتهت المكالمة."
+                }
+            }
+        }
+    }
+
+    private fun claim(socket: SSLSocket): Boolean = synchronized(lock) {
+        if (active != null || closed || !foreground) return@synchronized false
+        active = socket
+        inCall.value = true
+        true
+    }
+
+    private fun release(socket: SSLSocket) {
+        synchronized(lock) {
+            if (active == socket) {
+                active = null
+                inCall.value = false
+            }
+        }
+    }
+
+    fun endCall() {
+        incoming.value?.answer?.complete(false)
+        scope.launch { synchronized(lock) { active }?.close() }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun audio(socket: SSLSocket) {
+        val rate = 16_000
+        val encoding = AudioFormat.ENCODING_PCM_16BIT
+        val inputBuffer = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, encoding)
+        val outputBuffer = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, encoding)
+        require(inputBuffer > 0 && outputBuffer > 0)
+        val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate,
+            AudioFormat.CHANNEL_IN_MONO, encoding, inputBuffer.coerceAtLeast(1280))
+        try {
+            val speaker = AudioTrack.Builder()
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).build())
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(encoding)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(outputBuffer.coerceAtLeast(1280)).build()
+            try {
+                socket.soTimeout = 12_000
+                val input = DataInputStream(socket.inputStream)
+                val output = socket.outputStream
+                recorder.startRecording()
+                speaker.play()
+                val writer = scope.launch {
+                    val bytes = ByteArray(640)
+                    try {
+                        while (!socket.isClosed) {
+                            val count = recorder.read(bytes, 0, bytes.size)
+                            if (count <= 0) break
+                            output.write(bytes, 0, count)
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        socket.close()
+                    }
+                }
+                try {
+                    val bytes = ByteArray(640)
+                    while (!socket.isClosed) {
+                        input.readFully(bytes)
+                        if (speaker.write(bytes, 0, bytes.size) < 0) break
+                    }
+                } finally {
+                    socket.close()
+                    runCatching { recorder.stop() }
+                    runBlocking { writer.join() }
+                }
+            } finally {
+                speaker.release()
+            }
+        } finally {
+            recorder.release()
+        }
+    }
+
+    fun refresh() = updates.update { it + 1 }
+
+    override fun close() {
+        synchronized(lock) {
+            closed = true
+            incoming.value?.answer?.complete(false)
+            runCatching { listener?.close() }
+            sockets.forEach { runCatching { it.close() } }
+        }
+        scope.cancel()
+    }
+
+    companion object {
+        const val TEXT = 1
+        const val IMAGE = 2
+        private const val MAGIC = 0x48464331
+        private const val TRANSFER = 1
+        private const val CALL = 2
+        private const val ACCEPTED = 1
+        private const val REJECTED = 0
+        private const val RING_TIMEOUT = 25_000
+    }
+}

@@ -1,0 +1,314 @@
+package com.hfcaller
+
+import android.Manifest
+import android.content.ContentResolver
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.net.Inet4Address
+import java.net.NetworkInterface
+
+@Composable
+internal fun CallerHome(
+    name: String,
+    ownNumber: String,
+    pin: String,
+    connection: DirectConnection,
+    store: ChatStore,
+    share: (String) -> Unit,
+    contacts: @Composable (List<Peer>, (Peer) -> Unit, (String) -> Unit) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val updates by connection.updates.collectAsState()
+    val listenerAvailable by connection.available.collectAsState()
+    val callActive by connection.inCall.collectAsState()
+    val incoming by connection.incoming.collectAsState()
+    val connectionStatus by connection.status.collectAsState()
+    var peers by remember { mutableStateOf(emptyList<Peer>()) }
+    var selectedNumber by rememberSaveable { mutableStateOf<String?>(null) }
+    var pairingNumber by rememberSaveable { mutableStateOf<String?>(null) }
+    var showingCode by rememberSaveable { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf("") }
+    val selected = peers.firstOrNull { it.number == selectedNumber }
+    val importImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val peer = selected
+        if (uri != null && peer != null) scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val bytes = loadImage(context.contentResolver, uri)
+                    store.queue(peer, DirectConnection.IMAGE, bytes)
+                }
+                connection.refresh()
+                connection.send(peer)
+            } catch (_: Exception) {
+                error = "تعذّر قراءة الصورة أو تصغيرها."
+            }
+        }
+    }
+    val microphone = Manifest.permission.RECORD_AUDIO
+    val acceptPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        incoming?.answer?.complete(granted)
+        if (!granted) error = "اسمح بالميكروفون لإجراء المكالمات."
+    }
+    val callPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) selected?.let(connection::call)
+        else error = "اسمح بالميكروفون لإجراء المكالمات."
+    }
+
+    LaunchedEffect(updates) {
+        peers = withContext(Dispatchers.IO) { store.peers() }
+    }
+    LaunchedEffect(connection) {
+        while (true) {
+            peers.forEach(connection::send)
+            delay(15_000)
+        }
+    }
+
+    BackHandler(selected != null) { selectedNumber = null }
+    if (listenerAvailable == false) Text("تعذّر استقبال الاتصالات على هذا الهاتف.")
+    if (connectionStatus.isNotBlank()) Text(connectionStatus)
+    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+    if (callActive && incoming == null) TextButton(onClick = connection::endCall) { Text("إنهاء المكالمة") }
+
+    if (selected == null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { showingCode = true }) { Text("رمز هاتفي") }
+            TextButton(onClick = { pairingNumber = "" }) { Text("ربط هاتف") }
+        }
+        BackupActions(store, connection::refresh)
+        contacts(peers, { selectedNumber = it.number }, { pairingNumber = it })
+    } else {
+        ChatScreen(
+            peer = selected,
+            updates = updates,
+            store = store,
+            back = { selectedNumber = null },
+            updateAddress = { pairingNumber = selected.number },
+            addImage = { importImage.launch("image/*") },
+            call = {
+                if (context.checkSelfPermission(microphone) == PackageManager.PERMISSION_GRANTED) connection.call(selected)
+                else callPermission.launch(microphone)
+            },
+            send = { body ->
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            store.queue(selected, DirectConnection.TEXT, body.toByteArray(Charsets.UTF_8))
+                        }
+                        connection.refresh()
+                        connection.send(selected)
+                    } catch (_: Exception) {
+                        error = "تعذّر حفظ الرسالة."
+                    }
+                }
+            },
+            unlink = {
+                scope.launch {
+                    withContext(Dispatchers.IO) { store.unlink(selected.number) }
+                    selectedNumber = null
+                    connection.refresh()
+                }
+            }
+        )
+    }
+
+    if (showingCode) {
+        var host by rememberSaveable { mutableStateOf("") }
+        LaunchedEffect(Unit) {
+            if (host.isBlank()) host = withContext(Dispatchers.IO) {
+                runCatching {
+                    NetworkInterface.getNetworkInterfaces().toList().asSequence()
+                        .filter { it.isUp && !it.isLoopback }
+                        .flatMap { it.inetAddresses.toList().asSequence() }
+                        .filterIsInstance<Inet4Address>().firstOrNull()?.hostAddress
+                }.getOrNull().orEmpty()
+            }
+        }
+        val validHost = runCatching { Peer.validatedHost(host) }.getOrNull()
+        AlertDialog(
+            onDismissRequest = { showingCode = false },
+            title = { Text("مشاركة رمز الهاتف") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("بادل الرمز مع الشخص عبر وسيلة تثق بها. على شبكة مشتركة استخدم عنوان الشبكة المحلية. من خارجها يلزم عنوان يمكن الوصول إليه.")
+                    OutlinedTextField(host, { host = it }, label = { Text("عنوان الهاتف") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                Button(enabled = validHost != null, onClick = {
+                    validHost?.let { share(Peer(name, ownNumber, it, pin).invitation()) }
+                }) { Text("مشاركة") }
+            },
+            dismissButton = { TextButton(onClick = { showingCode = false }) { Text("إغلاق") } }
+        )
+    }
+
+    pairingNumber?.let { expected ->
+        var code by rememberSaveable { mutableStateOf("") }
+        val candidate = remember(code, expected) {
+            runCatching { Peer.parse(code) }.getOrNull()
+                ?.takeIf { it.pin != pin && it.number != ownNumber && (expected.isEmpty() || it.number == expected) }
+        }
+        AlertDialog(
+            onDismissRequest = { pairingNumber = null },
+            title = { Text("ربط هاتف آخر") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("الصق الرمز الذي وصلك من الشخص مباشرة. عليه أن يضيف رمز هاتفك أيضًا.")
+                    OutlinedTextField(code, { code = it.take(4096) }, label = { Text("رمز الربط") }, maxLines = 3)
+                    if (candidate != null) Text("${candidate.name} · ${candidate.number}")
+                    else if (code.isNotBlank()) Text("الرمز غير صالح أو لا يطابق جهة الاتصال.")
+                }
+            },
+            confirmButton = {
+                Button(enabled = candidate != null, onClick = {
+                    val peer = candidate ?: return@Button
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { store.pair(peer) }
+                            connection.refresh()
+                            pairingNumber = null
+                            selectedNumber = peer.number
+                        } catch (_: Exception) {
+                            error = "تعذّر حفظ الربط. لإعادة ربط رقم بهاتف جديد، ألغِ الربط السابق أولًا."
+                            pairingNumber = null
+                        }
+                    }
+                }) { Text("تأكيد الربط") }
+            },
+            dismissButton = { TextButton(onClick = { pairingNumber = null }) { Text("إلغاء") } }
+        )
+    }
+
+    incoming?.let { request ->
+        AlertDialog(
+            onDismissRequest = { request.answer.complete(false) },
+            title = { Text("مكالمة واردة") },
+            text = { Text(request.peer.name) },
+            confirmButton = {
+                Button(onClick = {
+                    if (context.checkSelfPermission(microphone) == PackageManager.PERMISSION_GRANTED) request.answer.complete(true)
+                    else acceptPermission.launch(microphone)
+                }) { Text("قبول") }
+            },
+            dismissButton = { TextButton(onClick = { request.answer.complete(false) }) { Text("رفض") } }
+        )
+    }
+}
+
+@Composable
+private fun ChatScreen(
+    peer: Peer, updates: Int, store: ChatStore, back: () -> Unit,
+    updateAddress: () -> Unit, addImage: () -> Unit, call: () -> Unit,
+    send: (String) -> Unit, unlink: () -> Unit
+) {
+    var messages by remember(peer.pin) { mutableStateOf(emptyList<Message>()) }
+    var draft by rememberSaveable(peer.pin) { mutableStateOf("") }
+    var confirmUnlink by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(peer.pin, updates) {
+        messages = withContext(Dispatchers.IO) { store.messages(peer.pin) }
+    }
+    Row {
+        TextButton(onClick = back) { Text("رجوع") }
+        TextButton(onClick = call) { Text("اتصال صوتي") }
+        TextButton(onClick = updateAddress) { Text("تحديث الربط") }
+    }
+    Text(peer.name, style = MaterialTheme.typography.titleLarge)
+    LazyColumn(Modifier.heightIn(max = 340.dp), reverseLayout = true) {
+        items(messages.asReversed(), key = { "${it.outgoing}-${it.id}" }) { message ->
+            Column {
+                Text(if (message.outgoing) "أنت" else peer.name, style = MaterialTheme.typography.labelSmall)
+                if (message.kind == DirectConnection.TEXT) Text(String(message.bytes, Charsets.UTF_8))
+                else {
+                    val image = remember(message.id) { safeBitmap(message.bytes) }
+                    if (image != null) Image(image.asImageBitmap(), "صورة", Modifier.heightIn(max = 180.dp))
+                    else Text("تعذّر عرض الصورة.")
+                }
+                if (message.outgoing) Text(if (message.delivered) "تم التسليم" else "بانتظار التسليم", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+    OutlinedTextField(
+        draft, { draft = it.take(4000) }, modifier = Modifier.fillMaxWidth(),
+        label = { Text("اكتب رسالة") }, maxLines = 3
+    )
+    Row {
+        Button(enabled = draft.isNotBlank(), onClick = { send(draft); draft = "" }) { Text("إرسال") }
+        TextButton(onClick = addImage) { Text("إرسال صورة") }
+        TextButton(onClick = { confirmUnlink = true }) { Text("إلغاء الربط") }
+    }
+    if (confirmUnlink) AlertDialog(
+        onDismissRequest = { confirmUnlink = false },
+        title = { Text("إلغاء ربط الهاتف؟") },
+        text = { Text("يلزم تبادل رموز الربط مجددًا قبل الاتصال.") },
+        confirmButton = { TextButton(onClick = unlink) { Text("إلغاء الربط") } },
+        dismissButton = { TextButton(onClick = { confirmUnlink = false }) { Text("رجوع") } }
+    )
+}
+
+private fun loadImage(resolver: ContentResolver, uri: Uri): ByteArray {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    requireNotNull(resolver.openInputStream(uri)).use { BitmapFactory.decodeStream(it, null, options) }
+    require(options.outWidth > 0 && options.outHeight > 0)
+    options.inSampleSize = 1
+    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 1600) options.inSampleSize *= 2
+    options.inJustDecodeBounds = false
+    val bitmap = requireNotNull(resolver.openInputStream(uri)).use {
+        requireNotNull(BitmapFactory.decodeStream(it, null, options))
+    }
+    try {
+        for (quality in listOf(88, 70, 50, 30, 15)) {
+            val output = ByteArrayOutputStream()
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output))
+            if (output.size() <= MAX_IMAGE) return output.toByteArray()
+        }
+        error("Image exceeds limit")
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+private fun safeBitmap(bytes: ByteArray): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth !in 1..1600 || bounds.outHeight !in 1..1600) return null
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+}

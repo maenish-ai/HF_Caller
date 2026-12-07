@@ -1,0 +1,180 @@
+package com.hfcaller
+
+import android.content.Context
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import java.util.UUID
+
+internal const val MAX_IMAGE = 700_000
+internal const val MAX_TEXT = 16_384
+
+internal data class Message(
+    val id: String,
+    val peer: String,
+    val kind: Int,
+    val bytes: ByteArray,
+    val outgoing: Boolean,
+    val delivered: Boolean,
+    val time: Long
+)
+
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE peers (number TEXT PRIMARY KEY, pin TEXT UNIQUE NOT NULL, invitation TEXT NOT NULL)")
+        db.execSQL("""CREATE TABLE messages (
+            id TEXT NOT NULL, peer TEXT NOT NULL, kind INTEGER NOT NULL, bytes BLOB NOT NULL,
+            outgoing INTEGER NOT NULL, delivered INTEGER NOT NULL, time INTEGER NOT NULL,
+            PRIMARY KEY(peer, outgoing, id))""")
+        db.execSQL("CREATE INDEX messages_peer_time ON messages(peer, time)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) = Unit
+
+    fun peers(): List<Peer> = readableDatabase.rawQuery(
+        "SELECT invitation FROM peers ORDER BY number", null
+    ).use { cursor ->
+        buildList { while (cursor.moveToNext()) add(Peer.parse(cursor.getString(0))) }
+    }
+
+    fun pair(peer: Peer) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val existing = peers().firstOrNull { it.number == peer.number }
+            require(existing == null || existing.pin == peer.pin)
+            val values = ContentValues().apply {
+                put("number", peer.number)
+                put("pin", peer.pin)
+                put("invitation", peer.invitation())
+            }
+            if (existing == null) db.insertOrThrow("peers", null, values)
+            else db.update("peers", values, "number = ?", arrayOf(peer.number))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun unlink(number: String) {
+        writableDatabase.delete("peers", "number = ?", arrayOf(number))
+    }
+
+    fun queue(peer: Peer, kind: Int, bytes: ByteArray) {
+        insert(Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis()))
+    }
+
+    fun receive(pin: String, id: String, kind: Int, bytes: ByteArray) {
+        insert(Message(id, pin, kind, bytes, false, true, System.currentTimeMillis()))
+    }
+
+    private fun insert(message: Message) {
+        writableDatabase.insertWithOnConflict("messages", null, ContentValues().apply {
+            put("id", message.id)
+            put("peer", message.peer)
+            put("kind", message.kind)
+            put("bytes", message.bytes)
+            put("outgoing", message.outgoing)
+            put("delivered", message.delivered)
+            put("time", message.time)
+        }, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    fun acknowledge(message: Message) {
+        writableDatabase.update("messages", ContentValues().apply { put("delivered", true) },
+            "peer = ? AND id = ? AND outgoing = 1", arrayOf(message.peer, message.id))
+    }
+
+    fun messages(pin: String): List<Message> = query(
+        "WHERE peer = ? ORDER BY time DESC, rowid DESC LIMIT 30", arrayOf(pin)
+    ).asReversed()
+
+    fun pending(pin: String): List<Message> = query(
+        "WHERE peer = ? AND outgoing = 1 AND delivered = 0 ORDER BY time, rowid LIMIT 25", arrayOf(pin)
+    )
+
+    fun writeBackup(output: java.io.DataOutputStream, mode: Int) {
+        val db = readableDatabase
+        db.beginTransaction()
+        try {
+            peers().forEach {
+                output.writeByte(1)
+                output.writeUTF(it.invitation())
+            }
+            db.rawQuery(
+                "SELECT id, peer, kind, bytes, outgoing, delivered, time FROM messages WHERE kind = ? OR ? = 3 ORDER BY time",
+                arrayOf(mode.toString(), mode.toString())
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    output.writeByte(2)
+                    output.writeUTF(cursor.getString(0))
+                    output.writeUTF(cursor.getString(1))
+                    output.writeByte(cursor.getInt(2))
+                    output.writeBoolean(cursor.getInt(4) != 0)
+                    output.writeBoolean(cursor.getInt(5) != 0)
+                    output.writeLong(cursor.getLong(6))
+                    val bytes = cursor.getBlob(3)
+                    output.writeInt(bytes.size)
+                    output.write(bytes)
+                }
+            }
+            output.writeByte(0)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun restoreBackup(input: java.io.DataInputStream) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            var record = input.readUnsignedByte()
+            while (record != 0) {
+                when (record) {
+                    1 -> {
+                        val restored = Peer.parse(input.readUTF())
+                        val existing = peers().firstOrNull { it.number == restored.number || it.pin == restored.pin }
+                        if (existing == null) {
+                            db.insertOrThrow("peers", null, ContentValues().apply {
+                                put("number", restored.number)
+                                put("pin", restored.pin)
+                                put("invitation", restored.invitation())
+                            })
+                        }
+                    }
+                    2 -> {
+                        val id = UUID.fromString(input.readUTF()).toString()
+                        val peer = input.readUTF()
+                        require(peer.matches(Regex("[0-9a-f]{64}")))
+                        val kind = input.readUnsignedByte()
+                        val outgoing = input.readBoolean()
+                        val delivered = input.readBoolean()
+                        val time = input.readLong()
+                        val size = input.readInt()
+                        require((kind == 1 && size in 1..MAX_TEXT) || (kind == 2 && size in 1..MAX_IMAGE))
+                        val bytes = ByteArray(size).apply { input.readFully(this) }
+                        insert(Message(id, peer, kind, bytes, outgoing, delivered, time))
+                    }
+                    else -> error("Unknown record")
+                }
+                record = input.readUnsignedByte()
+            }
+            require(input.read() == -1)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun query(clause: String, arguments: Array<String>): List<Message> = readableDatabase.rawQuery(
+        "SELECT id, peer, kind, bytes, outgoing, delivered, time FROM messages $clause", arguments
+    ).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) add(Message(
+                cursor.getString(0), cursor.getString(1), cursor.getInt(2), cursor.getBlob(3),
+                cursor.getInt(4) != 0, cursor.getInt(5) != 0, cursor.getLong(6)
+            ))
+        }
+    }
+}
