@@ -3,6 +3,7 @@ package com.hfcaller
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -41,44 +42,39 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    private lateinit var identity: PeerIdentity
-    private lateinit var store: ChatStore
-    private lateinit var connection: DirectConnection
     private lateinit var sessionStore: PhoneSessionStore
+    private val runtime: HfCallerApplication
+        get() = application as HfCallerApplication
 
     override fun onStart() {
         super.onStart()
-        connection.foreground = true
+        isForeground = true
+        runtime.connection.foreground = true
     }
 
     override fun onStop() {
-        // Do not tear down an already-active outgoing call merely because the screen turns off.
-        // Incoming calls still require the app to be foregrounded until a call foreground service
-        // and notification-based answer flow are added.
-        connection.foreground = false
+        isForeground = false
+        if (!ConnectionForegroundService.isRunning) runtime.connection.foreground = false
         super.onStop()
-    }
-
-    override fun onDestroy() {
-        connection.close()
-        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        identity = PeerIdentity()
-        store = ChatStore(applicationContext)
-        connection = DirectConnection(identity, store).also { it.start() }
         sessionStore = PhoneSessionStore(applicationContext)
         val preferences = getSharedPreferences("profile", MODE_PRIVATE)
 
         setContent {
             val serviceClient = remember { PhoneServiceClient.configured() }
+            val notificationPermission = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { }
+            var notificationPrompted by rememberSaveable { mutableStateOf(false) }
             var ownNumber by rememberSaveable {
                 mutableStateOf(preferences.getString("number", null))
             }
@@ -86,6 +82,27 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(preferences.getString("name", "").orEmpty())
             }
             var session by remember { mutableStateOf(sessionStore.load()) }
+
+            LaunchedEffect(ownNumber, session?.accessToken) {
+                val backgroundReceivingEnabled = ownNumber != null &&
+                    (session?.phoneNumber == ownNumber || BuildConfig.DEBUG)
+                val serviceIntent = Intent(this@MainActivity, ConnectionForegroundService::class.java)
+                if (backgroundReceivingEnabled) {
+                    if (
+                        Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                        !notificationPrompted
+                    ) {
+                        notificationPrompted = true
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    runCatching {
+                        ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
+                    }
+                } else {
+                    stopService(serviceIntent)
+                }
+            }
 
             LaunchedEffect(session?.refreshToken, serviceClient) {
                 val current = session ?: return@LaunchedEffect
@@ -118,7 +135,8 @@ class MainActivity : ComponentActivity() {
                             Text("HF_Caller", style = MaterialTheme.typography.headlineMedium)
                             val number = ownNumber
                             val needsRegistration = number == null ||
-                                (session == null && (!BuildConfig.DEBUG || serviceClient != null))
+                                (session == null && (!BuildConfig.DEBUG || serviceClient != null)) ||
+                                (session != null && session.phoneNumber != number)
                             if (needsRegistration) {
                                 ProfileForm(
                                     api = serviceClient,
@@ -151,9 +169,9 @@ class MainActivity : ComponentActivity() {
                                 CallerHome(
                                     name = ownName.ifBlank { "HF_Caller" },
                                     ownNumber = activeNumber,
-                                    pin = identity.pin,
-                                    connection = connection,
-                                    store = store,
+                                    pin = runtime.identity.pin,
+                                    connection = runtime.connection,
+                                    store = runtime.store,
                                     share = ::shareText
                                 ) { linked, select, pair ->
                                     ContactsScreen(
@@ -202,7 +220,7 @@ class MainActivity : ComponentActivity() {
         ) { granted ->
             val peer = pendingCall
             pendingCall = null
-            if (granted && peer != null) connection.call(peer)
+            if (granted && peer != null) runtime.connection.call(peer)
         }
 
         LaunchedEffect(granted, ownNumber) {
@@ -221,7 +239,7 @@ class MainActivity : ComponentActivity() {
 
         fun callPeer(peer: Peer) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                connection.call(peer)
+                runtime.connection.call(peer)
             } else {
                 pendingCall = peer
                 callPermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -252,8 +270,8 @@ class MainActivity : ComponentActivity() {
                     if (found == null) {
                         lookupStatuses = lookupStatuses + (contact.number to "لا يوجد حساب مسجّل بهذا الرقم.")
                     } else {
-                        withContext(Dispatchers.IO) { store.pair(found) }
-                        connection.refresh()
+                        withContext(Dispatchers.IO) { runtime.store.pair(found) }
+                        runtime.connection.refresh()
                         lookupStatuses = lookupStatuses + (contact.number to "تم العثور على الحساب.")
                     }
                 } catch (failure: Exception) {
@@ -325,6 +343,12 @@ class MainActivity : ComponentActivity() {
             putExtra(Intent.EXTRA_TEXT, value)
         }
         startActivity(Intent.createChooser(intent, "مشاركة عبر HF_Caller"))
+    }
+
+    companion object {
+        @Volatile
+        var isForeground: Boolean = false
+            private set
     }
 }
 
