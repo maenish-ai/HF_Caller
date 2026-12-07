@@ -1,3 +1,8 @@
+val hfCallerServiceBaseUrl = providers.gradleProperty("hfCallerServiceBaseUrl")
+    .orElse(providers.environmentVariable("HF_CALLER_SERVICE_BASE_URL"))
+    .getOrElse("")
+val escapedServiceBaseUrl = hfCallerServiceBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -15,6 +20,7 @@ android {
         versionCode = 2
         versionName = "0.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "PHONE_SERVICE_BASE_URL", "\"$escapedServiceBaseUrl\"")
     }
 
     compileOptions {
@@ -28,6 +34,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
