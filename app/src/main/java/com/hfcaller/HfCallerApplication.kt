@@ -4,11 +4,11 @@ import android.app.Application
 
 /** Owns the peer identity, local database and socket listener for the process lifetime. */
 class HfCallerApplication : Application() {
-    lateinit var identity: PeerIdentity
+    internal lateinit var identity: PeerIdentity
         private set
-    lateinit var store: ChatStore
+    internal lateinit var store: ChatStore
         private set
-    lateinit var connection: DirectConnection
+    internal lateinit var connection: DirectConnection
         private set
 
     override fun onCreate() {
