@@ -1,0 +1,38 @@
+name: Build draft Android preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/preview.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and verify
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;34.0.0'
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Attach APK to the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(gh release view v0.1.0-preview --json isDraft --jq .isDraft)" = true
+          cp app/build/outputs/apk/debug/app-debug.apk HF_Caller-0.1.0-preview.apk
+          gh release upload v0.1.0-preview HF_Caller-0.1.0-preview.apk
