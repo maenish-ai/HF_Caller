@@ -52,7 +52,7 @@ internal data class Peer(val name: String, val number: String, val host: String,
     }
 }
 
-internal class PeerIdentity(private val alias: String = "hfcaller-peer-v1") {
+internal class PeerIdentity(private val alias: String = "hfcaller-peer-v2") {
     private val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     init {
@@ -61,7 +61,13 @@ internal class PeerIdentity(private val alias: String = "hfcaller-peer-v1") {
                 .apply {
                     initialize(
                         KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
-                            .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512)
+                            .setDigests(
+                                // Conscrypt delegates signing of a precomputed TLS digest.
+                                KeyProperties.DIGEST_NONE,
+                                KeyProperties.DIGEST_SHA256,
+                                KeyProperties.DIGEST_SHA384,
+                                KeyProperties.DIGEST_SHA512
+                            )
                             .build()
                     )
                 }.generateKeyPair()
