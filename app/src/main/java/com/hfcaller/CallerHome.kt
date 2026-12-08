@@ -58,7 +58,7 @@ internal fun CallerHome(
     val context = LocalContext.current
     val updates by connection.updates.collectAsState()
     val listenerAvailable by connection.available.collectAsState()
-    val callActive by connection.inCall.collectAsState()
+    val callActive by connection.callActive.collectAsState()
     val incoming by connection.incoming.collectAsState()
     val connectionStatus by connection.status.collectAsState()
     var peers by remember { mutableStateOf(emptyList<Peer>()) }

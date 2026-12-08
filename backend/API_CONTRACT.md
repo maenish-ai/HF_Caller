@@ -1,0 +1,147 @@
+# HF_Caller account-service API contract
+
+This service is deliberately separate from chat transport. It may handle phone verification, account discovery, device rendezvous and call-signalling metadata. It MUST NOT receive, store, proxy, inspect or log message bodies, images, audio, backup files, recovery phrases, private keys or OAuth tokens.
+
+The Android client accepts only an HTTPS base URL, disables redirects, bounds JSON responses to 64 KiB and never sends contact batches larger than ten numbers. The UI performs discovery only after the user taps the lookup action for a specific contact.
+
+## Required endpoints
+
+### 1. Start SMS verification
+
+POST /v1/phone/verification/start
+
+Request:
+
+    { "phoneNumber": "+962791234567" }
+
+Response:
+
+    {
+      "challengeId": "opaque-random-id",
+      "expiresInSeconds": 300,
+      "resendAfterSeconds": 60
+    }
+
+The server validates E.164 numbers, applies per-IP and per-number rate limits, sends the code through the owner-approved SMS verification provider, and stores only challenge metadata needed to verify it. Never log the code. Return generic responses that do not reveal whether an account already exists.
+
+### 2. Confirm SMS verification and register the display name
+
+POST /v1/phone/verification/confirm
+
+Request:
+
+    {
+      "challengeId": "opaque-random-id",
+      "code": "123456",
+      "displayName": "Contact"
+    }
+
+Response:
+
+    {
+      "phoneNumber": "+962791234567",
+      "accessToken": "opaque-short-lived-token",
+      "refreshToken": "opaque-rotating-refresh-token",
+      "expiresInSeconds": 3600
+    }
+
+The server binds the verified phone number to the challenge, stores the sanitized display name, and issues the session only after successful verification. Never accept a phone number supplied separately during confirmation. Tokens must be random, scoped to this app, stored server-side as hashes where practical, rotated on refresh and revocable.
+
+### 3. Refresh session
+
+POST /v1/session/refresh
+
+Request:
+
+    { "refreshToken": "opaque-rotating-refresh-token" }
+
+Return the same session response shape. Rotate refresh tokens and reject replayed or revoked tokens.
+
+### 4. Discover one or a small number of accounts
+
+POST /v1/directory/lookup
+
+Headers: Authorization: Bearer <accessToken>
+
+Request:
+
+    { "phoneNumbers": ["+962791234567"] }
+
+Response:
+
+    {
+      "matches": [
+        {
+          "phoneNumber": "+962791234567",
+          "displayName": "Contact",
+          "host": "203.0.113.10",
+          "publicKeySha256": "64-lowercase-hex-character-device-key-fingerprint"
+        }
+      ]
+    }
+
+Only return matches for requested numbers. The server must enforce limits independently of the Android client: maximum ten distinct numbers per request, per-account and per-IP rate limits, a daily discovery budget, abuse monitoring and generic empty results. Do not provide unrestricted prefix search, wildcard search, pagination over the phone directory or bulk export. Do not expose whether a number is registered through different status codes or verbose errors.
+
+Use an HMAC with a server-only secret or another reviewed privacy-preserving lookup design for indexed phone numbers. A plain unsalted hash of a phone number is not adequate protection against enumeration. Store only verified account data and currently published device metadata.
+
+### 5. Publish the current device
+
+POST /v1/devices/publish
+
+Headers: Authorization: Bearer <accessToken>
+
+Request:
+
+    {
+      "deviceId": "64-lowercase-hex-character-device-key-fingerprint",
+      "displayName": "My phone",
+      "host": "203.0.113.10",
+      "port": 41693,
+      "publicKeySha256": "64-lowercase-hex-character-device-key-fingerprint"
+    }
+
+Response:
+
+    {
+      "deviceId": "64-lowercase-hex-character-device-key-fingerprint",
+      "published": true,
+      "expiresInSeconds": 3600
+    }
+
+The authenticated account may publish only a device identifier derived from its public-key fingerprint, a sanitized display name, a user-confirmed reachable host, the fixed HF_Caller TCP port and the public-key fingerprint. Require `deviceId == publicKeySha256`; reject any port other than 41693. Publication is idempotent for the same account/device pair and replaces only that device's endpoint metadata. Do not infer that a private LAN address is reachable from the public internet. The app must clearly explain that users may need a reachable address or network port forwarding; it must not silently publish a guessed public endpoint.
+
+### 6. Unpublish a device
+
+DELETE /v1/devices/{deviceId}
+
+Headers: Authorization: Bearer <accessToken>
+
+The server verifies that the device belongs to the authenticated account and removes only that device's directory record. This endpoint is also required for a future explicit sign-out/device-removal flow. Revoking the account session must remain a separate operation.
+
+### 7. Call coordination metadata
+
+Call coordination may exchange short-lived call IDs, expiry, caller/callee device IDs and signalling metadata required to establish a direct encrypted connection. The service must not proxy media or chat traffic.
+
+If direct peer-to-peer connectivity across NATs is required, add a reviewed ICE/STUN design and decide explicitly whether a TURN relay is permitted; TURN would relay media and therefore changes the privacy and infrastructure contract. The current Android transport is direct TCP with mutual TLS and requires a reachable peer address.
+
+## Suggested initial abuse limits
+
+These are server-side starting defaults to validate with the SMS vendor and expected user base:
+
+- At most 3 SMS challenges per phone number per hour.
+- At most 5 code attempts per challenge.
+- At most 10 distinct directory numbers per request.
+- At most 30 distinct directory lookups per account per hour.
+- Apply additional IP/device throttling and temporary cooldowns after repeated failures.
+
+Do not rely on client-side throttling as a security boundary.
+
+## Deployment inputs required from the owner
+
+1. Approved SMS verification provider and accepted per-message / per-verification cost for Jordan and other target countries.
+2. HTTPS service hostname and hosting account/project. Keep provider credentials in server-side secret storage, never in the Android APK or Git.
+3. Google Cloud project, Android OAuth client for package com.hfcaller, and SHA-1 fingerprints for the actual signing certificate. Drive scope remains https://www.googleapis.com/auth/drive.appdata only.
+4. Release signing keystore supplied through a secure channel or owner-managed GitHub Actions secrets. Never commit the keystore or passwords.
+5. Two physical Android phones and access to one Wi-Fi network plus two separate networks for end-to-end call/message tests.
+
+Until these inputs are supplied and the service is deployed, SMS verification and server-backed discovery are integration-ready but not live. Debug builds may use the explicitly labelled local-only test path; release builds must not silently treat an unverified number as verified.

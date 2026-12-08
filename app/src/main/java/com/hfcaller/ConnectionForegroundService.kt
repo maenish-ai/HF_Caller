@@ -1,0 +1,248 @@
+package com.hfcaller
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+
+/**
+ * Keeps the direct listener alive while enabled and notifies the user about incoming calls.
+ * Audio and chat data continue to travel directly between the two phones.
+ */
+class ConnectionForegroundService : Service() {
+    private lateinit var connection: DirectConnection
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var observing = false
+    private var observingMessages = false
+
+    override fun onCreate() {
+        super.onCreate()
+        isRunning = true
+        connection = (application as HfCallerApplication).connection
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        connection.foreground = true
+        promote(activeCall = false, incoming = false)
+        if (!observing) {
+            observing = true
+            scope.launch {
+                combine(connection.incoming, connection.callActive) { incoming, callActive ->
+                    callActive to (incoming != null)
+                }.collect { state ->
+                    val activeCall = state.first
+                    val incoming = state.second
+                    if (activeCall) acquireWakeLock() else releaseWakeLock()
+                    if (incoming) showIncomingCallNotification(connection.incoming.value?.peer)
+                    else NotificationManagerCompat.from(this@ConnectionForegroundService).cancel(CALL_NOTIFICATION_ID)
+                    promote(activeCall, incoming)
+                }
+            }
+        }
+        if (!observingMessages) {
+            observingMessages = true
+            scope.launch {
+                connection.receivedMessages.collect { peer ->
+                    if (!MainActivity.isForeground) showMessageNotification(peer)
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun promote(activeCall: Boolean, incoming: Boolean) {
+        val openApp = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            this, 1, openApp, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.sym_action_call)
+            .setContentTitle("HF_Caller")
+            .setContentText(
+                if (activeCall) "مكالمة صوتية نشطة"
+                else "الاستقبال المباشر للمكالمات والرسائل يعمل"
+            )
+            .setContentIntent(openPending)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+
+        if (!activeCall && !incoming) {
+            val stopIntent = Intent(this, ConnectionForegroundService::class.java).setAction(ACTION_STOP)
+            val stopPending = PendingIntent.getService(
+                this, 2, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "إيقاف استقبال المكالمات",
+                stopPending
+            )
+        }
+
+        var serviceTypes = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && activeCall) {
+            serviceTypes = serviceTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, builder.build(), serviceTypes)
+    }
+
+    private fun showIncomingCallNotification(peer: Peer?) {
+        if (peer == null) return
+        val manager = NotificationManagerCompat.from(this)
+        if (!manager.areNotificationsEnabled()) return
+        val openApp = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            this, 4, openApp, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CALL_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.sym_action_call)
+            .setContentTitle("مكالمة واردة")
+            .setContentText("من " + peer.name)
+            .setContentIntent(pending)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        try {
+            manager.notify(CALL_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Notification permission can be revoked between the permission check and posting.
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "اتصال HF_Caller بالخلفية",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "حالة الاتصال المباشر في الخلفية"
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            val callChannel = NotificationChannel(
+                CALL_CHANNEL_ID,
+                "مكالمات HF_Caller الواردة",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "تنبيهات المكالمات الواردة"
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(callChannel)
+            val messageChannel = NotificationChannel(
+                MESSAGE_CHANNEL_ID,
+                "رسائل HF_Caller",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "تنبيهات الرسائل الواردة"
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(messageChannel)
+        }
+    }
+
+    private fun showMessageNotification(peer: Peer) {
+        val manager = NotificationManagerCompat.from(this)
+        if (!manager.areNotificationsEnabled()) return
+        val openApp = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            this, 3, openApp, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, MESSAGE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setContentTitle("رسالة جديدة")
+            .setContentText("من " + peer.name)
+            .setContentIntent(pending)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setGroup(MESSAGE_NOTIFICATION_GROUP)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        try {
+            manager.notify(MESSAGE_NOTIFICATION_ID xor peer.pin.hashCode(), notification)
+        } catch (_: SecurityException) {
+            // Notification permission can be revoked between the permission check and posting.
+        }
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HF_Caller:ActiveCall")
+            .apply {
+                setReferenceCounted(false)
+                acquire(MAX_CALL_WAKELOCK_MS)
+            }
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        if (!MainActivity.isForeground) connection.foreground = false
+        releaseWakeLock()
+        NotificationManagerCompat.from(this).cancel(CALL_NOTIFICATION_ID)
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        private const val CHANNEL_ID = "hfcaller_background"
+        private const val CALL_CHANNEL_ID = "hfcaller_incoming_calls"
+        private const val MESSAGE_CHANNEL_ID = "hfcaller_messages"
+        private const val NOTIFICATION_ID = 41693
+        private const val CALL_NOTIFICATION_ID = 41695
+        private const val MESSAGE_NOTIFICATION_ID = 41694
+        private const val MESSAGE_NOTIFICATION_GROUP = "hfcaller_messages"
+        private const val ACTION_STOP = "com.hfcaller.STOP_BACKGROUND_RECEIVING"
+        private const val MAX_CALL_WAKELOCK_MS = 4 * 60 * 60 * 1000L
+    }
+}

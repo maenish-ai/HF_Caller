@@ -2,23 +2,34 @@ package com.hfcaller
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.net.ServerSocket
 import java.security.KeyStore
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class DirectConnectionTest {
     @Test
-    fun pairedDevicesTransferTextAndImageButRejectANewIdentity() {
+    fun pairedDevicesTransferTextAndImageAndEmitIncomingMessageEventButRejectANewIdentity() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val sender = "sender-${UUID.randomUUID()}"
         val receiver = "receiver-${UUID.randomUUID()}"
         val stranger = "stranger-${UUID.randomUUID()}"
+        val testPort = ServerSocket(0).use { it.localPort }
+
         try {
             ChatStore(context, sender).use { sendingStore ->
                 ChatStore(context, receiver).use { receivingStore ->
@@ -27,28 +38,47 @@ class DirectConnectionTest {
                     val peer = Peer("Receiver", "+12025550114", "127.0.0.1", receivingIdentity.pin)
                     receivingStore.pair(Peer("Sender", "+12025550115", "127.0.0.1", sendingIdentity.pin))
                     sendingStore.pair(peer)
-                    DirectConnection(receivingIdentity, receivingStore).use { receivingConnection ->
+
+                    DirectConnection(receivingIdentity, receivingStore, testPort).use { receivingConnection ->
                         receivingConnection.start()
                         eventually { receivingConnection.available.value == true }
-                        val text = "مرحبًا".toByteArray()
-                        val image = byteArrayOf(1, 2, 3)
-                        sendingStore.queue(peer, DirectConnection.TEXT, text)
-                        sendingStore.queue(peer, DirectConnection.IMAGE, image)
-                        DirectConnection(PeerIdentity(stranger), sendingStore).use { denied ->
-                            denied.send(peer)
-                            eventually { denied.status.value.isNotEmpty() }
-                            assertTrue(receivingStore.messages(sendingIdentity.pin).isEmpty())
-                            assertEquals(2, sendingStore.pending(peer.pin).size)
+
+                        val incomingPeer = CompletableDeferred<Peer>()
+                        val messageObserver = CoroutineScope(Dispatchers.IO).launch(
+                            start = CoroutineStart.UNDISPATCHED
+                        ) {
+                            receivingConnection.receivedMessages.collect { incomingPeer.complete(it) }
                         }
-                        DirectConnection(sendingIdentity, sendingStore).use { sendingConnection ->
-                            sendingConnection.send(peer)
-                            eventually { sendingStore.pending(peer.pin).isEmpty() }
+                        try {
+                            val text = "مرحبًا".toByteArray()
+                            val image = byteArrayOf(1, 2, 3)
+                            sendingStore.queue(peer, DirectConnection.TEXT, text)
+                            sendingStore.queue(peer, DirectConnection.IMAGE, image)
+
+                            DirectConnection(PeerIdentity(stranger), sendingStore, testPort).use { denied ->
+                                denied.send(peer)
+                                eventually { denied.status.value.isNotEmpty() }
+                                assertTrue(receivingStore.messages(sendingIdentity.pin).isEmpty())
+                                assertEquals(2, sendingStore.pending(peer.pin).size)
+                            }
+
+                            DirectConnection(sendingIdentity, sendingStore, testPort).use { sendingConnection ->
+                                sendingConnection.send(peer)
+                                eventually { sendingStore.pending(peer.pin).isEmpty() }
+                            }
+
+                            val notifiedPeer = runBlocking {
+                                withTimeout(20_000L) { incomingPeer.await() }
+                            }
+                            assertEquals(sendingIdentity.pin, notifiedPeer.pin)
+                            val received = receivingStore.messages(sendingIdentity.pin)
+                            assertEquals(2, received.size)
+                            assertArrayEquals(text, received[0].bytes)
+                            assertArrayEquals(image, received[1].bytes)
+                            assertFalse(received[0].outgoing)
+                        } finally {
+                            messageObserver.cancel()
                         }
-                        val received = receivingStore.messages(sendingIdentity.pin)
-                        assertEquals(2, received.size)
-                        assertArrayEquals(text, received[0].bytes)
-                        assertArrayEquals(image, received[1].bytes)
-                        assertFalse(received[0].outgoing)
                     }
                 }
             }

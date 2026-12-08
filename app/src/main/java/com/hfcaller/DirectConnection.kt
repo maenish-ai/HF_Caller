@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -29,7 +30,8 @@ import javax.net.ssl.SSLSocket
 
 internal class DirectConnection(
     private val identity: PeerIdentity,
-    private val store: ChatStore
+    private val store: ChatStore,
+    private val port: Int = CALLER_PORT
 ) : Closeable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sockets = ConcurrentHashMap.newKeySet<SSLSocket>()
@@ -44,7 +46,8 @@ internal class DirectConnection(
     val available = MutableStateFlow<Boolean?>(null)
     val status = MutableStateFlow("")
     val incoming = MutableStateFlow<IncomingCall?>(null)
-    val inCall = MutableStateFlow(false)
+    val receivedMessages = MutableSharedFlow<Peer>(extraBufferCapacity = 16)
+    val callActive = MutableStateFlow(false)
 
     data class IncomingCall(val peer: Peer, val answer: CompletableDeferred<Boolean>)
 
@@ -56,7 +59,7 @@ internal class DirectConnection(
                     synchronized(lock) {
                         if (closed) return@launch
                         server.reuseAddress = true
-                        server.bind(InetSocketAddress(CALLER_PORT))
+                        server.bind(InetSocketAddress(port))
                         listener = server
                     }
                     available.value = true
@@ -134,6 +137,7 @@ internal class DirectConnection(
                         status.value = "جارٍ الاتصال بـ ${peer.name}…"
                         val answer = DataInputStream(socket.inputStream).readUnsignedByte()
                         if (answer == ACCEPTED) {
+                            callActive.value = true
                             status.value = "مكالمة مع ${peer.name}"
                             audio(socket)
                         } else status.value = "لم تُقبل المكالمة."
@@ -170,7 +174,7 @@ internal class DirectConnection(
             socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
             socket.tcpNoDelay = true
             socket.soTimeout = 10_000
-            socket.connect(InetSocketAddress(peer.host, CALLER_PORT), 5_000)
+            socket.connect(InetSocketAddress(peer.host, port), 5_000)
             socket.startHandshake()
             return socket
         } catch (failure: Exception) {
@@ -208,6 +212,7 @@ internal class DirectConnection(
                     output.flush()
                     refresh()
                 }
+                receivedMessages.tryEmit(peer)
             }
             CALL -> {
                 if (!claim(socket)) {
@@ -223,6 +228,7 @@ internal class DirectConnection(
                     output.writeByte(if (accepted && foreground) ACCEPTED else REJECTED)
                     output.flush()
                     if (accepted && foreground) {
+                        callActive.value = true
                         status.value = "مكالمة مع ${peer.name}"
                         audio(socket)
                     }
@@ -238,7 +244,6 @@ internal class DirectConnection(
     private fun claim(socket: SSLSocket): Boolean = synchronized(lock) {
         if (active != null || closed || !foreground) return@synchronized false
         active = socket
-        inCall.value = true
         true
     }
 
@@ -246,7 +251,7 @@ internal class DirectConnection(
         synchronized(lock) {
             if (active == socket) {
                 active = null
-                inCall.value = false
+                callActive.value = false
             }
         }
     }

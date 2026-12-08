@@ -3,7 +3,9 @@ package com.hfcaller
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -28,8 +30,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,40 +43,141 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val SESSION_REFRESH_WINDOW_MS = 5 * 60 * 1000L
+private const val SESSION_REFRESH_RETRY_MS = 60 * 1000L
+
 class MainActivity : ComponentActivity() {
-    private lateinit var identity: PeerIdentity
-    private lateinit var store: ChatStore
-    private lateinit var connection: DirectConnection
+    private lateinit var sessionStore: PhoneSessionStore
+    private val runtime: HfCallerApplication
+        get() = application as HfCallerApplication
 
     override fun onStart() {
         super.onStart()
-        connection.foreground = true
+        isForeground = true
+        runtime.connection.foreground = true
+        ensureBackgroundService()
+    }
+
+    private fun ensureBackgroundService() {
+        val number = getSharedPreferences("profile", MODE_PRIVATE).getString("number", null) ?: return
+        val verified = sessionStore.load()?.phoneNumber == number
+        val localDebug = BuildConfig.DEBUG && PhoneServiceClient.configured() == null
+        if ((verified || localDebug) && !ConnectionForegroundService.isRunning) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    this,
+                    Intent(this, ConnectionForegroundService::class.java)
+                )
+            }
+        }
     }
 
     override fun onStop() {
-        connection.foreground = false
-        connection.endCall()
+        isForeground = false
+        if (!ConnectionForegroundService.isRunning) runtime.connection.foreground = false
         super.onStop()
-    }
-
-    override fun onDestroy() {
-        connection.close()
-        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        identity = PeerIdentity()
-        store = ChatStore(applicationContext)
-        connection = DirectConnection(identity, store).also { it.start() }
+        sessionStore = PhoneSessionStore(applicationContext)
         val preferences = getSharedPreferences("profile", MODE_PRIVATE)
+
         setContent {
+            val serviceClient = remember { PhoneServiceClient.configured() }
+            val notificationPermission = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { }
+            var notificationPrompted by rememberSaveable { mutableStateOf(false) }
             var ownNumber by rememberSaveable {
                 mutableStateOf(preferences.getString("number", null))
             }
+            var ownName by rememberSaveable {
+                mutableStateOf(preferences.getString("name", "").orEmpty())
+            }
+            var session by remember { mutableStateOf(sessionStore.load()) }
+
+            LaunchedEffect(ownNumber, session?.accessToken) {
+                val backgroundReceivingEnabled = ownNumber != null &&
+                    (session?.phoneNumber == ownNumber || (BuildConfig.DEBUG && serviceClient == null))
+                val serviceIntent = Intent(this@MainActivity, ConnectionForegroundService::class.java)
+                if (backgroundReceivingEnabled && !ConnectionForegroundService.isRunning) {
+                    if (
+                        Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                        !notificationPrompted
+                    ) {
+                        notificationPrompted = true
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    runCatching {
+                        ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
+                    }
+                } else {
+                    stopService(serviceIntent)
+                }
+            }
+
+            LaunchedEffect(session?.refreshToken, session?.expiresAtMillis, serviceClient, ownNumber) {
+                val client = serviceClient ?: return@LaunchedEffect
+                while (true) {
+                    val current = sessionStore.load()
+                    if (current == null) {
+                        session = null
+                        break
+                    }
+                    if (current.phoneNumber != ownNumber) break
+
+                    val refreshAtMillis = current.expiresAtMillis - SESSION_REFRESH_WINDOW_MS
+                    val waitMillis = refreshAtMillis - System.currentTimeMillis()
+                    if (waitMillis > 0) delay(waitMillis)
+
+                    val latest = sessionStore.load()
+                    if (latest == null) {
+                        session = null
+                        break
+                    }
+                    if (latest.phoneNumber != current.phoneNumber) break
+                    if (latest.refreshToken != current.refreshToken ||
+                        latest.expiresAtMillis != current.expiresAtMillis
+                    ) {
+                        session = latest
+                        break
+                    }
+
+                    try {
+                        val refreshed = client.refreshSession(latest.refreshToken)
+                        if (refreshed.phoneNumber != latest.phoneNumber) {
+                            sessionStore.clear()
+                            session = null
+                            break
+                        }
+                        sessionStore.save(refreshed)
+                        session = refreshed
+                        break
+                    } catch (failure: PhoneServiceException) {
+                        if (SessionRefreshPolicy.shouldRevokeSession(failure.httpStatus)) {
+                            sessionStore.clear()
+                            session = null
+                            break
+                        }
+                        delay(SESSION_REFRESH_RETRY_MS)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Keep the encrypted session on temporary network or storage failures.
+                        delay(SESSION_REFRESH_RETRY_MS)
+                    }
+                }
+            }
+
             MaterialTheme(
                 colorScheme = lightColorScheme(
                     primary = Color(0xFF06675C),
@@ -87,24 +192,55 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text("HF_Caller", style = MaterialTheme.typography.headlineMedium)
                             val number = ownNumber
-                            if (number == null) {
-                                ProfileForm { name, canonical ->
-                                    preferences.edit()
-                                        .putString("name", name)
-                                        .putString("number", canonical)
-                                        .apply()
-                                    ownNumber = canonical
-                                }
+                            val currentSession = session
+                            val needsRegistration = number == null ||
+                                (currentSession == null && (!BuildConfig.DEBUG || serviceClient != null)) ||
+                                (currentSession != null && currentSession.phoneNumber != number)
+                            if (needsRegistration) {
+                                ProfileForm(
+                                    api = serviceClient,
+                                    initialName = ownName,
+                                    initialPhone = number,
+                                    allowLocalDebug = BuildConfig.DEBUG,
+                                    saveVerified = { verifiedName, verifiedSession ->
+                                        preferences.edit()
+                                            .putString("name", verifiedName)
+                                            .putString("number", verifiedSession.phoneNumber)
+                                            .apply()
+                                        sessionStore.save(verifiedSession)
+                                        ownName = verifiedName
+                                        ownNumber = verifiedSession.phoneNumber
+                                        session = verifiedSession
+                                    },
+                                    saveLocalDebug = { localName, canonical ->
+                                        preferences.edit()
+                                            .putString("name", localName)
+                                            .putString("number", canonical)
+                                            .apply()
+                                        sessionStore.clear()
+                                        ownName = localName
+                                        ownNumber = canonical
+                                        session = null
+                                    }
+                                )
                             } else {
+                                val activeNumber = requireNotNull(number)
                                 CallerHome(
-                                    name = preferences.getString("name", "HF_Caller").orEmpty(),
-                                    ownNumber = number,
-                                    pin = identity.pin,
-                                    connection = connection,
-                                    store = store,
+                                    name = ownName.ifBlank { "HF_Caller" },
+                                    ownNumber = activeNumber,
+                                    pin = runtime.identity.pin,
+                                    connection = runtime.connection,
+                                    store = runtime.store,
                                     share = ::shareText
                                 ) { linked, select, pair ->
-                                    ContactsScreen(number, linked, select, pair)
+                                    ContactsScreen(
+                                        ownNumber = activeNumber,
+                                        linked = linked,
+                                        select = select,
+                                        pair = pair,
+                                        sessionToken = currentSession?.accessToken,
+                                        api = serviceClient
+                                    )
                                 }
                             }
                         }
@@ -119,15 +255,32 @@ class MainActivity : ComponentActivity() {
         ownNumber: String,
         linked: List<Peer>,
         select: (Peer) -> Unit,
-        pair: (String) -> Unit
+        pair: (String) -> Unit,
+        sessionToken: String?,
+        api: PhoneServiceClient?
     ) {
         val permission = Manifest.permission.READ_CONTACTS
-        var granted by remember { mutableStateOf(checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) }
+        var granted by remember {
+            mutableStateOf(checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED)
+        }
         var contacts by remember { mutableStateOf(emptyList<PhoneContact>()) }
         var query by rememberSaveable { mutableStateOf("") }
+        var lookupStatuses by remember { mutableStateOf(emptyMap<String, String>()) }
+        var busyLookups by remember { mutableStateOf(emptySet<String>()) }
+        val lastLookups = remember { mutableStateMapOf<String, Long>() }
+        val scope = rememberCoroutineScope()
+        var pendingCall by remember { mutableStateOf<Peer?>(null) }
+
         val requestPermission = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted = it }
+        val callPermission = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            val peer = pendingCall
+            pendingCall = null
+            if (granted && peer != null) runtime.connection.call(peer)
+        }
 
         LaunchedEffect(granted, ownNumber) {
             contacts = if (granted) {
@@ -143,7 +296,78 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        fun callPeer(peer: Peer) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                runtime.connection.call(peer)
+            } else {
+                pendingCall = peer
+                callPermission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+
+        fun discover(contact: PhoneContact) {
+            val token = sessionToken
+            val service = api
+            if (token.isNullOrBlank() || service == null) {
+                lookupStatuses = lookupStatuses + (contact.number to "وثّق رقمك عبر SMS أولاً.")
+                return
+            }
+            val now = System.currentTimeMillis()
+            val previous = lastLookups[contact.number] ?: 0L
+            if (now - previous < 15_000) {
+                lookupStatuses = lookupStatuses + (contact.number to "انتظر قليلًا قبل إعادة البحث.")
+                return
+            }
+            lastLookups[contact.number] = now
+            busyLookups = busyLookups + contact.number
+            lookupStatuses = lookupStatuses + (contact.number to "جارٍ التحقق من الحساب…")
+            scope.launch {
+                try {
+                    val found = withContext(Dispatchers.IO) {
+                        service.lookupPeers(token, listOf(contact.number)).firstOrNull()
+                    }
+                    if (found == null) {
+                        lookupStatuses = lookupStatuses + (contact.number to "لا يوجد حساب مسجّل بهذا الرقم.")
+                    } else {
+                        withContext(Dispatchers.IO) { runtime.store.pair(found) }
+                        runtime.connection.refresh()
+                        lookupStatuses = lookupStatuses + (contact.number to "تم العثور على الحساب.")
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    lookupStatuses = lookupStatuses + (
+                        contact.number to (failure.message ?: "تعذّر البحث عن الحساب.")
+                    )
+                } finally {
+                    busyLookups = busyLookups - contact.number
+                }
+            }
+        }
+
+        LaunchedEffect(granted, ownNumber) {
+            if (granted) lookupStatuses = emptyMap()
+        }
+
         Text("جهات الاتصال", style = MaterialTheme.typography.titleLarge)
+        if (sessionToken == null) {
+            Text("اكتشاف الحسابات يحتاج إلى توثيق رقمك برسالة SMS.")
+        } else {
+            Text("يُرسل إلى خدمة الحسابات الرقم الذي تختار البحث عنه فقط، وليس دفتر جهات الاتصال كاملًا.")
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Text("اسمح بإشعارات HF_Caller لاستقبال تنبيه المكالمات عندما يكون التطبيق بالخلفية.")
+            TextButton(onClick = {
+                startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                )
+            }) {
+                Text("فتح إعدادات الإشعارات")
+            }
+        }
         if (!granted) {
             Button(onClick = { requestPermission.launch(permission) }) {
                 Text("عرض جهات اتصال الهاتف")
@@ -166,7 +390,19 @@ class MainActivity : ComponentActivity() {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(displayed, key = PhoneContact::number) { contact ->
                 val peer = linked.firstOrNull { it.number == contact.number }
-                ContactRow(contact, peer, ::shareInvite, { pair(contact.number) }, select)
+                ContactRow(
+                    contact = contact,
+                    peer = peer,
+                    invite = ::shareInvite,
+                    pair = { pair(contact.number) },
+                    select = select,
+                    call = { if (peer != null) callPeer(peer) },
+                    discover = { discover(contact) },
+                    lookupEnabled = sessionToken != null && api != null &&
+                        contact.number !in busyLookups && peer == null,
+                    lookupBusy = contact.number in busyLookups,
+                    lookupStatus = lookupStatuses[contact.number].orEmpty()
+                )
             }
         }
     }
@@ -182,35 +418,154 @@ class MainActivity : ComponentActivity() {
         }
         startActivity(Intent.createChooser(intent, "مشاركة عبر HF_Caller"))
     }
+
+    companion object {
+        @Volatile
+        var isForeground: Boolean = false
+            private set
+    }
 }
 
 @Composable
-private fun ProfileForm(save: (String, String) -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var phone by rememberSaveable { mutableStateOf("") }
+private fun ProfileForm(
+    api: PhoneServiceClient?,
+    initialName: String,
+    initialPhone: String?,
+    allowLocalDebug: Boolean,
+    saveVerified: (String, PhoneSession) -> Unit,
+    saveLocalDebug: (String, String) -> Unit
+) {
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    var phone by rememberSaveable { mutableStateOf(initialPhone.orEmpty()) }
+    var code by rememberSaveable { mutableStateOf("") }
+    var challenge by remember { mutableStateOf<SmsChallenge?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var statusIsError by remember { mutableStateOf(false) }
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    val scope = rememberCoroutineScope()
     val canonical = PhoneContacts.canonicalNumber(phone)
-    Text("ملفك على هذا الهاتف", style = MaterialTheme.typography.titleLarge)
+    val canResend = challenge?.let { SmsChallengePolicy.canResend(it, nowMillis) } ?: true
+
+    Text("إنشاء حساب HF_Caller", style = MaterialTheme.typography.titleLarge)
     OutlinedTextField(
         value = name,
-        onValueChange = { name = it },
+        onValueChange = { name = it.take(100) },
         label = { Text("الاسم") },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true
     )
     OutlinedTextField(
         value = phone,
-        onValueChange = { phone = it },
-        label = { Text("رقم الهاتف مع رمز الدولة") },
+        onValueChange = {
+            phone = it.take(24)
+            challenge = null
+            code = ""
+        },
+        label = { Text("رقم الهاتف الدولي مع رمز الدولة، مثال +9627…") },
         modifier = Modifier.fillMaxWidth(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
         singleLine = true
     )
-    Text("يُحفظ الرقم على جهازك. ملكية الرقم غير موثّقة.")
-    Button(
-        enabled = name.isNotBlank() && name.trim().length <= 100 && canonical != null,
-        onClick = { canonical?.let { save(name.trim(), it) } }
-    ) {
-        Text("متابعة")
+    Text("سنستخدم الرقم لإرسال رمز SMS وإنشاء الحساب. لا تُرسل المحادثات أو الصور أو الصوت إلى خدمة التسجيل.")
+
+    if (api == null) {
+        Text("خدمة SMS غير مهيأة. يلزم إعداد عنوان HTTPS للخدمة ومزوّد التحقق قبل التسجيل الموثّق.")
+        if (allowLocalDebug) {
+            Button(
+                enabled = name.isNotBlank() && canonical != null && !busy,
+                onClick = { canonical?.let { saveLocalDebug(name.trim(), it) } }
+            ) {
+                Text("متابعة محليًا (اختبار غير موثّق)")
+            }
+        }
+    } else {
+        Button(
+            enabled = name.isNotBlank() && canonical != null && !busy && canResend,
+            onClick = {
+                val number = canonical ?: return@Button
+                busy = true
+                status = ""
+                statusIsError = false
+                code = ""
+                scope.launch {
+                    try {
+                        challenge = api.startSmsVerification(number)
+                        nowMillis = System.currentTimeMillis()
+                        status = "أُرسل رمز التحقق. أدخله قبل انتهاء صلاحيته."
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        status = failure.message ?: "تعذّر إرسال رمز SMS."
+                        statusIsError = true
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        ) {
+            Text(
+                when {
+                    busy -> "يرجى الانتظار…"
+                    challenge != null -> "إعادة إرسال الرمز"
+                    else -> "إرسال رمز SMS"
+                }
+            )
+        }
+        challenge?.let { current ->
+            LaunchedEffect(current.id) {
+                while (true) {
+                    nowMillis = System.currentTimeMillis()
+                    delay(1000)
+                }
+            }
+            val secondsRemaining = ((current.expiresAtMillis - nowMillis).coerceAtLeast(0) + 999) / 1000
+            val resendSeconds = ((current.resendAfterMillis - nowMillis).coerceAtLeast(0) + 999) / 1000
+            val challengeValid = SmsChallengePolicy.canVerify(current, nowMillis)
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it.filter(Char::isDigit).take(8) },
+                label = { Text("رمز التحقق") },
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                singleLine = true
+            )
+            Text(
+                if (secondsRemaining > 0) "تنتهي صلاحية الرمز بعد $secondsRemaining ثانية."
+                else "انتهت صلاحية الرمز. أعد إرساله للمتابعة."
+            )
+            if (resendSeconds > 0) Text("يمكن إعادة الإرسال بعد $resendSeconds ثانية.")
+            Button(
+                enabled = !busy && challengeValid &&
+                    code.matches(Regex("[0-9]{4,8}")) && canonical == current.phoneNumber,
+                onClick = {
+                    busy = true
+                    status = ""
+                    statusIsError = false
+                    scope.launch {
+                        try {
+                            val verified = api.verifySms(current, code, name.trim())
+                            saveVerified(name.trim(), verified)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            status = failure.message ?: "رمز التحقق غير صالح أو انتهت صلاحيته."
+                            statusIsError = true
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            ) {
+                Text(if (busy) "جارٍ التحقق…" else "تأكيد الرمز وإنشاء الحساب")
+            }
+        }
+    }
+    if (status.isNotBlank()) {
+        Text(
+            status,
+            color = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+        )
     }
 }
 
@@ -220,22 +575,42 @@ private fun ContactRow(
     peer: Peer?,
     invite: () -> Unit,
     pair: () -> Unit,
-    select: (Peer) -> Unit
+    select: (Peer) -> Unit,
+    call: () -> Unit,
+    discover: () -> Unit,
+    lookupEnabled: Boolean,
+    lookupBusy: Boolean,
+    lookupStatus: String
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(contact.name)
-            if (contact.name != contact.number) Text(contact.number)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(contact.name)
+                if (contact.name != contact.number) Text(contact.number)
+            }
+            if (peer == null) {
+                Column(horizontalAlignment = Alignment.End) {
+                    Row {
+                        TextButton(onClick = discover, enabled = lookupEnabled) {
+                            Text(if (lookupBusy) "بحث…" else "اكتشاف")
+                        }
+                        TextButton(onClick = pair) { Text("ربط يدوي") }
+                    }
+                    TextButton(onClick = invite) { Text("دعوة") }
+                }
+            } else {
+                Row {
+                    TextButton(onClick = { select(peer) }) { Text("رسالة") }
+                    TextButton(onClick = call) { Text("اتصال") }
+                }
+            }
         }
-        if (peer == null) {
-            TextButton(onClick = pair) { Text("ربط") }
-            TextButton(onClick = invite) { Text("دعوة") }
-        } else {
-            TextButton(onClick = { select(peer) }) { Text("فتح المحادثة") }
+        if (lookupStatus.isNotBlank()) {
+            Text(lookupStatus, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

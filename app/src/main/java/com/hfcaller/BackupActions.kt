@@ -30,6 +30,7 @@ import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -58,6 +59,8 @@ internal fun BackupActions(store: ChatStore, refresh: () -> Unit) {
                 withContext(Dispatchers.IO) { operation(secret) }
                 if (restoring) refresh()
                 status = if (restoring) "تمت استعادة النسخة." else "تم حفظ النسخة المشفّرة."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 status = if (restoring) "تعذّرت الاستعادة. تحقّق من الحساب ونوع النسخة وعبارة الاسترداد."
                 else "تعذّر حفظ النسخة. جرّب ملفًا محليًا أو اختر نوع بيانات أصغر."
