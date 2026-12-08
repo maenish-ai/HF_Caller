@@ -46,7 +46,7 @@ internal class DirectConnection(
     val status = MutableStateFlow("")
     val incoming = MutableStateFlow<IncomingCall?>(null)
     val receivedMessages = MutableSharedFlow<Peer>(extraBufferCapacity = 16)
-    val inCall = MutableStateFlow(false)
+    val callActive = MutableStateFlow(false)
 
     data class IncomingCall(val peer: Peer, val answer: CompletableDeferred<Boolean>)
 
@@ -136,6 +136,7 @@ internal class DirectConnection(
                         status.value = "جارٍ الاتصال بـ ${peer.name}…"
                         val answer = DataInputStream(socket.inputStream).readUnsignedByte()
                         if (answer == ACCEPTED) {
+                            callActive.value = true
                             status.value = "مكالمة مع ${peer.name}"
                             audio(socket)
                         } else status.value = "لم تُقبل المكالمة."
@@ -226,6 +227,7 @@ internal class DirectConnection(
                     output.writeByte(if (accepted && foreground) ACCEPTED else REJECTED)
                     output.flush()
                     if (accepted && foreground) {
+                        callActive.value = true
                         status.value = "مكالمة مع ${peer.name}"
                         audio(socket)
                     }
@@ -241,7 +243,6 @@ internal class DirectConnection(
     private fun claim(socket: SSLSocket): Boolean = synchronized(lock) {
         if (active != null || closed || !foreground) return@synchronized false
         active = socket
-        inCall.value = true
         true
     }
 
@@ -249,7 +250,7 @@ internal class DirectConnection(
         synchronized(lock) {
             if (active == socket) {
                 active = null
-                inCall.value = false
+                callActive.value = false
             }
         }
     }
