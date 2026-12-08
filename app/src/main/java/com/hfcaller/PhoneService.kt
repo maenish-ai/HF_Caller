@@ -116,7 +116,7 @@ internal class PhoneServiceClient(baseUrl: String) {
                     .trim()
                     .take(100)
                     .ifBlank { number }
-                val host = Peer.validatedHost(item.getString("host"))
+                val host = DevicePublicationPolicy.validateHost(item.getString("host"))
                 val pin = item.getString("publicKeySha256").lowercase()
                 require(pin.matches(Regex("[0-9a-f]{64}")))
                 add(Peer(name, number, host, pin))
@@ -301,37 +301,56 @@ internal object DevicePublicationPolicy {
     }
 
     fun validateHost(input: String): String {
-        val host = Peer.validatedHost(input)
-        require('%' !in host) { "IPv6 scope identifiers cannot be published." }
-        val unqualified = host.trimEnd('.')
-        require(unqualified.isNotBlank())
-        if (':' in unqualified) {
-            val address = java.net.InetAddress.getByName(unqualified)
-            require(
-                !address.isAnyLocalAddress &&
-                    !address.isLoopbackAddress &&
-                    !address.isLinkLocalAddress &&
-                    !address.isMulticastAddress
-            )
-        } else if (unqualified.matches(Regex("[0-9.]+"))) {
-            val octets = unqualified.split('.')
+        val host = input.trim().removeSurrounding("[", "]").trimEnd('.').lowercase()
+        require(host.isNotBlank() && host.length <= 253 && '%' !in host)
+
+        if (':' in host) {
+            require(isValidIpv6(host))
+            require(host != "::" && host != "::1")
+            require(!host.matches(Regex("fe[89ab][0-9a-f]:.*")))
+            require(!host.startsWith("ff"))
+            return host
+        }
+
+        if (host.matches(Regex("[0-9.]+"))) {
+            val octets = host.split('.')
             require(octets.size == 4)
             val values = octets.map { part ->
-                require(part.isNotEmpty() && part.length <= 3 && part.all(Char::isDigit))
+                require(part.isNotEmpty() && part.length <= 3 && part.all { it in '0'..'9' })
+                require(part == "0" || !part.startsWith('0'))
                 part.toInt().also { require(it in 0..255) }
             }
             require(values[0] != 0 && values[0] != 127 && values[0] !in 224..255)
             require(!(values[0] == 169 && values[1] == 254))
-        } else {
-            val normalized = unqualified.lowercase()
-            require(normalized != "localhost" && !normalized.endsWith(".localhost"))
+            return host
         }
+
+        require(host != "localhost" && !host.endsWith(".localhost"))
+        val labels = host.split('.')
+        require(labels.all { label ->
+            label.isNotEmpty() && label.length <= 63 &&
+                label.first() in 'a'..'z' || label.first() in '0'..'9'
+        })
+        require(labels.all { label ->
+            (label.first() in 'a'..'z' || label.first() in '0'..'9') &&
+                (label.last() in 'a'..'z' || label.last() in '0'..'9') &&
+                label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
+        })
         return host
+    }
+
+    private fun isValidIpv6(host: String): Boolean {
+        if (!host.matches(Regex("[0-9a-f:]+")) || host.count { it == ':' } < 2) return false
+        val compression = host.indexOf("::")
+        if (compression >= 0 && compression != host.lastIndexOf("::")) return false
+        val groups = host.split(':').filter { it.isNotEmpty() }
+        if (groups.any { it.length !in 1..4 }) return false
+        return if (compression >= 0) groups.size < 8 else groups.size == 8
     }
 
     fun buildRequest(deviceId: String, displayName: String, host: String): DevicePublicationRequest {
         requireDeviceId(deviceId)
-        val safeName = displayName.filterNot { Character.isISOControl(it) }.trim().take(100)
+        val safeName = displayName.filterNot { it.code < 0x20 || it.code in 0x7f..0x9f }.trim().take(100)
         require(safeName.isNotBlank())
         val safeHost = validateHost(host)
         return DevicePublicationRequest(

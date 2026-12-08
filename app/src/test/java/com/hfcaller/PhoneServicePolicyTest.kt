@@ -121,6 +121,12 @@ class PhoneServicePolicyTest {
     }
 
     @Test
+    fun acceptsExplicitDnsAndGlobalIpv6Endpoints() {
+        assertEquals("example.com", DevicePublicationPolicy.validateHost("Example.COM"))
+        assertEquals("2001:db8::1", DevicePublicationPolicy.validateHost("2001:DB8::1"))
+    }
+
+    @Test
     fun rejectsInvalidDeviceFingerprintsAndBlankDisplayNames() {
         assertThrows(IllegalArgumentException::class.java) {
             DevicePublicationPolicy.buildRequest("not-a-fingerprint", "Phone", "example.com")
