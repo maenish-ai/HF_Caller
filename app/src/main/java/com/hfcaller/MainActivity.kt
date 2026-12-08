@@ -44,8 +44,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val SESSION_REFRESH_WINDOW_MS = 5 * 60 * 1000L
+private const val SESSION_REFRESH_RETRY_MS = 60 * 1000L
 
 class MainActivity : ComponentActivity() {
     private lateinit var sessionStore: PhoneSessionStore
@@ -119,18 +123,48 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(session?.refreshToken, serviceClient) {
-                val current = session ?: return@LaunchedEffect
-                if (current.expiresAtMillis <= System.currentTimeMillis() + 60_000) {
-                    val refreshed = serviceClient?.let {
-                        runCatching { it.refreshSession(current.refreshToken) }.getOrNull()
-                    }?.takeIf { it.phoneNumber == current.phoneNumber }
-                    if (refreshed != null) {
+            LaunchedEffect(session?.refreshToken, serviceClient, ownNumber) {
+                val client = serviceClient ?: return@LaunchedEffect
+                while (true) {
+                    val current = sessionStore.load()
+                    if (current == null) {
+                        session = null
+                        break
+                    }
+                    if (current.phoneNumber != ownNumber) break
+
+                    val refreshAtMillis = current.expiresAtMillis - SESSION_REFRESH_WINDOW_MS
+                    val waitMillis = refreshAtMillis - System.currentTimeMillis()
+                    if (waitMillis > 0) delay(waitMillis)
+
+                    val latest = sessionStore.load()
+                    if (latest == null) {
+                        session = null
+                        break
+                    }
+                    if (latest.phoneNumber != current.phoneNumber) break
+                    if (latest.refreshToken != current.refreshToken) continue
+                    if (latest.expiresAtMillis > System.currentTimeMillis() + SESSION_REFRESH_WINDOW_MS) continue
+
+                    try {
+                        val refreshed = client.refreshSession(latest.refreshToken)
+                        if (refreshed.phoneNumber != latest.phoneNumber) {
+                            sessionStore.clear()
+                            session = null
+                            break
+                        }
                         sessionStore.save(refreshed)
                         session = refreshed
-                    } else if (serviceClient != null) {
-                        sessionStore.clear()
-                        session = null
+                    } catch (failure: PhoneServiceException) {
+                        if (SessionRefreshPolicy.shouldRevokeSession(failure.httpStatus)) {
+                            sessionStore.clear()
+                            session = null
+                            break
+                        }
+                        delay(SESSION_REFRESH_RETRY_MS)
+                    } catch (_: Exception) {
+                        // Keep the encrypted session on temporary network or storage failures.
+                        delay(SESSION_REFRESH_RETRY_MS)
                     }
                 }
             }
