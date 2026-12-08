@@ -305,10 +305,13 @@ internal object DevicePublicationPolicy {
         require(host.isNotBlank() && host.length <= 253 && '%' !in host)
 
         if (':' in host) {
-            require(isValidIpv6(host))
-            require(host != "::" && host != "::1")
-            require(!host.matches(Regex("fe[89ab][0-9a-f]:.*")))
-            require(!host.startsWith("ff"))
+            val groups = parseIpv6Groups(host) ?: throw IllegalArgumentException("Invalid IPv6 host.")
+            require(groups.any { it != 0 })
+            require(!(groups.take(7).all { it == 0 } && groups[7] == 1))
+            require(groups[0] !in 0xfe80..0xfebf)
+            require(groups[0] !in 0xff00..0xffff)
+            require(!(groups.take(5).all { it == 0 } && groups[5] == 0xffff))
+            require(groups.take(6).any { it != 0 })
             return host
         }
 
@@ -336,13 +339,20 @@ internal object DevicePublicationPolicy {
         return host
     }
 
-    private fun isValidIpv6(host: String): Boolean {
-        if (!host.matches(Regex("[0-9a-f:]+")) || host.count { it == ':' } < 2) return false
+    private fun parseIpv6Groups(host: String): List<Int>? {
+        if (!host.matches(Regex("[0-9a-f:]+")) || host.count { it == ':' } < 2) return null
         val compression = host.indexOf("::")
-        if (compression >= 0 && compression != host.lastIndexOf("::")) return false
-        val groups = host.split(':').filter { it.isNotEmpty() }
-        if (groups.any { it.length !in 1..4 }) return false
-        return if (compression >= 0) groups.size < 8 else groups.size == 8
+        if (compression >= 0 && compression != host.lastIndexOf("::")) return null
+        val leftText = if (compression >= 0) host.substring(0, compression) else host
+        val rightText = if (compression >= 0) host.substring(compression + 2) else ""
+        val left = if (leftText.isEmpty()) emptyList() else leftText.split(':')
+        val right = if (rightText.isEmpty()) emptyList() else rightText.split(':')
+        if (left.any { it.isEmpty() } || right.any { it.isEmpty() }) return null
+        val missing = if (compression >= 0) 8 - left.size - right.size else 0
+        if (compression >= 0 && missing < 1) return null
+        val segments = if (compression >= 0) left + List(missing) { "0" } + right else left
+        if (segments.size != 8 || segments.any { it.length !in 1..4 }) return null
+        return segments.map { it.toIntOrNull(16) ?: return null }
     }
 
     fun buildRequest(deviceId: String, displayName: String, host: String): DevicePublicationRequest {

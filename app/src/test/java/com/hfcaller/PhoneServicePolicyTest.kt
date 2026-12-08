@@ -108,7 +108,11 @@ class PhoneServicePolicyTest {
 
     @Test
     fun rejectsUnreachableLoopbackAndUnspecifiedPublicationHosts() {
-        listOf("localhost", "127.0.0.1", "0.0.0.0", "169.254.1.2", "999.1.1.1", "::1", "::").forEach { host ->
+        listOf(
+            "localhost", "127.0.0.1", "0.0.0.0", "169.254.1.2", "999.1.1.1",
+            "::1", "::", "0:0:0:0:0:0:0:1", "0:0:0:0:0:0:0:0",
+            "fe80::1", "ff02::1", "::ffff:7f00:1"
+        ).forEach { host ->
             assertThrows(IllegalArgumentException::class.java) {
                 DevicePublicationPolicy.validateHost(host)
             }
