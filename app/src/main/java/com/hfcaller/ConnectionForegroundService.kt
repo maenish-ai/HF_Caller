@@ -50,8 +50,8 @@ class ConnectionForegroundService : Service() {
         if (!observing) {
             observing = true
             scope.launch {
-                combine(connection.incoming, connection.inCall) { incoming, inCall ->
-                    (inCall && incoming == null) to (incoming != null)
+                combine(connection.incoming, connection.callActive) { incoming, callActive ->
+                    callActive to (incoming != null)
                 }.collect { state ->
                     val activeCall = state.first
                     val incoming = state.second
