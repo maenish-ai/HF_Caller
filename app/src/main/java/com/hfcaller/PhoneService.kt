@@ -32,6 +32,14 @@ internal data class DevicePublicationReceipt(
     val expiresAtMillis: Long
 )
 
+internal data class DevicePublicationRequest(
+    val deviceId: String,
+    val displayName: String,
+    val host: String,
+    val port: Int,
+    val publicKeySha256: String
+)
+
 internal class PhoneServiceException(message: String, val httpStatus: Int? = null) : IOException(message)
 
 /** HTTPS-only adapter for account verification, selected-number lookup and device publication. */
@@ -124,8 +132,20 @@ internal class PhoneServiceClient(baseUrl: String) {
     ): DevicePublicationReceipt {
         require(accessToken.length in 20..4096)
         val request = DevicePublicationPolicy.buildRequest(deviceId, displayName, host)
-        val response = post("/v1/devices/publish", request, accessToken)
-        return DevicePublicationPolicy.readReceipt(response, deviceId, request.getString("host"))
+        val body = JSONObject()
+            .put("deviceId", request.deviceId)
+            .put("displayName", request.displayName)
+            .put("host", request.host)
+            .put("port", request.port)
+            .put("publicKeySha256", request.publicKeySha256)
+        val response = post("/v1/devices/publish", body, accessToken)
+        return DevicePublicationPolicy.readReceipt(
+            response.getString("deviceId"),
+            response.getBoolean("published"),
+            response.getLong("expiresInSeconds"),
+            deviceId,
+            request.host
+        )
     }
 
     suspend fun unpublishDevice(accessToken: String, deviceId: String) {
@@ -309,35 +329,37 @@ internal object DevicePublicationPolicy {
         return host
     }
 
-    fun buildRequest(deviceId: String, displayName: String, host: String): JSONObject {
+    fun buildRequest(deviceId: String, displayName: String, host: String): DevicePublicationRequest {
         requireDeviceId(deviceId)
         val safeName = displayName.filterNot { Character.isISOControl(it) }.trim().take(100)
         require(safeName.isNotBlank())
         val safeHost = validateHost(host)
-        return JSONObject()
-            .put("deviceId", deviceId)
-            .put("displayName", safeName)
-            .put("host", safeHost)
-            .put("port", CALLER_PORT)
-            .put("publicKeySha256", deviceId)
+        return DevicePublicationRequest(
+            deviceId = deviceId,
+            displayName = safeName,
+            host = safeHost,
+            port = CALLER_PORT,
+            publicKeySha256 = deviceId
+        )
     }
 
     fun readReceipt(
-        response: JSONObject,
+        responseDeviceId: String,
+        published: Boolean,
+        expiresInSeconds: Long,
         expectedDeviceId: String,
         host: String,
         nowMillis: Long = System.currentTimeMillis()
     ): DevicePublicationReceipt {
         requireDeviceId(expectedDeviceId)
         val safeHost = validateHost(host)
-        require(response.getString("deviceId") == expectedDeviceId)
-        require(response.getBoolean("published"))
-        val lifetime = response.getLong("expiresInSeconds")
-        require(lifetime in 60..86_400)
+        require(responseDeviceId == expectedDeviceId)
+        require(published)
+        require(expiresInSeconds in 60..86_400)
         return DevicePublicationReceipt(
             expectedDeviceId,
             safeHost,
-            nowMillis + lifetime * 1000
+            nowMillis + expiresInSeconds * 1000
         )
     }
 }

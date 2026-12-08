@@ -63,7 +63,7 @@ internal fun DevicePublicationPanel(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("نشر هذا الهاتف في دليل الحسابات", style = MaterialTheme.typography.titleMedium)
         Text(
-            "النشر اختياري. أدخل عنوانًا تعرف أن جهات الاتصال تستطيع الوصول إليه. لا يخمّن التطبيق عنوانًا عامًا ولا يفتح منافذ الشبكة تلقائيًا."
+            "النشر اختياري. عند النشر سيظهر عنوان الاتصال للأشخاص الذين يعثرون على حسابك عبر رقمك. لا تنشر عنوانًا إلا إذا كنت متأكدًا من إمكانية الوصول إليه؛ التطبيق لا يخمّن عنوانًا عامًا ولا يفتح منافذ الشبكة."
         )
         if (!authenticated) {
             Text("يلزم إعداد خدمة HTTPS وتوثيق رقم الهاتف قبل نشر الجهاز.")
@@ -71,7 +71,7 @@ internal fun DevicePublicationPanel(
         OutlinedTextField(
             value = host,
             onValueChange = { host = it.take(253) },
-            label = { Text("عنوان الهاتف القابل للوصول") },
+            label = { Text("عنوان IP أو اسم نطاق، دون منفذ") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
