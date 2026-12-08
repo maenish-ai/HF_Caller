@@ -9,7 +9,7 @@ Last updated: 2026-12-08
 - Default branch: `main` at `9c3e2854ceccff3074c303054251102db2d3091a`.
 - Active branch: `codex/hf-caller-product-foundation`.
 - Pull request: [#2 — Add SMS registration and private account discovery foundation](https://github.com/maenish-ai/HF_Caller/pull/2), open and Draft.
-- Active branch checkpoint when this file was written: `5e5d4dbd2773978eee5bcf7cbe24097e96f38711`.
+- Active Android source checkpoint when this update was prepared: `81838839ee9aa438645af5a5e4ada44c7ec61242`. Fetch the live branch head on every resume because this document update itself may add a later documentation-only commit.
 
 ## Product and security invariants
 
@@ -36,7 +36,7 @@ Last updated: 2026-12-08
 ## Validation status
 
 - GitHub Actions run #18 for the earlier PR head `b772b191aa4554ea107c437bd2cdbbc428a22fff` completed successfully, including Android assemble, unit tests and lint.
-- The later commits in the current batch have not yet been validated by a new CI run. Do not report them as passing until the new PR check completes.
+- GitHub Actions run #27 for Android source checkpoint `81838839ee9aa438645af5a5e4ada44c7ec61242` was pending when this update was prepared. An older run for commit `ad108d1f0f74484e6bb8145a499d9294b04b3276` was still in progress and does not validate the final source checkpoint. Do not report the current batch as passing until a run for the latest branch head completes successfully.
 - No physical two-phone acceptance test is recorded for this batch.
 - No live SMS provider or backend deployment is configured.
 - Google Drive OAuth and production signing are not configured or validated.
