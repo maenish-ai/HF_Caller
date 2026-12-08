@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -167,6 +168,8 @@ class MainActivity : ComponentActivity() {
                             break
                         }
                         delay(SESSION_REFRESH_RETRY_MS)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (_: Exception) {
                         // Keep the encrypted session on temporary network or storage failures.
                         delay(SESSION_REFRESH_RETRY_MS)
@@ -329,7 +332,9 @@ class MainActivity : ComponentActivity() {
                         runtime.connection.refresh()
                         lookupStatuses = lookupStatuses + (contact.number to "تم العثور على الحساب.")
                     }
-                } catch (failure: Exception) {
+                } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
                     lookupStatuses = lookupStatuses + (
                         contact.number to (failure.message ?: "تعذّر البحث عن الحساب.")
                     )
@@ -431,7 +436,7 @@ private fun ProfileForm(
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     val scope = rememberCoroutineScope()
     val canonical = PhoneContacts.canonicalNumber(phone)
-    val canResend = challenge?.let { nowMillis >= it.resendAfterMillis } ?: true
+    val canResend = challenge?.let { SmsChallengePolicy.canResend(it, nowMillis) } ?: true
 
     Text("إنشاء حساب HF_Caller", style = MaterialTheme.typography.titleLarge)
     OutlinedTextField(
@@ -479,6 +484,8 @@ private fun ProfileForm(
                         challenge = api.startSmsVerification(number)
                         nowMillis = System.currentTimeMillis()
                         status = "أُرسل رمز التحقق. أدخله قبل انتهاء صلاحيته."
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (failure: Exception) {
                         status = failure.message ?: "تعذّر إرسال رمز SMS."
                         statusIsError = true
@@ -505,6 +512,7 @@ private fun ProfileForm(
             }
             val secondsRemaining = ((current.expiresAtMillis - nowMillis).coerceAtLeast(0) + 999) / 1000
             val resendSeconds = ((current.resendAfterMillis - nowMillis).coerceAtLeast(0) + 999) / 1000
+            val challengeValid = SmsChallengePolicy.canVerify(current, nowMillis)
             OutlinedTextField(
                 value = code,
                 onValueChange = { code = it.filter(Char::isDigit).take(8) },
@@ -519,7 +527,7 @@ private fun ProfileForm(
             )
             if (resendSeconds > 0) Text("يمكن إعادة الإرسال بعد $resendSeconds ثانية.")
             Button(
-                enabled = !busy && secondsRemaining > 0 &&
+                enabled = !busy && challengeValid &&
                     code.matches(Regex("[0-9]{4,8}")) && canonical == current.phoneNumber,
                 onClick = {
                     busy = true
@@ -529,7 +537,9 @@ private fun ProfileForm(
                         try {
                             val verified = api.verifySms(current, code, name.trim())
                             saveVerified(name.trim(), verified)
-                        } catch (failure: Exception) {
+                        } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
                             status = failure.message ?: "رمز التحقق غير صالح أو انتهت صلاحيته."
                             statusIsError = true
                         } finally {
