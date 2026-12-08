@@ -431,7 +431,7 @@ private fun ProfileForm(
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     val scope = rememberCoroutineScope()
     val canonical = PhoneContacts.canonicalNumber(phone)
-    val canResend = challenge == null || nowMillis >= challenge!!.resendAfterMillis
+    val canResend = challenge?.let { nowMillis >= it.resendAfterMillis } ?: true
 
     Text("إنشاء حساب HF_Caller", style = MaterialTheme.typography.titleLarge)
     OutlinedTextField(
@@ -477,6 +477,7 @@ private fun ProfileForm(
                 scope.launch {
                     try {
                         challenge = api.startSmsVerification(number)
+                        nowMillis = System.currentTimeMillis()
                         status = "أُرسل رمز التحقق. أدخله قبل انتهاء صلاحيته."
                     } catch (failure: Exception) {
                         status = failure.message ?: "تعذّر إرسال رمز SMS."
