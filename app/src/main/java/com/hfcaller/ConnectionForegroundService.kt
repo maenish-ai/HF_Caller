@@ -50,22 +50,11 @@ class ConnectionForegroundService : Service() {
         if (!observing) {
             observing = true
             scope.launch {
-                combine(connection.incoming, connection.inCall, connection.status) { incoming, inCall, status ->
-                    val active = inCall && incoming == null
-                    val title = when {
-                        incoming != null -> "مكالمة واردة"
-                        active -> "مكالمة جارية"
-                        else -> "HF_Caller جاهز"
-                    }
-                    val text = when {
-                        incoming != null -> "من " + incoming.peer.name + " — اضغط لفتح التطبيق والرد"
-                        active -> status.ifBlank { "مكالمة صوتية نشطة" }
-                        else -> "استقبال المكالمات يعمل في الخلفية"
-                    }
-                    Triple(title, text, active to (incoming != null))
+                combine(connection.incoming, connection.inCall) { incoming, inCall ->
+                    (inCall && incoming == null) to (incoming != null)
                 }.collect { state ->
-                    val activeCall = state.third.first
-                    val incoming = state.third.second
+                    val activeCall = state.first
+                    val incoming = state.second
                     if (activeCall) acquireWakeLock() else releaseWakeLock()
                     if (incoming) showIncomingCallNotification(connection.incoming.value?.peer)
                     else NotificationManagerCompat.from(this@ConnectionForegroundService).cancel(CALL_NOTIFICATION_ID)
@@ -226,6 +215,7 @@ class ConnectionForegroundService : Service() {
         isRunning = false
         if (!MainActivity.isForeground) connection.foreground = false
         releaseWakeLock()
+        NotificationManagerCompat.from(this).cancel(CALL_NOTIFICATION_ID)
         scope.cancel()
         super.onDestroy()
     }
