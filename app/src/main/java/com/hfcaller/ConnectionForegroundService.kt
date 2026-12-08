@@ -137,7 +137,11 @@ class ConnectionForegroundService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()
-        manager.notify(CALL_NOTIFICATION_ID, notification)
+        try {
+            manager.notify(CALL_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Notification permission can be revoked between the permission check and posting.
+        }
     }
 
     private fun createNotificationChannel() {
@@ -193,7 +197,11 @@ class ConnectionForegroundService : Service() {
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .build()
-        manager.notify(MESSAGE_NOTIFICATION_ID xor peer.pin.hashCode(), notification)
+        try {
+            manager.notify(MESSAGE_NOTIFICATION_ID xor peer.pin.hashCode(), notification)
+        } catch (_: SecurityException) {
+            // Notification permission can be revoked between the permission check and posting.
+        }
     }
 
     private fun acquireWakeLock() {
