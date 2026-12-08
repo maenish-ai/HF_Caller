@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,7 @@ class ConnectionForegroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var wakeLock: PowerManager.WakeLock? = null
     private var observing = false
+    private var observingMessages = false
 
     override fun onCreate() {
         super.onCreate()
@@ -49,6 +51,14 @@ class ConnectionForegroundService : Service() {
             observing = true
             scope.launch {
                 combine(connection.incoming, connection.inCall, connection.status) { incoming, inCall, status ->
+        if (!observingMessages) {
+            observingMessages = true
+            scope.launch {
+                connection.receivedMessages.collect { peer ->
+                    if (!MainActivity.isForeground) showMessageNotification(peer)
+                }
+            }
+        }
                     val active = inCall && incoming == null
                     val title = when {
                         incoming != null -> "مكالمة واردة"
@@ -119,7 +129,39 @@ class ConnectionForegroundService : Service() {
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            val messageChannel = NotificationChannel(
+                MESSAGE_CHANNEL_ID,
+                "رسائل HF_Caller",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "تنبيهات الرسائل الواردة"
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(messageChannel)
         }
+    }
+
+    private fun showMessageNotification(peer: Peer) {
+        val manager = NotificationManagerCompat.from(this)
+        if (!manager.areNotificationsEnabled()) return
+        val openApp = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            this, 3, openApp, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, MESSAGE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setContentTitle("رسالة جديدة")
+            .setContentText("من " + peer.name)
+            .setContentIntent(pending)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        manager.notify(MESSAGE_NOTIFICATION_ID, notification)
     }
 
     private fun acquireWakeLock() {
@@ -153,7 +195,9 @@ class ConnectionForegroundService : Service() {
             private set
 
         private const val CHANNEL_ID = "hfcaller_calls"
+        private const val MESSAGE_CHANNEL_ID = "hfcaller_messages"
         private const val NOTIFICATION_ID = 41693
+        private const val MESSAGE_NOTIFICATION_ID = 41694
         private const val ACTION_STOP = "com.hfcaller.STOP_BACKGROUND_RECEIVING"
         private const val MAX_CALL_WAKELOCK_MS = 4 * 60 * 60 * 1000L
     }
