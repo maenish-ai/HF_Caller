@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -44,6 +45,7 @@ internal class DirectConnection(
     val available = MutableStateFlow<Boolean?>(null)
     val status = MutableStateFlow("")
     val incoming = MutableStateFlow<IncomingCall?>(null)
+    val receivedMessages = MutableSharedFlow<Peer>(extraBufferCapacity = 16)
     val inCall = MutableStateFlow(false)
 
     data class IncomingCall(val peer: Peer, val answer: CompletableDeferred<Boolean>)
@@ -208,6 +210,7 @@ internal class DirectConnection(
                     output.flush()
                     refresh()
                 }
+                receivedMessages.tryEmit(peer)
             }
             CALL -> {
                 if (!claim(socket)) {
