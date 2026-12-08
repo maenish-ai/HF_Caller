@@ -30,7 +30,8 @@ permissions:
 
 concurrency:
   group: hf-caller-preview-${{ github.ref }}
-  cancel-in-progress: false
+  # A newer commit contains the previous changes; skip obsolete PR preview builds.
+  cancel-in-progress: true
 
 jobs:
   verify:
