@@ -1,6 +1,7 @@
 package com.hfcaller
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -140,6 +141,8 @@ internal class PhoneServiceClient(baseUrl: String) {
                 val response = connection.inputStream.use(::readLimited)
                 if (response.isEmpty()) throw PhoneServiceException("استجابة خدمة الحسابات فارغة.")
                 JSONObject(String(response, Charsets.UTF_8))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: PhoneServiceException) {
                 throw failure
             } catch (_: Exception) {
