@@ -1,0 +1,30 @@
+# HF_Caller — Architecture Decisions Log
+
+## ADR-001 — Direct peer-to-peer content transport
+**Decision:** Messages, images and audio travel directly between paired devices over TCP 41693 and mutual TLS.  
+**Reason:** Keep private communication content out of the account/directory service.  
+**Consequence:** Cross-network connectivity requires a reachable host and suitable network configuration. No TURN or cloud relay is implied.
+
+## ADR-002 — HFC1 manual pairing remains supported
+**Decision:** Keep HFC1 invitation exchange as a first-class fallback.  
+**Reason:** Account discovery must not be the only way to pair devices and should not break existing trust relationships.  
+**Consequence:** Device identity and certificate fingerprints remain security-critical.
+
+## ADR-003 — Account service handles metadata only
+**Decision:** The service may process SMS verification, selected-number lookup and user-confirmed device endpoint metadata only.  
+**Reason:** Separate account coordination from private content.  
+**Consequence:** Never send messages, images, audio, backups, recovery phrases, private keys, OAuth tokens or the full address book.
+
+## ADR-004 — Device publication is explicit
+**Decision:** A user must enter a host and press Publish; unpublish is also an explicit action.  
+**Reason:** A private LAN address is not automatically internet-reachable and the app cannot safely infer a public endpoint or open router ports.  
+**Consequence:** The UI warns about network reachability and displays the server lease expiry.
+
+## ADR-005 — SMS/backend deployment requires owner approval
+**Decision:** Provider-independent client and API contract code may be developed and reviewed, but live SMS, paid providers, paid hosting and backend deployment require explicit approval of countries, provider, acceptable cost and hosting.  
+**Reason:** Avoid unapproved charges and external data processing.
+
+## ADR-006 — Backups stay encrypted and app-scoped
+**Decision:** Preserve the existing authenticated backup format; Google Drive uses only `drive.appdata`.  
+**Reason:** Protect backup contents and avoid broad Drive access.  
+**Consequence:** Production OAuth and signing must be configured by the owner.

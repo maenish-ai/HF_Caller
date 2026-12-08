@@ -20,7 +20,7 @@ Treat the current README and working implementation as the product contract. Do 
 
 ## Cross-session continuity
 
-- At the start of every new development session, read `docs/DEVELOPMENT_STATUS.md`, then inspect the latest GitHub branches, open pull requests, commits and CI before changing code.
+- At the start of every new development session, read `docs/MASTER_PROJECT_SPEC.md`, `docs/DEVELOPMENT_STATUS.md`, `docs/ACCEPTANCE_MATRIX.md`, `docs/DECISIONS_LOG.md` and `docs/TEST_EVIDENCE.md`, then inspect the latest GitHub branches, open pull requests, commits and CI before changing code.
 - Treat repository files and verified GitHub state as the source of truth; do not infer completed work from chat history or from an earlier assistant summary.
 - Resume the highest-priority unfinished task in the existing workstream. Do not restart, duplicate completed work, or silently switch repositories.
 - At the end of each batch, update `docs/DEVELOPMENT_STATUS.md` with the exact commit, tests actually run, current blockers and the next concrete task.
