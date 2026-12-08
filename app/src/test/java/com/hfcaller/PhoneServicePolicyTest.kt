@@ -54,4 +54,39 @@ class PhoneServicePolicyTest {
         assertFalse(SessionRefreshPolicy.shouldRevokeSession(429))
         assertFalse(SessionRefreshPolicy.shouldRevokeSession(500))
     }
+
+    @Test
+    fun validatesSessionBeforeItCanBePersisted() {
+        val valid = PhoneSession(
+            "+962791234567",
+            "access-token-for-session-test-123456",
+            "refresh-token-for-session-test-123456",
+            10_000L
+        )
+        assertTrue(PhoneSessionPolicy.isValid(valid))
+        assertFalse(PhoneSessionPolicy.isValid(valid.copy(phoneNumber = "0791234567")))
+        assertFalse(PhoneSessionPolicy.isValid(valid.copy(accessToken = "short")))
+        assertFalse(PhoneSessionPolicy.isValid(valid.copy(refreshToken = "short")))
+        assertFalse(PhoneSessionPolicy.isValid(valid.copy(expiresAtMillis = 0)))
+    }
+
+    @Test
+    fun challengeExpiryAndResendUseExactServerDeadlines() {
+        val challenge = SmsChallenge(
+            "challenge-id-123",
+            "+962791234567",
+            expiresAtMillis = 20_000L,
+            resendAfterMillis = 15_000L
+        )
+        assertTrue(SmsChallengePolicy.canVerify(challenge, 19_999L))
+        assertFalse(SmsChallengePolicy.canVerify(challenge, 20_000L))
+        assertFalse(SmsChallengePolicy.canResend(challenge, 14_999L))
+        assertTrue(SmsChallengePolicy.canResend(challenge, 15_000L))
+    }
+
+    @Test
+    fun countsDistinctLookupNumbersInsteadOfRepeatedEntries() {
+        val repeated = List(20) { "+962791234567" }
+        assertEquals(listOf("+962791234567"), DirectoryLookupPolicy.validate(repeated))
+    }
 }
