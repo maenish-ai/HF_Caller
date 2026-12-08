@@ -87,7 +87,8 @@ internal class PhoneServiceClient(baseUrl: String) {
             JSONObject().put("phoneNumbers", JSONArray(requested)),
             accessToken
         )
-        val matches = response.optJSONArray("matches") ?: JSONArray()
+        val matches = response.optJSONArray("matches")
+            ?: throw PhoneServiceException("استجابة خدمة الحسابات غير صالحة.")
         require(matches.length() <= requested.size)
         val seen = mutableSetOf<String>()
         return buildList {
@@ -96,7 +97,11 @@ internal class PhoneServiceClient(baseUrl: String) {
                 val number = item.getString("phoneNumber")
                 require(number in requested && seen.add(number))
                 requireE164(number)
-                val name = item.optString("displayName", number).trim().ifBlank { number }.take(100)
+                val name = item.optString("displayName", number)
+                    .filterNot { Character.isISOControl(it) }
+                    .trim()
+                    .take(100)
+                    .ifBlank { number }
                 val host = Peer.validatedHost(item.getString("host"))
                 val pin = item.getString("publicKeySha256").lowercase()
                 require(pin.matches(Regex("[0-9a-f]{64}")))
@@ -110,7 +115,7 @@ internal class PhoneServiceClient(baseUrl: String) {
         requireE164(number)
         val access = response.getString("accessToken")
         val refresh = response.getString("refreshToken")
-        require(access.length in 20..4096 && refresh.length in 20..4096)
+        require(access.length in 20..4096 && refresh.length in 20..4096 && access != refresh)
         val lifetime = response.getLong("expiresInSeconds")
         require(lifetime in 60..86_400)
         return PhoneSession(number, access, refresh, System.currentTimeMillis() + lifetime * 1000)
@@ -194,6 +199,7 @@ internal object PhoneSessionPolicy {
         session.phoneNumber.matches(Regex("^\\+[1-9][0-9]{7,14}$")) &&
             session.accessToken.length in 20..4096 &&
             session.refreshToken.length in 20..4096 &&
+            session.accessToken != session.refreshToken &&
             session.expiresAtMillis > 0
 }
 
