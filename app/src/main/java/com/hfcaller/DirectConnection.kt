@@ -30,7 +30,8 @@ import javax.net.ssl.SSLSocket
 
 internal class DirectConnection(
     private val identity: PeerIdentity,
-    private val store: ChatStore
+    private val store: ChatStore,
+    private val port: Int = CALLER_PORT
 ) : Closeable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sockets = ConcurrentHashMap.newKeySet<SSLSocket>()
@@ -58,7 +59,7 @@ internal class DirectConnection(
                     synchronized(lock) {
                         if (closed) return@launch
                         server.reuseAddress = true
-                        server.bind(InetSocketAddress(CALLER_PORT))
+                        server.bind(InetSocketAddress(port))
                         listener = server
                     }
                     available.value = true
@@ -173,7 +174,7 @@ internal class DirectConnection(
             socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
             socket.tcpNoDelay = true
             socket.soTimeout = 10_000
-            socket.connect(InetSocketAddress(peer.host, CALLER_PORT), 5_000)
+            socket.connect(InetSocketAddress(peer.host, port), 5_000)
             socket.startHandshake()
             return socket
         } catch (failure: Exception) {
