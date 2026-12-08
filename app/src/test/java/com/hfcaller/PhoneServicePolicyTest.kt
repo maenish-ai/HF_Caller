@@ -1,6 +1,8 @@
 package com.hfcaller
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -41,5 +43,15 @@ class PhoneServicePolicyTest {
         assertThrows(IllegalArgumentException::class.java) {
             DirectoryLookupPolicy.validate(emptyList())
         }
+    }
+
+    @Test
+    fun revokesSessionOnlyWhenServerRejectsTheRefreshToken() {
+        assertTrue(SessionRefreshPolicy.shouldRevokeSession(401))
+        assertTrue(SessionRefreshPolicy.shouldRevokeSession(403))
+        assertFalse(SessionRefreshPolicy.shouldRevokeSession(null))
+        assertFalse(SessionRefreshPolicy.shouldRevokeSession(408))
+        assertFalse(SessionRefreshPolicy.shouldRevokeSession(429))
+        assertFalse(SessionRefreshPolicy.shouldRevokeSession(500))
     }
 }
