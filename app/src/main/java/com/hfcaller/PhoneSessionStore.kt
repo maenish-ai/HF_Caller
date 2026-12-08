@@ -17,6 +17,7 @@ internal class PhoneSessionStore(context: Context) {
     private val preferences = context.getSharedPreferences("hfcaller_auth_v1", Context.MODE_PRIVATE)
 
     fun save(session: PhoneSession) {
+        require(PhoneSessionPolicy.isValid(session))
         val plain = JSONObject()
             .put("phoneNumber", session.phoneNumber)
             .put("accessToken", session.accessToken)
@@ -27,10 +28,19 @@ internal class PhoneSessionStore(context: Context) {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key())
             val encrypted = cipher.doFinal(plain)
-            val packed = ByteBuffer.allocate(cipher.iv.size + encrypted.size)
-                .put(cipher.iv).put(encrypted).array()
-            preferences.edit().putString(SESSION_KEY, Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
-            packed.fill(0)
+            try {
+                val packed = ByteBuffer.allocate(cipher.iv.size + encrypted.size)
+                    .put(cipher.iv).put(encrypted).array()
+                try {
+                    preferences.edit()
+                        .putString(SESSION_KEY, Base64.encodeToString(packed, Base64.NO_WRAP))
+                        .apply()
+                } finally {
+                    packed.fill(0)
+                }
+            } finally {
+                encrypted.fill(0)
+            }
         } finally {
             plain.fill(0)
         }
@@ -40,28 +50,31 @@ internal class PhoneSessionStore(context: Context) {
         val encoded = preferences.getString(SESSION_KEY, null) ?: return null
         return try {
             val packed = Base64.decode(encoded, Base64.NO_WRAP)
-            require(packed.size > NONCE_BYTES + TAG_BYTES)
-            val nonce = packed.copyOfRange(0, NONCE_BYTES)
-            val encrypted = packed.copyOfRange(NONCE_BYTES, packed.size)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, nonce))
-            val plain = cipher.doFinal(encrypted)
             try {
-                val json = JSONObject(String(plain, Charsets.UTF_8))
-                PhoneSession(
-                    json.getString("phoneNumber"),
-                    json.getString("accessToken"),
-                    json.getString("refreshToken"),
-                    json.getLong("expiresAtMillis")
-                ).also {
-                    require(it.phoneNumber.matches(Regex("^\\+[1-9][0-9]{7,14}$")))
-                    require(it.accessToken.length in 20..4096 && it.refreshToken.length in 20..4096)
+                require(packed.size > NONCE_BYTES + TAG_BYTES)
+                val nonce = packed.copyOfRange(0, NONCE_BYTES)
+                val encrypted = packed.copyOfRange(NONCE_BYTES, packed.size)
+                try {
+                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                    cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, nonce))
+                    val plain = cipher.doFinal(encrypted)
+                    try {
+                        val json = JSONObject(String(plain, Charsets.UTF_8))
+                        PhoneSession(
+                            json.getString("phoneNumber"),
+                            json.getString("accessToken"),
+                            json.getString("refreshToken"),
+                            json.getLong("expiresAtMillis")
+                        ).also { require(PhoneSessionPolicy.isValid(it)) }
+                    } finally {
+                        plain.fill(0)
+                    }
+                } finally {
+                    nonce.fill(0)
+                    encrypted.fill(0)
                 }
             } finally {
-                plain.fill(0)
                 packed.fill(0)
-                nonce.fill(0)
-                encrypted.fill(0)
             }
         } catch (_: Exception) {
             clear()
