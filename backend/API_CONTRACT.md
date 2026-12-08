@@ -84,11 +84,45 @@ Only return matches for requested numbers. The server must enforce limits indepe
 
 Use an HMAC with a server-only secret or another reviewed privacy-preserving lookup design for indexed phone numbers. A plain unsalted hash of a phone number is not adequate protection against enumeration. Store only verified account data and currently published device metadata.
 
-### 5. Device publication and call coordination
+### 5. Publish the current device
 
-Authenticated device publication may contain only the account/device identifier, display name, current reachable endpoint candidates, TCP port and public-key fingerprint. Call coordination may exchange short-lived call IDs, expiry, caller/callee device IDs and signalling metadata required to establish a direct encrypted connection.
+POST /v1/devices/publish
 
-The service must not proxy media or chat traffic. If direct peer-to-peer connectivity across NATs is required, add a reviewed ICE/STUN design and decide explicitly whether a TURN relay is permitted; TURN would relay media and therefore changes the privacy and infrastructure contract. The current Android transport is direct TCP with mutual TLS and requires a reachable peer address.
+Headers: Authorization: Bearer <accessToken>
+
+Request:
+
+    {
+      "deviceId": "64-lowercase-hex-character-device-key-fingerprint",
+      "displayName": "My phone",
+      "host": "203.0.113.10",
+      "port": 41693,
+      "publicKeySha256": "64-lowercase-hex-character-device-key-fingerprint"
+    }
+
+Response:
+
+    {
+      "deviceId": "64-lowercase-hex-character-device-key-fingerprint",
+      "published": true,
+      "expiresInSeconds": 3600
+    }
+
+The authenticated account may publish only a device identifier derived from its public-key fingerprint, a sanitized display name, a user-confirmed reachable host, the fixed HF_Caller TCP port and the public-key fingerprint. Require `deviceId == publicKeySha256`; reject any port other than 41693. Publication is idempotent for the same account/device pair and replaces only that device's endpoint metadata. Do not infer that a private LAN address is reachable from the public internet. The app must clearly explain that users may need a reachable address or network port forwarding; it must not silently publish a guessed public endpoint.
+
+### 6. Unpublish a device
+
+DELETE /v1/devices/{deviceId}
+
+Headers: Authorization: Bearer <accessToken>
+
+The server verifies that the device belongs to the authenticated account and removes only that device's directory record. This endpoint is also required for a future explicit sign-out/device-removal flow. Revoking the account session must remain a separate operation.
+
+### 7. Call coordination metadata
+
+Call coordination may exchange short-lived call IDs, expiry, caller/callee device IDs and signalling metadata required to establish a direct encrypted connection. The service must not proxy media or chat traffic.
+
+If direct peer-to-peer connectivity across NATs is required, add a reviewed ICE/STUN design and decide explicitly whether a TURN relay is permitted; TURN would relay media and therefore changes the privacy and infrastructure contract. The current Android transport is direct TCP with mutual TLS and requires a reachable peer address.
 
 ## Suggested initial abuse limits
 
