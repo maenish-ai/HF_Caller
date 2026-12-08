@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -358,6 +359,14 @@ class MainActivity : ComponentActivity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             Text("اسمح بإشعارات HF_Caller لاستقبال تنبيه المكالمات عندما يكون التطبيق بالخلفية.")
+            TextButton(onClick = {
+                startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                )
+            }) {
+                Text("فتح إعدادات الإشعارات")
+            }
         }
         if (!granted) {
             Button(onClick = { requestPermission.launch(permission) }) {
