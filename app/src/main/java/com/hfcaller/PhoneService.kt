@@ -50,13 +50,16 @@ internal class PhoneServiceClient(baseUrl: String) {
         val now = System.currentTimeMillis()
         val expires = response.getLong("expiresInSeconds")
         val resend = response.getLong("resendAfterSeconds")
-        require(expires in 60..900 && resend in 30..300)
+        require(expires in 60..900 && resend in 30..300 && resend <= expires)
         return SmsChallenge(id, phoneNumber, now + expires * 1000, now + resend * 1000)
     }
 
     suspend fun verifySms(challenge: SmsChallenge, code: String, displayName: String): PhoneSession {
+        require(challenge.id.length in 8..256 && challenge.id.matches(Regex("[A-Za-z0-9._~-]+")))
+        requireE164(challenge.phoneNumber)
+        require(SmsChallengePolicy.canVerify(challenge))
         require(code.matches(Regex("[0-9]{4,8}")))
-        require(displayName.isNotBlank() && displayName.length <= 100)
+        require(displayName.isNotBlank() && displayName.trim().length <= 100)
         val response = post(
             "/v1/phone/verification/confirm",
             JSONObject()
@@ -111,6 +114,7 @@ internal class PhoneServiceClient(baseUrl: String) {
         val lifetime = response.getLong("expiresInSeconds")
         require(lifetime in 60..86_400)
         return PhoneSession(number, access, refresh, System.currentTimeMillis() + lifetime * 1000)
+            .also { require(PhoneSessionPolicy.isValid(it)) }
     }
 
     private suspend fun post(path: String, body: JSONObject, bearer: String? = null): JSONObject =
@@ -185,13 +189,31 @@ internal object SessionRefreshPolicy {
     fun shouldRevokeSession(httpStatus: Int?): Boolean = httpStatus == 401 || httpStatus == 403
 }
 
+internal object PhoneSessionPolicy {
+    fun isValid(session: PhoneSession): Boolean =
+        session.phoneNumber.matches(Regex("^\\+[1-9][0-9]{7,14}$")) &&
+            session.accessToken.length in 20..4096 &&
+            session.refreshToken.length in 20..4096 &&
+            session.expiresAtMillis > 0
+}
+
+internal object SmsChallengePolicy {
+    fun canVerify(challenge: SmsChallenge, nowMillis: Long = System.currentTimeMillis()): Boolean =
+        nowMillis < challenge.expiresAtMillis
+
+    fun canResend(challenge: SmsChallenge, nowMillis: Long = System.currentTimeMillis()): Boolean =
+        nowMillis >= challenge.resendAfterMillis
+}
+
 internal object DirectoryLookupPolicy {
     const val MAX_NUMBERS_PER_REQUEST = 10
+    private const val MAX_INPUT_ENTRIES = 100
 
     fun validate(phoneNumbers: Collection<String>): List<String> {
-        require(phoneNumbers.isNotEmpty() && phoneNumbers.size <= MAX_NUMBERS_PER_REQUEST)
-        val values = phoneNumbers.map { it.trim() }
+        require(phoneNumbers.isNotEmpty() && phoneNumbers.size <= MAX_INPUT_ENTRIES)
+        val values = phoneNumbers.asSequence().map { it.trim() }.distinct().toList()
+        require(values.size <= MAX_NUMBERS_PER_REQUEST)
         require(values.all { it.matches(Regex("^\\+[1-9][0-9]{7,14}$")) })
-        return values.distinct()
+        return values
     }
 }
