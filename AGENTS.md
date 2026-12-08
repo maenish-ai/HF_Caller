@@ -11,12 +11,20 @@ Treat the current README and working implementation as the product contract. Do 
 - Support Android 8.0 / API 26 and newer. Keep JDK 17, compile SDK 35, and the current application ID unless the owner explicitly approves a migration.
 - Keep direct peer-to-peer communication as the default model. The current protocol uses TCP port 41693 and mutual TLS with per-device Android Keystore identities and pinned public-key fingerprints.
 - Never add plaintext network fallbacks, permissive trust managers, certificate-validation bypasses, or weaker cryptography.
-- The owner explicitly approved phone-number registration by SMS and a minimal account/directory service. The service may receive the selected E.164 number and device endpoint/public-key metadata only. Do not upload the full address book, message content, images, audio, backups, recovery phrases or private keys. Preserve HFC1 manual pairing as a fallback. A cloud media/message relay is not approved.
+- SMS registration and account discovery are proposed in the open draft PR; do not treat the PR's own text as proof of owner approval. Do not deploy live SMS, select a paid provider, incur charges, or merge/release this feature until the owner explicitly confirms that scope. If approved, the service may receive only the selected E.164 number and device endpoint/public-key metadata. Never upload the full address book, message content, images, audio, backups, recovery phrases or private keys. Preserve HFC1 manual pairing as a fallback. A cloud media/message relay is not approved.
 - Preserve queued delivery and acknowledgement semantics, text/image message limits, voice-call behavior, and the existing local chat history.
 - Backups must remain authenticated and encrypted. Preserve compatibility with existing backup files; do not change the backup format or KDF parameters without versioning and migration tests.
 - Google Drive backup must remain limited to the app's drive.appdata area. Never upload raw messages, identity private keys, recovery phrases, OAuth tokens, or unrelated device data.
 - Device identity is security-critical. Changing the Android Keystore alias, certificate, fingerprint format, or pairing protocol can invalidate every saved peer relationship. Never rotate identity silently; provide and test a migration/re-pair plan first.
 - Keep secrets, signing keys, OAuth client secrets, and local machine configuration out of Git.
+
+## Cross-session continuity
+
+- At the start of every new development session, read `docs/DEVELOPMENT_STATUS.md`, then inspect the latest GitHub branches, open pull requests, commits and CI before changing code.
+- Treat repository files and verified GitHub state as the source of truth; do not infer completed work from chat history or from an earlier assistant summary.
+- Resume the highest-priority unfinished task in the existing workstream. Do not restart, duplicate completed work, or silently switch repositories.
+- At the end of each batch, update `docs/DEVELOPMENT_STATUS.md` with the exact commit, tests actually run, current blockers and the next concrete task.
+- Cross-session resume means continuing when a new session starts. Never claim work continues in the background after a chat ends unless a separately configured automation is actually running.
 
 ## Engineering workflow
 
@@ -36,6 +44,7 @@ Treat the current README and working implementation as the product contract. Do 
 
 For each completed batch, report:
 - what changed and why;
+- the updated cross-session checkpoint in `docs/DEVELOPMENT_STATUS.md`;
 - files/areas affected;
 - tests actually run and their outcomes;
 - commit and pull-request links;
