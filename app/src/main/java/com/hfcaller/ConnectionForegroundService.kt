@@ -158,10 +158,11 @@ class ConnectionForegroundService : Service() {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setGroup(MESSAGE_NOTIFICATION_GROUP)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .build()
-        manager.notify(MESSAGE_NOTIFICATION_ID, notification)
+        manager.notify(MESSAGE_NOTIFICATION_ID xor peer.pin.hashCode(), notification)
     }
 
     private fun acquireWakeLock() {
@@ -198,6 +199,7 @@ class ConnectionForegroundService : Service() {
         private const val MESSAGE_CHANNEL_ID = "hfcaller_messages"
         private const val NOTIFICATION_ID = 41693
         private const val MESSAGE_NOTIFICATION_ID = 41694
+        private const val MESSAGE_NOTIFICATION_GROUP = "hfcaller_messages"
         private const val ACTION_STOP = "com.hfcaller.STOP_BACKGROUND_RECEIVING"
         private const val MAX_CALL_WAKELOCK_MS = 4 * 60 * 60 * 1000L
     }
