@@ -329,10 +329,7 @@ internal object DevicePublicationPolicy {
         val labels = host.split('.')
         require(labels.all { label ->
             label.isNotEmpty() && label.length <= 63 &&
-                label.first() in 'a'..'z' || label.first() in '0'..'9'
-        })
-        require(labels.all { label ->
-            (label.first() in 'a'..'z' || label.first() in '0'..'9') &&
+                (label.first() in 'a'..'z' || label.first() in '0'..'9') &&
                 (label.last() in 'a'..'z' || label.last() in '0'..'9') &&
                 label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
         })
