@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(session?.refreshToken, serviceClient, ownNumber) {
+            LaunchedEffect(session?.refreshToken, session?.expiresAtMillis, serviceClient, ownNumber) {
                 val client = serviceClient ?: return@LaunchedEffect
                 while (true) {
                     val current = sessionStore.load()
@@ -143,8 +143,12 @@ class MainActivity : ComponentActivity() {
                         break
                     }
                     if (latest.phoneNumber != current.phoneNumber) break
-                    if (latest.refreshToken != current.refreshToken) continue
-                    if (latest.expiresAtMillis > System.currentTimeMillis() + SESSION_REFRESH_WINDOW_MS) continue
+                    if (latest.refreshToken != current.refreshToken ||
+                        latest.expiresAtMillis != current.expiresAtMillis
+                    ) {
+                        session = latest
+                        break
+                    }
 
                     try {
                         val refreshed = client.refreshSession(latest.refreshToken)
@@ -155,6 +159,7 @@ class MainActivity : ComponentActivity() {
                         }
                         sessionStore.save(refreshed)
                         session = refreshed
+                        break
                     } catch (failure: PhoneServiceException) {
                         if (SessionRefreshPolicy.shouldRevokeSession(failure.httpStatus)) {
                             sessionStore.clear()
