@@ -10,7 +10,7 @@ Last updated: 2026-12-08
 - Active branch: `codex/hf-caller-device-publication`, based on the merged main commit above.
 - Previous PR: [#2 — Add SMS registration and private account discovery foundation](https://github.com/maenish-ai/HF_Caller/pull/2), merged.
 - Previous PR-head CI run #57 passed Android build, unit tests, lint, preview APK upload and Android emulator instrumentation tests.
-- Post-merge CI run #58: build/unit/lint/APK artifact passed; Android instrumentation test job was still running at checkpoint creation. Verify the final run status before claiming full main validation.
+- Post-merge CI run #58: build, unit tests, lint and preview APK artifact passed. Android emulator job failed before test execution because Maven Central returned HTTP 429 while resolving dependencies; this is an external dependency-download failure, not a reported test assertion failure. Workflow caching and job ordering are being improved.
 
 ## Product and security invariants
 

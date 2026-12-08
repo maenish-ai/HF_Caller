@@ -143,6 +143,7 @@ class PhoneServicePolicyTest {
             1_000L
         )
         assertEquals(fingerprint, receipt.deviceId)
+        assertEquals("192.168.1.25", receipt.host)
         assertEquals(3_601_000L, receipt.expiresAtMillis)
         assertThrows(IllegalArgumentException::class.java) {
             DevicePublicationPolicy.readReceipt(
