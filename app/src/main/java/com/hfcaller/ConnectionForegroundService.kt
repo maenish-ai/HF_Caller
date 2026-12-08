@@ -46,7 +46,7 @@ class ConnectionForegroundService : Service() {
         }
 
         connection.foreground = true
-        promote("HF_Caller جاهز", "استقبال المكالمات يعمل في الخلفية", activeCall = false, incoming = false)
+        promote(activeCall = false, incoming = false)
         if (!observing) {
             observing = true
             scope.launch {
@@ -67,7 +67,9 @@ class ConnectionForegroundService : Service() {
                     val activeCall = state.third.first
                     val incoming = state.third.second
                     if (activeCall) acquireWakeLock() else releaseWakeLock()
-                    promote(state.first, state.second, activeCall, incoming)
+                    if (incoming) showIncomingCallNotification(connection.incoming.value?.peer)
+                    else NotificationManagerCompat.from(this@ConnectionForegroundService).cancel(CALL_NOTIFICATION_ID)
+                    promote(activeCall, incoming)
                 }
             }
         }
@@ -82,7 +84,7 @@ class ConnectionForegroundService : Service() {
         return START_STICKY
     }
 
-    private fun promote(title: String, text: String, activeCall: Boolean, incoming: Boolean) {
+    private fun promote(activeCall: Boolean, incoming: Boolean) {
         val openApp = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -91,11 +93,14 @@ class ConnectionForegroundService : Service() {
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_action_call)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setContentTitle("HF_Caller")
+            .setContentText(
+                if (activeCall) "مكالمة صوتية نشطة"
+                else "الاستقبال المباشر للمكالمات والرسائل يعمل"
+            )
             .setContentIntent(openPending)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -105,7 +110,11 @@ class ConnectionForegroundService : Service() {
             val stopPending = PendingIntent.getService(
                 this, 2, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "إيقاف الاستقبال", stopPending)
+            builder.addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "إيقاف استقبال المكالمات",
+                stopPending
+            )
         }
 
         var serviceTypes = 0
@@ -118,17 +127,50 @@ class ConnectionForegroundService : Service() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, builder.build(), serviceTypes)
     }
 
+    private fun showIncomingCallNotification(peer: Peer?) {
+        if (peer == null) return
+        val manager = NotificationManagerCompat.from(this)
+        if (!manager.areNotificationsEnabled()) return
+        val openApp = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            this, 4, openApp, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CALL_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.sym_action_call)
+            .setContentTitle("مكالمة واردة")
+            .setContentText("من " + peer.name)
+            .setContentIntent(pending)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        manager.notify(CALL_NOTIFICATION_ID, notification)
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "مكالمات HF_Caller",
-                NotificationManager.IMPORTANCE_HIGH
+                "اتصال HF_Caller بالخلفية",
+                NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "إشعارات استقبال المكالمات وحالة الاتصال"
+                description = "حالة الاتصال المباشر في الخلفية"
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            val callChannel = NotificationChannel(
+                CALL_CHANNEL_ID,
+                "مكالمات HF_Caller الواردة",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "تنبيهات المكالمات الواردة"
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(callChannel)
             val messageChannel = NotificationChannel(
                 MESSAGE_CHANNEL_ID,
                 "رسائل HF_Caller",
@@ -195,9 +237,11 @@ class ConnectionForegroundService : Service() {
         var isRunning: Boolean = false
             private set
 
-        private const val CHANNEL_ID = "hfcaller_calls"
+        private const val CHANNEL_ID = "hfcaller_background"
+        private const val CALL_CHANNEL_ID = "hfcaller_incoming_calls"
         private const val MESSAGE_CHANNEL_ID = "hfcaller_messages"
         private const val NOTIFICATION_ID = 41693
+        private const val CALL_NOTIFICATION_ID = 41695
         private const val MESSAGE_NOTIFICATION_ID = 41694
         private const val MESSAGE_NOTIFICATION_GROUP = "hfcaller_messages"
         private const val ACTION_STOP = "com.hfcaller.STOP_BACKGROUND_RECEIVING"
