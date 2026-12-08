@@ -427,8 +427,11 @@ private fun ProfileForm(
     var challenge by remember { mutableStateOf<SmsChallenge?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var statusIsError by remember { mutableStateOf(false) }
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     val scope = rememberCoroutineScope()
     val canonical = PhoneContacts.canonicalNumber(phone)
+    val canResend = challenge == null || nowMillis >= challenge!!.resendAfterMillis
 
     Text("إنشاء حساب HF_Caller", style = MaterialTheme.typography.titleLarge)
     OutlinedTextField(
@@ -464,26 +467,43 @@ private fun ProfileForm(
         }
     } else {
         Button(
-            enabled = name.isNotBlank() && canonical != null && !busy,
+            enabled = name.isNotBlank() && canonical != null && !busy && canResend,
             onClick = {
                 val number = canonical ?: return@Button
                 busy = true
                 status = ""
+                statusIsError = false
+                code = ""
                 scope.launch {
                     try {
                         challenge = api.startSmsVerification(number)
                         status = "أُرسل رمز التحقق. أدخله قبل انتهاء صلاحيته."
                     } catch (failure: Exception) {
                         status = failure.message ?: "تعذّر إرسال رمز SMS."
+                        statusIsError = true
                     } finally {
                         busy = false
                     }
                 }
             }
         ) {
-            Text(if (busy) "يرجى الانتظار…" else "إرسال رمز SMS")
+            Text(
+                when {
+                    busy -> "يرجى الانتظار…"
+                    challenge != null -> "إعادة إرسال الرمز"
+                    else -> "إرسال رمز SMS"
+                }
+            )
         }
         challenge?.let { current ->
+            LaunchedEffect(current.id) {
+                while (true) {
+                    nowMillis = System.currentTimeMillis()
+                    delay(1000)
+                }
+            }
+            val secondsRemaining = ((current.expiresAtMillis - nowMillis).coerceAtLeast(0) + 999) / 1000
+            val resendSeconds = ((current.resendAfterMillis - nowMillis).coerceAtLeast(0) + 999) / 1000
             OutlinedTextField(
                 value = code,
                 onValueChange = { code = it.filter(Char::isDigit).take(8) },
@@ -492,18 +512,25 @@ private fun ProfileForm(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 singleLine = true
             )
-            Text("ينتهي الرمز في " + ((current.expiresAtMillis - System.currentTimeMillis()).coerceAtLeast(0) / 1000) + " ثانية تقريبًا.")
+            Text(
+                if (secondsRemaining > 0) "تنتهي صلاحية الرمز بعد $secondsRemaining ثانية."
+                else "انتهت صلاحية الرمز. أعد إرساله للمتابعة."
+            )
+            if (resendSeconds > 0) Text("يمكن إعادة الإرسال بعد $resendSeconds ثانية.")
             Button(
-                enabled = !busy && code.matches(Regex("[0-9]{4,8}")) && canonical == current.phoneNumber,
+                enabled = !busy && secondsRemaining > 0 &&
+                    code.matches(Regex("[0-9]{4,8}")) && canonical == current.phoneNumber,
                 onClick = {
                     busy = true
                     status = ""
+                    statusIsError = false
                     scope.launch {
                         try {
                             val verified = api.verifySms(current, code, name.trim())
                             saveVerified(name.trim(), verified)
                         } catch (failure: Exception) {
                             status = failure.message ?: "رمز التحقق غير صالح أو انتهت صلاحيته."
+                            statusIsError = true
                         } finally {
                             busy = false
                         }
@@ -514,7 +541,12 @@ private fun ProfileForm(
             }
         }
     }
-    if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.error)
+    if (status.isNotBlank()) {
+        Text(
+            status,
+            color = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+        )
+    }
 }
 
 @Composable
