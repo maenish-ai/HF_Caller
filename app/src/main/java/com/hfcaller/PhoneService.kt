@@ -25,7 +25,7 @@ internal data class PhoneSession(
     val expiresAtMillis: Long
 )
 
-internal class PhoneServiceException(message: String) : IOException(message)
+internal class PhoneServiceException(message: String, val httpStatus: Int? = null) : IOException(message)
 
 /** HTTPS-only adapter for account verification and selected-number directory lookup. */
 internal class PhoneServiceClient(baseUrl: String) {
@@ -135,7 +135,7 @@ internal class PhoneServiceClient(baseUrl: String) {
                 }
                 val status = connection.responseCode
                 if (status !in 200..299) {
-                    throw PhoneServiceException("خدمة الحسابات رفضت الطلب (HTTP " + status + ").")
+                    throw PhoneServiceException("خدمة الحسابات رفضت الطلب (HTTP " + status + ").", status)
                 }
                 val response = connection.inputStream.use(::readLimited)
                 if (response.isEmpty()) throw PhoneServiceException("استجابة خدمة الحسابات فارغة.")
@@ -176,6 +176,10 @@ internal class PhoneServiceClient(baseUrl: String) {
             return runCatching { PhoneServiceClient(url) }.getOrNull()
         }
     }
+}
+
+internal object SessionRefreshPolicy {
+    fun shouldRevokeSession(httpStatus: Int?): Boolean = httpStatus == 401 || httpStatus == 403
 }
 
 internal object DirectoryLookupPolicy {
