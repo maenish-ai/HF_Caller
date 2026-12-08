@@ -67,6 +67,7 @@ class PhoneServicePolicyTest {
         assertFalse(PhoneSessionPolicy.isValid(valid.copy(phoneNumber = "0791234567")))
         assertFalse(PhoneSessionPolicy.isValid(valid.copy(accessToken = "short")))
         assertFalse(PhoneSessionPolicy.isValid(valid.copy(refreshToken = "short")))
+        assertFalse(PhoneSessionPolicy.isValid(valid.copy(refreshToken = valid.accessToken)))
         assertFalse(PhoneSessionPolicy.isValid(valid.copy(expiresAtMillis = 0)))
     }
 
