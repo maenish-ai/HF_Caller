@@ -96,7 +96,7 @@ class PhoneServicePolicyTest {
         val fingerprint = "a".repeat(64)
         val request = DevicePublicationPolicy.buildRequest(
             fingerprint,
-            " My phone\\u0000 ",
+            " My phone" + 1.toChar() + " ",
             "192.168.1.25"
         )
         assertEquals(fingerprint, request.getString("deviceId"))
@@ -139,6 +139,7 @@ class PhoneServicePolicyTest {
                 .put("published", true)
                 .put("expiresInSeconds", 3600),
             fingerprint,
+            "192.168.1.25",
             1_000L
         )
         assertEquals(fingerprint, receipt.deviceId)
@@ -150,6 +151,7 @@ class PhoneServicePolicyTest {
                     .put("published", true)
                     .put("expiresInSeconds", 3600),
                 fingerprint,
+                "192.168.1.25",
                 1_000L
             )
         }

@@ -34,7 +34,7 @@ internal data class DevicePublicationReceipt(
 
 internal class PhoneServiceException(message: String, val httpStatus: Int? = null) : IOException(message)
 
-/** HTTPS-only adapter for account verification and selected-number directory lookup. */
+/** HTTPS-only adapter for account verification, selected-number lookup and device publication. */
 internal class PhoneServiceClient(baseUrl: String) {
     private val root: String
 
@@ -125,8 +125,7 @@ internal class PhoneServiceClient(baseUrl: String) {
         require(accessToken.length in 20..4096)
         val request = DevicePublicationPolicy.buildRequest(deviceId, displayName, host)
         val response = post("/v1/devices/publish", request, accessToken)
-        return DevicePublicationPolicy.readReceipt(response, deviceId)
-            .copy(host = request.getString("host"))
+        return DevicePublicationPolicy.readReceipt(response, deviceId, request.getString("host"))
     }
 
     suspend fun unpublishDevice(accessToken: String, deviceId: String) {
@@ -326,16 +325,18 @@ internal object DevicePublicationPolicy {
     fun readReceipt(
         response: JSONObject,
         expectedDeviceId: String,
+        host: String,
         nowMillis: Long = System.currentTimeMillis()
     ): DevicePublicationReceipt {
         requireDeviceId(expectedDeviceId)
+        val safeHost = validateHost(host)
         require(response.getString("deviceId") == expectedDeviceId)
         require(response.getBoolean("published"))
         val lifetime = response.getLong("expiresInSeconds")
         require(lifetime in 60..86_400)
         return DevicePublicationReceipt(
             expectedDeviceId,
-            "",
+            safeHost,
             nowMillis + lifetime * 1000
         )
     }
