@@ -90,4 +90,78 @@ class PhoneServicePolicyTest {
         val repeated = List(20) { "+962791234567" }
         assertEquals(listOf("+962791234567"), DirectoryLookupPolicy.validate(repeated))
     }
+
+    @Test
+    fun devicePublicationBindsDeviceIdToItsPublicKeyFingerprintAndFixedPort() {
+        val fingerprint = "a".repeat(64)
+        val request = DevicePublicationPolicy.buildRequest(
+            fingerprint,
+            " My phone\\u0000 ",
+            "192.168.1.25"
+        )
+        assertEquals(fingerprint, request.getString("deviceId"))
+        assertEquals(fingerprint, request.getString("publicKeySha256"))
+        assertEquals(CALLER_PORT, request.getInt("port"))
+        assertEquals("My phone", request.getString("displayName"))
+        assertEquals("192.168.1.25", request.getString("host"))
+    }
+
+    @Test
+    fun rejectsUnreachableLoopbackAndUnspecifiedPublicationHosts() {
+        listOf("localhost", "127.0.0.1", "0.0.0.0", "169.254.1.2", "::1", "::").forEach { host ->
+            assertThrows(IllegalArgumentException::class.java) {
+                DevicePublicationPolicy.validateHost(host)
+            }
+        }
+    }
+
+    @Test
+    fun allowsAnExplicitLanAddressButDoesNotAssumeItIsInternetReachable() {
+        assertEquals("192.168.1.25", DevicePublicationPolicy.validateHost("192.168.1.25"))
+    }
+
+    @Test
+    fun rejectsInvalidDeviceFingerprintsAndBlankDisplayNames() {
+        assertThrows(IllegalArgumentException::class.java) {
+            DevicePublicationPolicy.buildRequest("not-a-fingerprint", "Phone", "example.com")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            DevicePublicationPolicy.buildRequest("a".repeat(64), "   ", "example.com")
+        }
+    }
+
+    @Test
+    fun validatesPublicationReceiptAndLeaseBounds() {
+        val fingerprint = "b".repeat(64)
+        val receipt = DevicePublicationPolicy.readReceipt(
+            org.json.JSONObject()
+                .put("deviceId", fingerprint)
+                .put("published", true)
+                .put("expiresInSeconds", 3600),
+            fingerprint,
+            1_000L
+        )
+        assertEquals(fingerprint, receipt.deviceId)
+        assertEquals(3_601_000L, receipt.expiresAtMillis)
+        assertThrows(IllegalArgumentException::class.java) {
+            DevicePublicationPolicy.readReceipt(
+                org.json.JSONObject()
+                    .put("deviceId", "c".repeat(64))
+                    .put("published", true)
+                    .put("expiresInSeconds", 3600),
+                fingerprint,
+                1_000L
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            DevicePublicationPolicy.readReceipt(
+                org.json.JSONObject()
+                    .put("deviceId", fingerprint)
+                    .put("published", true)
+                    .put("expiresInSeconds", 1),
+                fingerprint,
+                1_000L
+            )
+        }
+    }
 }

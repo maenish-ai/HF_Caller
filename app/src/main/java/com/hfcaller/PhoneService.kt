@@ -26,6 +26,12 @@ internal data class PhoneSession(
     val expiresAtMillis: Long
 )
 
+internal data class DevicePublicationReceipt(
+    val deviceId: String,
+    val host: String,
+    val expiresAtMillis: Long
+)
+
 internal class PhoneServiceException(message: String, val httpStatus: Int? = null) : IOException(message)
 
 /** HTTPS-only adapter for account verification and selected-number directory lookup. */
@@ -107,6 +113,50 @@ internal class PhoneServiceClient(baseUrl: String) {
                 require(pin.matches(Regex("[0-9a-f]{64}")))
                 add(Peer(name, number, host, pin))
             }
+        }
+    }
+
+    suspend fun publishDevice(
+        accessToken: String,
+        deviceId: String,
+        displayName: String,
+        host: String
+    ): DevicePublicationReceipt {
+        require(accessToken.length in 20..4096)
+        val request = DevicePublicationPolicy.buildRequest(deviceId, displayName, host)
+        val response = post("/v1/devices/publish", request, accessToken)
+        return DevicePublicationPolicy.readReceipt(response, deviceId)
+            .copy(host = request.getString("host"))
+    }
+
+    suspend fun unpublishDevice(accessToken: String, deviceId: String) {
+        require(accessToken.length in 20..4096)
+        DevicePublicationPolicy.requireDeviceId(deviceId)
+        delete("/v1/devices/" + deviceId, accessToken)
+    }
+
+    private suspend fun delete(path: String, bearer: String) = withContext(Dispatchers.IO) {
+        val connection = URL(root + path).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "DELETE"
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 12_000
+            connection.readTimeout = 20_000
+            connection.useCaches = false
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer " + bearer)
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                throw PhoneServiceException("خدمة الحسابات رفضت الطلب (HTTP " + status + ").", status)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: PhoneServiceException) {
+            throw failure
+        } catch (_: Exception) {
+            throw PhoneServiceException("تعذّر الاتصال الآمن بخدمة الحسابات.")
+        } finally {
+            connection.disconnect()
         }
     }
 
@@ -221,5 +271,72 @@ internal object DirectoryLookupPolicy {
         require(values.size <= MAX_NUMBERS_PER_REQUEST)
         require(values.all { it.matches(Regex("^\\+[1-9][0-9]{7,14}$")) })
         return values
+    }
+}
+
+internal object DevicePublicationPolicy {
+    private val deviceIdPattern = Regex("[0-9a-f]{64}")
+
+    fun requireDeviceId(deviceId: String) {
+        require(deviceIdPattern.matches(deviceId))
+    }
+
+    fun validateHost(input: String): String {
+        val host = Peer.validatedHost(input)
+        require('%' !in host) { "IPv6 scope identifiers cannot be published." }
+        val unqualified = host.trimEnd('.')
+        require(unqualified.isNotBlank())
+        if (':' in unqualified) {
+            val address = java.net.InetAddress.getByName(unqualified)
+            require(
+                !address.isAnyLocalAddress &&
+                    !address.isLoopbackAddress &&
+                    !address.isLinkLocalAddress &&
+                    !address.isMulticastAddress
+            )
+        } else if (unqualified.matches(Regex("[0-9.]+"))) {
+            val octets = unqualified.split('.')
+            require(octets.size == 4)
+            val values = octets.map { part ->
+                require(part.isNotEmpty() && part.length <= 3 && part.all(Char::isDigit))
+                part.toInt().also { require(it in 0..255) }
+            }
+            require(values[0] != 0 && values[0] != 127 && values[0] !in 224..255)
+            require(!(values[0] == 169 && values[1] == 254))
+        } else {
+            val normalized = unqualified.lowercase()
+            require(normalized != "localhost" && !normalized.endsWith(".localhost"))
+        }
+        return host
+    }
+
+    fun buildRequest(deviceId: String, displayName: String, host: String): JSONObject {
+        requireDeviceId(deviceId)
+        val safeName = displayName.filterNot { Character.isISOControl(it) }.trim().take(100)
+        require(safeName.isNotBlank())
+        val safeHost = validateHost(host)
+        return JSONObject()
+            .put("deviceId", deviceId)
+            .put("displayName", safeName)
+            .put("host", safeHost)
+            .put("port", CALLER_PORT)
+            .put("publicKeySha256", deviceId)
+    }
+
+    fun readReceipt(
+        response: JSONObject,
+        expectedDeviceId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): DevicePublicationReceipt {
+        requireDeviceId(expectedDeviceId)
+        require(response.getString("deviceId") == expectedDeviceId)
+        require(response.getBoolean("published"))
+        val lifetime = response.getLong("expiresInSeconds")
+        require(lifetime in 60..86_400)
+        return DevicePublicationReceipt(
+            expectedDeviceId,
+            "",
+            nowMillis + lifetime * 1000
+        )
     }
 }
