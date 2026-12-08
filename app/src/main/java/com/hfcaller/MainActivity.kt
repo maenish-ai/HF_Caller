@@ -333,8 +333,8 @@ class MainActivity : ComponentActivity() {
                         lookupStatuses = lookupStatuses + (contact.number to "تم العثور على الحساب.")
                     }
                 } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
+                    throw cancelled
+                } catch (failure: Exception) {
                     lookupStatuses = lookupStatuses + (
                         contact.number to (failure.message ?: "تعذّر البحث عن الحساب.")
                     )
@@ -538,8 +538,8 @@ private fun ProfileForm(
                             val verified = api.verifySms(current, code, name.trim())
                             saveVerified(name.trim(), verified)
                         } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
+                            throw cancelled
+                        } catch (failure: Exception) {
                             status = failure.message ?: "رمز التحقق غير صالح أو انتهت صلاحيته."
                             statusIsError = true
                         } finally {
