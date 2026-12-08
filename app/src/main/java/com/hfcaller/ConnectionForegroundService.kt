@@ -51,14 +51,6 @@ class ConnectionForegroundService : Service() {
             observing = true
             scope.launch {
                 combine(connection.incoming, connection.inCall, connection.status) { incoming, inCall, status ->
-        if (!observingMessages) {
-            observingMessages = true
-            scope.launch {
-                connection.receivedMessages.collect { peer ->
-                    if (!MainActivity.isForeground) showMessageNotification(peer)
-                }
-            }
-        }
                     val active = inCall && incoming == null
                     val title = when {
                         incoming != null -> "مكالمة واردة"
@@ -76,6 +68,14 @@ class ConnectionForegroundService : Service() {
                     val incoming = state.third.second
                     if (activeCall) acquireWakeLock() else releaseWakeLock()
                     promote(state.first, state.second, activeCall, incoming)
+                }
+            }
+        }
+        if (!observingMessages) {
+            observingMessages = true
+            scope.launch {
+                connection.receivedMessages.collect { peer ->
+                    if (!MainActivity.isForeground) showMessageNotification(peer)
                 }
             }
         }
