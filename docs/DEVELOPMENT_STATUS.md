@@ -29,7 +29,7 @@ Last updated: 2026-12-09
 
 ## Remaining work, in priority order
 
-1. PR #7 merged and post-merge CI verified. Current documentation-only batch records the evidence; verify its CI before merge. Investigate persistent Maven 429 if it recurs.
+1. PR #7 merged and post-merge CI verified. Current acceptance-evidence batch records the evidence and fixes CI path filtering: docs/** and AGENTS.md now trigger the existing Android checks. Workflow fix commit `580e3956a04cc657047c8935a77988bb26379a14`. Verify new exact-head CI before merge. Investigate persistent Maven 429 if it recurs.
 2. Perform final source security/privacy review and add targeted regression coverage where evidence is missing.
 3. Validate two physical phones: pairing, untrusted identity rejection, text/image delivery, audio calls, interrupted delivery, background/screen-off notifications and encrypted local backup/restore. Test two networks; no relay approved.
 4. Implement/deploy real registration backend only after owner approval of target countries, provider, hosting and cost; test publication/unpublication against authorized staging service.
