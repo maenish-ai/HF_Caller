@@ -27,7 +27,9 @@
 
 ## Backup privacy batch
 - [Run #68](https://github.com/maenish-ai/HF_Caller/actions/runs/48230982855) passed verify and android-instrumented jobs on PR #6 head `09c363c6b17b5610a167c578d1dc2037e89c6f83`; merge `573ab186d09d68558b71a54aedf9389de8ea3ca1`.
-- Post-merge [Run #70](https://github.com/maenish-ai/HF_Caller/actions/runs/48231775404) was in progress when inspected.
+- Post-merge [Run #70](https://github.com/maenish-ai/HF_Caller/actions/runs/48231775404) completed successfully.
 
 ## Backup restore regression batch
-- Test source commit `f8e51bf4de8c7b31df4724a6d02eb5239f8713d0`: added three instrumented restore tests. Source reviewed; execution pending CI. No physical-device acceptance claimed.
+- Test source commit `f8e51bf4de8c7b31df4724a6d02eb5239f8713d0`: added three instrumented restore tests. [Run #71](https://github.com/maenish-ai/HF_Caller/actions/runs/48231912629) passed verify; instrumentation failed one of eight tests (full restore expected 2 messages, got 0). No physical-device acceptance claimed.
+
+- Fix `f7c229d9c9d57106a14d7f5ff2f0343f2e2ab16c`: cast bound backup mode to INTEGER; reject invalid mode. Test `e17b6f58ee437b336c41a9180b1e5f7d1bc1e8f7`: separate export modes. Local Python SQLite reproduced the original failure and passed corrected selection for modes 1, 2, 3. Android retest pending.
