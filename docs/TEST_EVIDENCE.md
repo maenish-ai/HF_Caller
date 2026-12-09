@@ -14,7 +14,13 @@
 - `android-instrumented`: failed during dependency resolution because Maven Central returned HTTP 429 for multiple dependencies. The log does not show an instrumentation assertion failure; emulator tests could not complete in this run.
 - Workflow cache and job ordering were adjusted in the current branch to reduce repeated/concurrent dependency downloads. Re-run CI before merging.
 
-## Current branch
-- Branch: `codex/hf-caller-device-publication`.
-- Current changes: authenticated device publish/unpublish client, explicit endpoint UI, host/fingerprint/port/lease validation, documentation and CI dependency-cache ordering.
-- Validation: pending CI for the current branch. Do not mark this batch passed until its run completes.
+## PR #3 and #4
+- PR #3 head `43d0be65515daeabb7125343b5dd73071876ccf7`: Run #63 passed; merged to main at `9c8e8908f648faefaf7b6da39a96e7d1447d7f38`.
+- Post-merge [Run #64](https://github.com/maenish-ai/HF_Caller/actions/runs/48228752999): verify failed on Maven Central HTTP 429 dependency resolution; emulator job skipped.
+- PR #4 head `7cee93a9df97530a01f7c9f28c9a7c07b4d3fd4c`: [Run #65](https://github.com/maenish-ai/HF_Caller/actions/runs/48228837134) verify and android-instrumented jobs succeeded; preview APK uploaded; attach-preview skipped. Merged at `2fce880dbc567f972fc10ce73668ab3796b62526`.
+- [Run #66](https://github.com/maenish-ai/HF_Caller/actions/runs/48230283427): in progress when inspected; not yet verified.
+
+## Receiver regression batch
+- Source integration commit `69d4e2d3ec0609a6bb77730791707663e18e07ea`.
+- Local standalone Kotlin compiler and smoke harness: all four receiver policy cases passed (START, KEEP, STOP while running, STOP while stopped).
+- Added corresponding JUnit tests. Full Android/JUnit/lint/emulator CI for this new branch pending; physical device testing not performed.
