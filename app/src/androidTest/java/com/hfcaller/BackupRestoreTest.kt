@@ -39,6 +39,18 @@ class BackupRestoreTest {
         assertEquals(listOf(outgoing.id), target.pending(peer.pin).map { it.id })
     }
 
+    @Test fun textOnlyAndImageOnlyBackupsFilterCorrectly() = withStores { source, target ->
+        source.pair(peer)
+        source.queue(peer, DirectConnection.TEXT, "text".toByteArray())
+        source.queue(peer, DirectConnection.IMAGE, byteArrayOf(1, 2, 3))
+        restore(target, encrypted { source.writeBackup(it, 1) })
+        assertEquals(listOf(DirectConnection.TEXT), target.messages(peer.pin).map { it.kind })
+        restore(target, encrypted { source.writeBackup(it, 2) })
+        assertEquals(setOf(DirectConnection.TEXT, DirectConnection.IMAGE),
+            target.messages(peer.pin).map { it.kind }.toSet())
+        assertEquals(2, target.messages(peer.pin).size)
+    }
+
     @Test fun restoreDoesNotOverwriteExistingTrustedIdentity() = withStores { source, target ->
         val trusted = peer.copy(pin = "b".repeat(64))
         target.pair(trusted)
