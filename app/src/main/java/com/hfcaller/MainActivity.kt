@@ -235,6 +235,8 @@ class MainActivity : ComponentActivity() {
                                 ) { linked, select, pair ->
                                     ContactsScreen(
                                         ownNumber = activeNumber,
+                                        ownName = ownName.ifBlank { "HF_Caller" },
+                                        ownDeviceId = runtime.identity.pin,
                                         linked = linked,
                                         select = select,
                                         pair = pair,
@@ -253,6 +255,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ContactsScreen(
         ownNumber: String,
+        ownName: String,
+        ownDeviceId: String,
         linked: List<Peer>,
         select: (Peer) -> Unit,
         pair: (String) -> Unit,
@@ -355,6 +359,12 @@ class MainActivity : ComponentActivity() {
         } else {
             Text("يُرسل إلى خدمة الحسابات الرقم الذي تختار البحث عنه فقط، وليس دفتر جهات الاتصال كاملًا.")
         }
+        DevicePublicationPanel(
+            displayName = ownName,
+            deviceId = ownDeviceId,
+            sessionToken = sessionToken,
+            api = api
+        )
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {

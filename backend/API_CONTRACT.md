@@ -116,7 +116,9 @@ DELETE /v1/devices/{deviceId}
 
 Headers: Authorization: Bearer <accessToken>
 
-The server verifies that the device belongs to the authenticated account and removes only that device's directory record. This endpoint is also required for a future explicit sign-out/device-removal flow. Revoking the account session must remain a separate operation.
+Successful response: `204 No Content`. The operation is idempotent for a device owned by the authenticated account; repeating the request after removal also returns 204. The server verifies ownership before deleting and never deletes another account's device. Revoking the account session remains a separate operation.
+
+The Android client exposes explicit publish and unpublish actions. It never publishes automatically. The user must enter and confirm a reachable host; the app must not guess a public IP, open a router port, or assume a private LAN address is reachable from the internet. A publication lease is displayed locally using the server-returned expiry, and the user must publish again after it expires.
 
 ### 7. Call coordination metadata
 

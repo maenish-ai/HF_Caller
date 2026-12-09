@@ -90,4 +90,89 @@ class PhoneServicePolicyTest {
         val repeated = List(20) { "+962791234567" }
         assertEquals(listOf("+962791234567"), DirectoryLookupPolicy.validate(repeated))
     }
+
+    @Test
+    fun devicePublicationBindsDeviceIdToItsPublicKeyFingerprintAndFixedPort() {
+        val fingerprint = "a".repeat(64)
+        val request = DevicePublicationPolicy.buildRequest(
+            fingerprint,
+            " My phone" + 1.toChar() + " ",
+            "192.168.1.25"
+        )
+        assertEquals(fingerprint, request.deviceId)
+        assertEquals(fingerprint, request.publicKeySha256)
+        assertEquals(CALLER_PORT, request.port)
+        assertEquals("My phone", request.displayName)
+        assertEquals("192.168.1.25", request.host)
+    }
+
+    @Test
+    fun rejectsUnreachableLoopbackAndUnspecifiedPublicationHosts() {
+        listOf(
+            "localhost", "127.0.0.1", "0.0.0.0", "169.254.1.2", "999.1.1.1",
+            "::1", "::", "0:0:0:0:0:0:0:1", "0:0:0:0:0:0:0:0",
+            "fe80::1", "ff02::1", "::ffff:7f00:1"
+        ).forEach { host ->
+            assertThrows(IllegalArgumentException::class.java) {
+                DevicePublicationPolicy.validateHost(host)
+            }
+        }
+    }
+
+    @Test
+    fun allowsAnExplicitLanAddressButDoesNotAssumeItIsInternetReachable() {
+        assertEquals("192.168.1.25", DevicePublicationPolicy.validateHost("192.168.1.25"))
+    }
+
+    @Test
+    fun acceptsExplicitDnsAndGlobalIpv6Endpoints() {
+        assertEquals("example.com", DevicePublicationPolicy.validateHost("Example.COM"))
+        assertEquals("2001:db8::1", DevicePublicationPolicy.validateHost("2001:DB8::1"))
+    }
+
+    @Test
+    fun rejectsInvalidDeviceFingerprintsAndBlankDisplayNames() {
+        assertThrows(IllegalArgumentException::class.java) {
+            DevicePublicationPolicy.buildRequest("not-a-fingerprint", "Phone", "example.com")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            DevicePublicationPolicy.buildRequest("a".repeat(64), "   ", "example.com")
+        }
+    }
+
+    @Test
+    fun validatesPublicationReceiptAndLeaseBounds() {
+        val fingerprint = "b".repeat(64)
+        val receipt = DevicePublicationPolicy.readReceipt(
+            fingerprint,
+            published = true,
+            expiresInSeconds = 3600,
+            expectedDeviceId = fingerprint,
+            host = "192.168.1.25",
+            nowMillis = 1_000L
+        )
+        assertEquals(fingerprint, receipt.deviceId)
+        assertEquals("192.168.1.25", receipt.host)
+        assertEquals(3_601_000L, receipt.expiresAtMillis)
+        assertThrows(IllegalArgumentException::class.java) {
+            DevicePublicationPolicy.readReceipt(
+                responseDeviceId = "c".repeat(64),
+                published = true,
+                expiresInSeconds = 3600,
+                expectedDeviceId = fingerprint,
+                host = "192.168.1.25",
+                nowMillis = 1_000L
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            DevicePublicationPolicy.readReceipt(
+                responseDeviceId = fingerprint,
+                published = true,
+                expiresInSeconds = 1,
+                expectedDeviceId = fingerprint,
+                host = "192.168.1.25",
+                nowMillis = 1_000L
+            )
+        }
+    }
 }

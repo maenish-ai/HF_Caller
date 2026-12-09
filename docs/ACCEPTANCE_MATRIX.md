@@ -1,0 +1,20 @@
+# HF_Caller — Acceptance Matrix
+
+| Capability | Acceptance evidence | Status |
+|---|---|---|
+| Android build / lint | GitHub Actions Run #57 completed successfully for PR head `0e5509c7d4529c4c4796db1450058c04a324150f`; Run #58 post-merge build/lint/unit stage also succeeded | Passed |
+| HFC1 manual pairing | Android instrumentation test pairs two isolated identities and rejects an untrusted identity | Emulator passed; physical phones pending |
+| Direct text/image transport | Instrumentation test verifies Arabic text, image bytes, acknowledgement/queue drain and incoming-message event | Emulator passed; physical phones pending |
+| Voice calling | Direct mutual-TLS audio implementation and permission/foreground-service path exist | Physical two-phone audio test pending |
+| Session encryption | Android Keystore AES-GCM storage instrumentation test verifies ciphertext does not expose access/refresh tokens and clear removes it | Emulator passed |
+| SMS registration | HTTPS client, challenge expiry/resend policy and session handling exist | Client foundation only; live provider/backend not approved or deployed |
+| Selected-number discovery | User-triggered single-contact lookup, E.164 validation and maximum-ten-number policy exist | Client foundation only; live backend not deployed |
+| Device publication/unpublication | Authenticated publish/delete client, fingerprint/port binding, host validation and explicit UI | Current branch; CI and staging service validation pending |
+| Background calls/messages | Foreground service, separate call/message notifications, no message preview and post-accept microphone activation | Build/emulator checks; physical-device acceptance pending |
+| Encrypted local backup | Existing authenticated backup codec and compatibility tests | Unit tests; physical restore acceptance pending |
+| Google Drive backup | Drive appData integration and authorization flow exist | Owner OAuth project and signed-client verification pending |
+| Cross-network reachability | Direct TCP transport requires reachable endpoint; no relay | Two-network physical test pending |
+| Production signing/release | Owner-managed signing key and release process documented | Pending owner-controlled key and release approval |
+| Independent security review | No independent audit report recorded | Pending |
+
+A successful build is not equivalent to product acceptance. Do not promote any pending row to Passed without reproducible evidence tied to a commit and test run.

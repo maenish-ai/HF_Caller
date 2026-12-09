@@ -26,9 +26,23 @@ internal data class PhoneSession(
     val expiresAtMillis: Long
 )
 
+internal data class DevicePublicationReceipt(
+    val deviceId: String,
+    val host: String,
+    val expiresAtMillis: Long
+)
+
+internal data class DevicePublicationRequest(
+    val deviceId: String,
+    val displayName: String,
+    val host: String,
+    val port: Int,
+    val publicKeySha256: String
+)
+
 internal class PhoneServiceException(message: String, val httpStatus: Int? = null) : IOException(message)
 
-/** HTTPS-only adapter for account verification and selected-number directory lookup. */
+/** HTTPS-only adapter for account verification, selected-number lookup and device publication. */
 internal class PhoneServiceClient(baseUrl: String) {
     private val root: String
 
@@ -102,11 +116,66 @@ internal class PhoneServiceClient(baseUrl: String) {
                     .trim()
                     .take(100)
                     .ifBlank { number }
-                val host = Peer.validatedHost(item.getString("host"))
+                val host = DevicePublicationPolicy.validateHost(item.getString("host"))
                 val pin = item.getString("publicKeySha256").lowercase()
                 require(pin.matches(Regex("[0-9a-f]{64}")))
                 add(Peer(name, number, host, pin))
             }
+        }
+    }
+
+    suspend fun publishDevice(
+        accessToken: String,
+        deviceId: String,
+        displayName: String,
+        host: String
+    ): DevicePublicationReceipt {
+        require(accessToken.length in 20..4096)
+        val request = DevicePublicationPolicy.buildRequest(deviceId, displayName, host)
+        val body = JSONObject()
+            .put("deviceId", request.deviceId)
+            .put("displayName", request.displayName)
+            .put("host", request.host)
+            .put("port", request.port)
+            .put("publicKeySha256", request.publicKeySha256)
+        val response = post("/v1/devices/publish", body, accessToken)
+        return DevicePublicationPolicy.readReceipt(
+            response.getString("deviceId"),
+            response.getBoolean("published"),
+            response.getLong("expiresInSeconds"),
+            deviceId,
+            request.host
+        )
+    }
+
+    suspend fun unpublishDevice(accessToken: String, deviceId: String) {
+        require(accessToken.length in 20..4096)
+        DevicePublicationPolicy.requireDeviceId(deviceId)
+        delete("/v1/devices/" + deviceId, accessToken)
+    }
+
+    private suspend fun delete(path: String, bearer: String) = withContext(Dispatchers.IO) {
+        val connection = URL(root + path).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "DELETE"
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 12_000
+            connection.readTimeout = 20_000
+            connection.useCaches = false
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer " + bearer)
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                throw PhoneServiceException("خدمة الحسابات رفضت الطلب (HTTP " + status + ").", status)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: PhoneServiceException) {
+            throw failure
+        } catch (_: Exception) {
+            throw PhoneServiceException("تعذّر الاتصال الآمن بخدمة الحسابات.")
+        } finally {
+            connection.disconnect()
         }
     }
 
@@ -221,5 +290,102 @@ internal object DirectoryLookupPolicy {
         require(values.size <= MAX_NUMBERS_PER_REQUEST)
         require(values.all { it.matches(Regex("^\\+[1-9][0-9]{7,14}$")) })
         return values
+    }
+}
+
+internal object DevicePublicationPolicy {
+    private val deviceIdPattern = Regex("[0-9a-f]{64}")
+
+    fun requireDeviceId(deviceId: String) {
+        require(deviceIdPattern.matches(deviceId))
+    }
+
+    fun validateHost(input: String): String {
+        val host = input.trim().removeSurrounding("[", "]").trimEnd('.').lowercase()
+        require(host.isNotBlank() && host.length <= 253 && '%' !in host)
+
+        if (':' in host) {
+            val groups = parseIpv6Groups(host) ?: throw IllegalArgumentException("Invalid IPv6 host.")
+            require(groups.any { it != 0 })
+            require(!(groups.take(7).all { it == 0 } && groups[7] == 1))
+            require(groups[0] !in 0xfe80..0xfebf)
+            require(groups[0] !in 0xff00..0xffff)
+            require(!(groups.take(5).all { it == 0 } && groups[5] == 0xffff))
+            require(groups.take(6).any { it != 0 })
+            return host
+        }
+
+        if (host.matches(Regex("[0-9.]+"))) {
+            val octets = host.split('.')
+            require(octets.size == 4)
+            val values = octets.map { part ->
+                require(part.isNotEmpty() && part.length <= 3 && part.all { it in '0'..'9' })
+                require(part == "0" || !part.startsWith('0'))
+                part.toInt().also { require(it in 0..255) }
+            }
+            require(values[0] != 0 && values[0] != 127 && values[0] !in 224..255)
+            require(!(values[0] == 169 && values[1] == 254))
+            return host
+        }
+
+        require(host != "localhost" && !host.endsWith(".localhost"))
+        val labels = host.split('.')
+        require(labels.all { label ->
+            label.isNotEmpty() && label.length <= 63 &&
+                (label.first() in 'a'..'z' || label.first() in '0'..'9') &&
+                (label.last() in 'a'..'z' || label.last() in '0'..'9') &&
+                label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
+        })
+        return host
+    }
+
+    private fun parseIpv6Groups(host: String): List<Int>? {
+        if (!host.matches(Regex("[0-9a-f:]+")) || host.count { it == ':' } < 2) return null
+        val compression = host.indexOf("::")
+        if (compression >= 0 && compression != host.lastIndexOf("::")) return null
+        val leftText = if (compression >= 0) host.substring(0, compression) else host
+        val rightText = if (compression >= 0) host.substring(compression + 2) else ""
+        val left = if (leftText.isEmpty()) emptyList() else leftText.split(':')
+        val right = if (rightText.isEmpty()) emptyList() else rightText.split(':')
+        if (left.any { it.isEmpty() } || right.any { it.isEmpty() }) return null
+        val missing = if (compression >= 0) 8 - left.size - right.size else 0
+        if (compression >= 0 && missing < 1) return null
+        val segments = if (compression >= 0) left + List(missing) { "0" } + right else left
+        if (segments.size != 8 || segments.any { it.length !in 1..4 }) return null
+        return segments.map { it.toIntOrNull(16) ?: return null }
+    }
+
+    fun buildRequest(deviceId: String, displayName: String, host: String): DevicePublicationRequest {
+        requireDeviceId(deviceId)
+        val safeName = displayName.filterNot { it.code < 0x20 || it.code in 0x7f..0x9f }.trim().take(100)
+        require(safeName.isNotBlank())
+        val safeHost = validateHost(host)
+        return DevicePublicationRequest(
+            deviceId = deviceId,
+            displayName = safeName,
+            host = safeHost,
+            port = CALLER_PORT,
+            publicKeySha256 = deviceId
+        )
+    }
+
+    fun readReceipt(
+        responseDeviceId: String,
+        published: Boolean,
+        expiresInSeconds: Long,
+        expectedDeviceId: String,
+        host: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): DevicePublicationReceipt {
+        requireDeviceId(expectedDeviceId)
+        val safeHost = validateHost(host)
+        require(responseDeviceId == expectedDeviceId)
+        require(published)
+        require(expiresInSeconds in 60..86_400)
+        return DevicePublicationReceipt(
+            expectedDeviceId,
+            safeHost,
+            nowMillis + expiresInSeconds * 1000
+        )
     }
 }
