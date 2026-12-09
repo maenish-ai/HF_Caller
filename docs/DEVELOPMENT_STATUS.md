@@ -23,11 +23,13 @@ Last updated: 2026-12-09
 
 - Added three instrumented tests: repeat restore without duplicate records or lost queued messages, preserve existing trusted identity, roll back an invalid authenticated backup transaction.
 - Test source commit: `f8e51bf4de8c7b31df4724a6d02eb5239f8713d0`.
-- Reviewed against existing ChatStore and BackupCodec behavior. No production code or format change. New tests not yet executed; full Android CI required before merge.
+- Run #71 passed build/unit/lint but failed one instrumented test: full backup restored zero messages instead of two. Root cause: Android rawQuery string-bound `? = 3` has no numeric affinity, so the all-mode filter excludes messages.
+- Fixed by explicitly casting the bound mode to INTEGER and rejecting invalid modes; source commit `f7c229d9c9d57106a14d7f5ff2f0343f2e2ab16c`. Added separate text/image export regression in `e17b6f58ee437b336c41a9180b1e5f7d1bc1e8f7`.
+- Local SQLite reproduction confirmed old all-mode returned zero rows; corrected query passed all three modes (3/3). Full Android CI for corrected head remains required. No encrypted format or identity changes. Previously exported incomplete all-mode backups cannot recover omitted records; regenerate from original device where available.
 
 ## Remaining work, in priority order
 
-1. Verify post-merge Run #70 and the backup restore regression PR's Android build/unit/lint/emulator checks; merge only after required checks pass. Investigate persistent Maven 429 if it recurs.
+1. Run #70 passed. Verify corrected PR #7 Android build/unit/lint/emulator checks; merge only after required checks pass. Investigate persistent Maven 429 if it recurs.
 2. Perform final source security/privacy review and add targeted regression coverage where evidence is missing.
 3. Validate two physical phones: pairing, untrusted identity rejection, text/image delivery, audio calls, interrupted delivery, background/screen-off notifications and encrypted local backup/restore. Test two networks; no relay approved.
 4. Implement/deploy real registration backend only after owner approval of target countries, provider, hosting and cost; test publication/unpublication against authorized staging service.
