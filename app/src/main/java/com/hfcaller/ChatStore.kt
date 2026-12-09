@@ -94,6 +94,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     )
 
     fun writeBackup(output: java.io.DataOutputStream, mode: Int) {
+        require(mode in 1..3)
         val db = readableDatabase
         db.beginTransaction()
         try {
@@ -102,7 +103,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 output.writeUTF(it.invitation())
             }
             db.rawQuery(
-                "SELECT id, peer, kind, bytes, outgoing, delivered, time FROM messages WHERE kind = ? OR ? = 3 ORDER BY time",
+                "SELECT id, peer, kind, bytes, outgoing, delivered, time FROM messages WHERE kind = ? OR CAST(? AS INTEGER) = 3 ORDER BY time",
                 arrayOf(mode.toString(), mode.toString())
             ).use { cursor ->
                 while (cursor.moveToNext()) {
