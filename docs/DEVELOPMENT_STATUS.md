@@ -1,13 +1,13 @@
 # HF_Caller development checkpoint
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ## Repository and active work
 
 - Repository: `maenish-ai/HF_Caller`
 - Product: Android-to-Android direct messaging and voice calling app.
-- Default branch: `main` at `3fb01ceedf2a6c8993202dda3cfdded4a8a5367c` (PR #2 squash-merged).
-- Active branch: `codex/hf-caller-device-publication`, based on the merged main commit above.
+- Default branch at batch start: `main` at `9c8e8908f648faefaf7b6da39a96e7d1447d7f38` (PR #3 merged).
+- Active branch: `codex/hf-caller-acceptance-hardening`.
 - Previous PR: [#2 — Add SMS registration and private account discovery foundation](https://github.com/maenish-ai/HF_Caller/pull/2), merged.
 - Previous PR-head CI run #57 passed Android build, unit tests, lint, preview APK upload and Android emulator instrumentation tests.
 - Post-merge CI run #58: build, unit tests, lint and preview APK artifact passed. Android emulator job failed before test execution because Maven Central returned HTTP 429 while resolving dependencies; this is an external dependency-download failure, not a reported test assertion failure. Workflow caching and job ordering are being improved.
@@ -45,9 +45,15 @@ Last updated: 2026-12-08
 - Extend unit tests for fingerprint binding, fixed port, endpoint validation and server lease validation.
 - Backend remains a contract only; no server is deployed and no SMS provider is configured.
 
+## December 9 continuation
+
+- PR #3 merged after successful Run #63 on `43d0be65515daeabb7125343b5dd73071876ccf7`.
+- Fixed MainActivity service lifecycle branch: an already running service is no longer stopped simply because the authenticated session refreshes. Source commit `9f55e47e70c62eb05d35571ef2f61545bf2f31e0`; CI pending.
+- No live service, physical phones, owner OAuth or production signing credentials are available for acceptance testing.
+
 ## Remaining acceptance work
 
-1. Complete CI for the device-publication batch and fix any failures.
+1. Verify current hardening PR CI before merge. PR #3 passed all required checks in Run #63 and was merged. Post-merge Run #64 is not yet verified.
 2. Add a backend implementation only after owner approval of SMS scope, target countries, provider, hosting and cost. Keep server secrets in secret storage.
 3. Test device publication and unpublication against an authorized staging service when available.
 4. Test two physical Android phones: pairing, untrusted identity rejection, text/image delivery, voice calls, retry after network interruption, screen-off/background notifications and local encrypted backup/restore.
