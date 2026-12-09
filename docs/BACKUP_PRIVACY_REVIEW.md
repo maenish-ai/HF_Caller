@@ -6,6 +6,6 @@ Reviewed main commit `2fce880dbc567f972fc10ce73668ab3796b62526` on 2026-12-09.
 - Source: https://developer.android.com/identity/data/autobackup (XML config syntax and domain definitions).
 - No change to BackupCodec, file format, KDF, Drive appData scope, or local export/restore.
 - Source verification of the three XML sections passed: each contains exactly the nine expected explicit exclusions and no include entries.
-- Added BackupPrivacyTest instrumentation checks against packaged resources and application flags. Android CI and physical-device/OEM transfer tests are pending. This is defense in depth, not evidence of an actual prior disclosure or an independent audit.
+- Added BackupPrivacyTest instrumentation checks against packaged resources and application flags. Android CI Run #68 passed on PR #6 head `09c363c6b17b5610a167c578d1dc2037e89c6f83`; physical-device/OEM transfer tests remain pending. This is defense in depth, not evidence of an actual prior disclosure or an independent audit.
 
-Next: verify PR CI and merge only after build, unit tests, lint and emulator tests pass. Then record merge/CI in DEVELOPMENT_STATUS.md and TEST_EVIDENCE.md. Existing PR #5 is independent; avoid overwriting its checkpoint changes.
+Merged via PR #6 at `573ab186d09d68558b71a54aedf9389de8ea3ca1`. Post-merge CI and physical transfer acceptance remain separate gates.
