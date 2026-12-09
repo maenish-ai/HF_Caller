@@ -9,8 +9,8 @@
 | Session encryption | Android Keystore AES-GCM storage instrumentation test verifies ciphertext does not expose access/refresh tokens and clear removes it | Emulator passed |
 | SMS registration | HTTPS client, challenge expiry/resend policy and session handling exist | Client foundation only; live provider/backend not approved or deployed |
 | Selected-number discovery | User-triggered single-contact lookup, E.164 validation and maximum-ten-number policy exist | Client foundation only; live backend not deployed |
-| Device publication/unpublication | Authenticated publish/delete client, fingerprint/port binding, host validation and explicit UI | Current branch; CI and staging service validation pending |
-| Background calls/messages | Foreground service, separate call/message notifications, no message preview and post-accept microphone activation | Build/emulator checks; physical-device acceptance pending |
+| Device publication/unpublication | Authenticated publish/delete client, fingerprint/port binding, host validation and explicit UI | PR #3 merged after passing CI; live staging service validation pending |
+| Background calls/messages | Foreground service, separate call/message notifications, no message preview and post-accept microphone activation | PR #4 Run #65 build/emulator checks passed; receiver policy regression CI pending; physical-device acceptance pending |
 | Encrypted local backup | Existing authenticated backup codec and compatibility tests | Unit tests; physical restore acceptance pending |
 | Google Drive backup | Drive appData integration and authorization flow exist | Owner OAuth project and signed-client verification pending |
 | Cross-network reachability | Direct TCP transport requires reachable endpoint; no relay | Two-network physical test pending |

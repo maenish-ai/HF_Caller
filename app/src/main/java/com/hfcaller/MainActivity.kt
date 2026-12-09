@@ -108,20 +108,22 @@ class MainActivity : ComponentActivity() {
                 val backgroundReceivingEnabled = ownNumber != null &&
                     (session?.phoneNumber == ownNumber || (BuildConfig.DEBUG && serviceClient == null))
                 val serviceIntent = Intent(this@MainActivity, ConnectionForegroundService::class.java)
-                if (backgroundReceivingEnabled && !ConnectionForegroundService.isRunning) {
-                    if (
-                        Build.VERSION.SDK_INT >= 33 &&
-                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
-                        !notificationPrompted
-                    ) {
-                        notificationPrompted = true
-                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                when (BackgroundServicePolicy.action(backgroundReceivingEnabled, ConnectionForegroundService.isRunning)) {
+                    BackgroundServiceAction.START -> {
+                        if (
+                            Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                            !notificationPrompted
+                        ) {
+                            notificationPrompted = true
+                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        runCatching {
+                            ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
+                        }
                     }
-                    runCatching {
-                        ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
-                    }
-                } else if (!backgroundReceivingEnabled) {
-                    stopService(serviceIntent)
+                    BackgroundServiceAction.KEEP -> Unit
+                    BackgroundServiceAction.STOP -> stopService(serviceIntent)
                 }
             }
 
