@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
                     runCatching {
                         ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
                     }
-                } else {
+                } else if (!backgroundReceivingEnabled) {
                     stopService(serviceIntent)
                 }
             }
