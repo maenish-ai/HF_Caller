@@ -4,68 +4,33 @@ Last updated: 2026-12-09
 
 ## Repository and active work
 
-- Repository: `maenish-ai/HF_Caller`
-- Product: Android-to-Android direct messaging and voice calling app.
-- Default branch at batch start: `main` at `9c8e8908f648faefaf7b6da39a96e7d1447d7f38` (PR #3 merged).
-- Active branch: `codex/hf-caller-acceptance-hardening`.
-- Previous PR: [#2 — Add SMS registration and private account discovery foundation](https://github.com/maenish-ai/HF_Caller/pull/2), merged.
-- Previous PR-head CI run #57 passed Android build, unit tests, lint, preview APK upload and Android emulator instrumentation tests.
-- Post-merge CI run #58: build, unit tests, lint and preview APK artifact passed. Android emulator job failed before test execution because Maven Central returned HTTP 429 while resolving dependencies; this is an external dependency-download failure, not a reported test assertion failure. Workflow caching and job ordering are being improved.
-
-## Product and security invariants
-
-- Android 8.0 / API 26+, JDK 17, compile SDK 35, application ID `com.hfcaller`.
-- Direct peer-to-peer transport remains the default: TCP 41693, mutual TLS, per-device Android Keystore identity and pinned peer fingerprint.
-- Never add plaintext transport, permissive TLS, certificate-validation bypasses, or weaker cryptography.
-- Preserve HFC1 manual pairing, queued delivery/acknowledgements, chat history, voice calling, and encrypted backup compatibility.
-- Never send message bodies, images, audio, backups, recovery phrases, private keys, OAuth tokens, or the full address book to an account service.
-- A cloud message/media relay is not approved.
-- SMS registration and directory discovery are code foundations only. Do not deploy live SMS, select a paid provider, incur charges, or deploy paid hosting without explicit owner approval.
-- Keep signing keys, OAuth secrets, provider credentials and machine-specific configuration out of Git.
-- Device publication must be explicit and use a user-confirmed reachable endpoint. A private LAN address is not assumed to be internet-reachable.
+- Repository: `maenish-ai/HF_Caller`; Android-to-Android direct messaging and voice calling.
+- Main at batch start: `2fce880dbc567f972fc10ce73668ab3796b62526` (PR #4 squash-merged after Run #65 passed).
+- Active branch: `codex/hf-caller-receiver-regression`.
+- Read AGENTS.md, MASTER_PROJECT_SPEC.md, ACCEPTANCE_MATRIX.md, DECISIONS_LOG.md and TEST_EVIDENCE.md before resuming.
 
 ## Completed and verified
 
-- HTTPS client foundation for SMS verification, session refresh and explicitly selected phone-number lookup.
-- Android Keystore AES-GCM storage for opaque authentication sessions.
-- Arabic registration and per-contact lookup UI; manual HFC1 pairing remains available.
-- Android foreground-service foundation for background connection, incoming-call alerts and private message notifications.
-- Session refresh retries transient failures without deleting a valid local session and clears it only when the service rejects the refresh token with HTTP 401/403.
-- Incoming-message transport event and Android instrumentation coverage.
-- Run #57 on PR head `0e5509c7d4529c4c4796db1450058c04a324150f`: build, unit tests, lint, preview APK upload and emulator instrumentation tests passed.
-- PR #2 merged to main as `3fb01ceedf2a6c8993202dda3cfdded4a8a5367c`.
+- PR #2: HTTPS SMS client, encrypted session storage, selected-number discovery, background receiving and message notifications.
+- PR #3: explicit device publication/unpublication, endpoint/fingerprint/port/lease validation and workflow caching; PR-head Run #63 passed, then merged at `9c8e8908f648faefaf7b6da39a96e7d1447d7f38`.
+- PR #4: fixed receiver stopping on session refresh; Run #65 passed build, unit tests, lint, preview APK upload and emulator instrumentation at head `7cee93a9df97530a01f7c9f28c9a7c07b4d3fd4c`; merged to main.
+- Post-merge Run #64 failed before tests because Maven Central returned HTTP 429; no assertion failure reported. Run #66 was in progress when inspected.
 
-## Current batch — explicit device publication
+## Current regression batch
 
-- Add an authenticated Android client for POST /v1/devices/publish and DELETE /v1/devices/{deviceId}.
-- Bind the published device ID to the Android Keystore public-key fingerprint and fixed TCP port 41693.
-- Require the user to enter the endpoint; reject loopback, unspecified and link-local addresses. Explain that LAN addresses are not internet-reachable by default.
-- Provide explicit publish/update and unpublish controls; never publish automatically.
-- Persist only the non-secret local display state (host and server lease expiry), not access tokens.
-- Extend unit tests for fingerprint binding, fixed port, endpoint validation and server lease validation.
-- Backend remains a contract only; no server is deployed and no SMS provider is configured.
+- Extracted receiver START/KEEP/STOP policy and wired it into MainActivity. Four JUnit cases cover the transition matrix, including refresh while receiving.
+- Source integration commit: `69d4e2d3ec0609a6bb77730791707663e18e07ea`.
+- A local standalone Kotlin smoke harness compiled and passed all four cases. Full Android build, JUnit, lint and emulator CI for the new branch are not yet verified.
 
-## December 9 continuation
+## Remaining work, in priority order
 
-- PR #3 merged after successful Run #63 on `43d0be65515daeabb7125343b5dd73071876ccf7`.
-- Fixed MainActivity service lifecycle branch: an already running service is no longer stopped simply because the authenticated session refreshes. Source commit `9f55e47e70c62eb05d35571ef2f61545bf2f31e0`; CI pending.
-- No live service, physical phones, owner OAuth or production signing credentials are available for acceptance testing.
+1. Verify Run #66 and the regression PR's Android build/unit/lint/emulator checks; merge only after required checks pass. Investigate persistent Maven 429 if it recurs.
+2. Perform final source security/privacy review and add targeted regression coverage where evidence is missing.
+3. Validate two physical phones: pairing, untrusted identity rejection, text/image delivery, audio calls, interrupted delivery, background/screen-off notifications and encrypted local backup/restore. Test two networks; no relay approved.
+4. Implement/deploy real registration backend only after owner approval of target countries, provider, hosting and cost; test publication/unpublication against authorized staging service.
+5. Configure owner-controlled Google Drive OAuth, verify drive.appdata scope and signed-client backup/restore.
+6. Production signing/release only with separate owner authorization and owner-managed key. Independent security review remains pending.
 
-## Remaining acceptance work
+## Invariants
 
-1. Verify current hardening PR CI before merge. PR #3 passed all required checks in Run #63 and was merged. Post-merge Run #64 is not yet verified.
-2. Add a backend implementation only after owner approval of SMS scope, target countries, provider, hosting and cost. Keep server secrets in secret storage.
-3. Test device publication and unpublication against an authorized staging service when available.
-4. Test two physical Android phones: pairing, untrusted identity rejection, text/image delivery, voice calls, retry after network interruption, screen-off/background notifications and local encrypted backup/restore.
-5. Configure and test Google Drive OAuth using the owner-controlled project and actual signing certificate; only drive.appdata scope is allowed.
-6. Create a production-signed APK only after the owner supplies or configures the signing key securely and approves release.
-7. Perform final security/privacy review and update this checkpoint with commit-specific evidence.
-
-## Resume procedure
-
-1. Read `AGENTS.md` and this checkpoint.
-2. Fetch the latest main, active branch, pull requests and CI before every batch.
-3. Continue the highest-priority unfinished task; do not recreate completed features.
-4. Work on a focused codex/* branch, run build/unit/lint and emulator tests, inspect the full diff, then publish a coherent batch.
-5. Update this checkpoint with exact commit, test outcomes, blockers and next action.
-6. Never claim work continues after a chat ends unless a separately configured automation is actually running.
+Preserve Android 8/API 26+, JDK 17, compile SDK 35, com.hfcaller, HFC1 pairing, mutual TLS/pinned Android Keystore identities, direct TCP 41693, queued delivery, and authenticated backup compatibility. No plaintext fallbacks, full address-book upload, cloud message/media relay, unapproved external deployment, paid SMS/hosting or secrets in Git. Follow AGENTS.md. Resume from verified GitHub state; do not imply background work after a chat ends.
