@@ -18,9 +18,16 @@
 - PR #3 head `43d0be65515daeabb7125343b5dd73071876ccf7`: Run #63 passed; merged to main at `9c8e8908f648faefaf7b6da39a96e7d1447d7f38`.
 - Post-merge [Run #64](https://github.com/maenish-ai/HF_Caller/actions/runs/48228752999): verify failed on Maven Central HTTP 429 dependency resolution; emulator job skipped.
 - PR #4 head `7cee93a9df97530a01f7c9f28c9a7c07b4d3fd4c`: [Run #65](https://github.com/maenish-ai/HF_Caller/actions/runs/48228837134) verify and android-instrumented jobs succeeded; preview APK uploaded; attach-preview skipped. Merged at `2fce880dbc567f972fc10ce73668ab3796b62526`.
-- [Run #66](https://github.com/maenish-ai/HF_Caller/actions/runs/48230283427): in progress when inspected; not yet verified.
+- [Run #66](https://github.com/maenish-ai/HF_Caller/actions/runs/48230283427): completed successfully: verify, android-instrumented and attach-preview.
 
 ## Receiver regression batch
 - Source integration commit `69d4e2d3ec0609a6bb77730791707663e18e07ea`.
 - Local standalone Kotlin compiler and smoke harness: all four receiver policy cases passed (START, KEEP, STOP while running, STOP while stopped).
-- Added corresponding JUnit tests. Full Android/JUnit/lint/emulator CI for this new branch pending; physical device testing not performed.
+- Added corresponding JUnit tests. [Run #67](https://github.com/maenish-ai/HF_Caller/actions/runs/48230513465) completed successfully on PR #5 head `b43c8b579033c5e0241d323e6959b3ea2f8a3bcc`; merge `6c469c89fcf1920610379e262aa775c02303c278`. Physical device testing not performed.
+
+## Backup privacy batch
+- [Run #68](https://github.com/maenish-ai/HF_Caller/actions/runs/48230982855) passed verify and android-instrumented jobs on PR #6 head `09c363c6b17b5610a167c578d1dc2037e89c6f83`; merge `573ab186d09d68558b71a54aedf9389de8ea3ca1`.
+- Post-merge [Run #70](https://github.com/maenish-ai/HF_Caller/actions/runs/48231775404) was in progress when inspected.
+
+## Backup restore regression batch
+- Test source commit `f8e51bf4de8c7b31df4724a6d02eb5239f8713d0`: added three instrumented restore tests. Source reviewed; execution pending CI. No physical-device acceptance claimed.
