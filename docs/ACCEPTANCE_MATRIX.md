@@ -10,8 +10,9 @@
 | SMS registration | HTTPS client, challenge expiry/resend policy and session handling exist | Client foundation only; live provider/backend not approved or deployed |
 | Selected-number discovery | User-triggered single-contact lookup, E.164 validation and maximum-ten-number policy exist | Client foundation only; live backend not deployed |
 | Device publication/unpublication | Authenticated publish/delete client, fingerprint/port binding, host validation and explicit UI | PR #3 merged after passing CI; live staging service validation pending |
-| Background calls/messages | Foreground service, separate call/message notifications, no message preview and post-accept microphone activation | PR #4 Run #65 build/emulator checks passed; receiver policy regression CI pending; physical-device acceptance pending |
-| Encrypted local backup | Existing authenticated backup codec and compatibility tests | Unit tests; physical restore acceptance pending |
+| Background calls/messages | Foreground service, separate call/message notifications, no message preview and post-accept microphone activation | PR #4 Run #65 build/emulator checks passed; receiver policy regression Run #67 passed; physical-device acceptance pending |
+| Encrypted local backup | Existing authenticated backup codec and compatibility tests | Unit tests; repeat restore / rollback instrumentation pending; physical restore acceptance pending |
+| System backup privacy | PR #6 Run #68 passed packaged XML/manifest checks on Android emulator | Emulator passed; OEM device-transfer test pending |
 | Google Drive backup | Drive appData integration and authorization flow exist | Owner OAuth project and signed-client verification pending |
 | Cross-network reachability | Direct TCP transport requires reachable endpoint; no relay | Two-network physical test pending |
 | Production signing/release | Owner-managed signing key and release process documented | Pending owner-controlled key and release approval |
