@@ -47,6 +47,14 @@ class DeliveryRetryTest {
 
                     // Model persistence before a lost acknowledgement, without changing wire protocol.
                     receivingStore.receive(sendingIdentity.pin, pending.id, pending.kind, pending.bytes)
+                    // An exact replay is idempotent, but a reused ID with different bytes must fail.
+                    receivingStore.receive(sendingIdentity.pin, pending.id, pending.kind, pending.bytes)
+                    assertTrue(
+                        runCatching {
+                            receivingStore.receive(sendingIdentity.pin, pending.id, pending.kind, "tampered".toByteArray())
+                        }.isFailure
+                    )
+                    assertArrayEquals(payload, receivingStore.messages(sendingIdentity.pin).single().bytes)
                     DirectConnection(receivingIdentity, receivingStore, port).use { listener ->
                         listener.start()
                         eventually { listener.available.value == true }
