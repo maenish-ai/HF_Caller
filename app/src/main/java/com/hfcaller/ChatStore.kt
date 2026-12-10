@@ -61,11 +61,39 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     }
 
     fun queue(peer: Peer, kind: Int, bytes: ByteArray) {
+        require((kind == 1 && bytes.size in 1..MAX_TEXT) || (kind == 2 && bytes.size in 1..MAX_IMAGE))
         insert(Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis()))
     }
 
     fun receive(pin: String, id: String, kind: Int, bytes: ByteArray) {
-        insert(Message(id, pin, kind, bytes, false, true, System.currentTimeMillis()))
+        require(pin.matches(Regex("[0-9a-f]{64}")))
+        require((kind == 1 && bytes.size in 1..MAX_TEXT) || (kind == 2 && bytes.size in 1..MAX_IMAGE))
+        val values = ContentValues().apply {
+            put("id", id)
+            put("peer", pin)
+            put("kind", kind)
+            put("bytes", bytes)
+            put("outgoing", false)
+            put("delivered", true)
+            put("time", System.currentTimeMillis())
+        }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val inserted = db.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+            if (inserted == -1L) {
+                val matchesStoredMessage = db.rawQuery(
+                    "SELECT kind, bytes FROM messages WHERE peer = ? AND outgoing = 0 AND id = ?",
+                    arrayOf(pin, id)
+                ).use { cursor ->
+                    cursor.moveToFirst() && cursor.getInt(0) == kind && cursor.getBlob(1).contentEquals(bytes)
+                }
+                require(matchesStoredMessage) { "Conflicting payload for an existing message ID" }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     private fun insert(message: Message) {
