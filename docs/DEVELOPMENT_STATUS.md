@@ -27,7 +27,13 @@ Last updated: 2026-12-10
 - Fixed by explicitly casting the bound mode to INTEGER and rejecting invalid modes; source commit `f7c229d9c9d57106a14d7f5ff2f0343f2e2ab16c`. Added separate text/image export regression in `e17b6f58ee437b336c41a9180b1e5f7d1bc1e8f7`.
 - Local SQLite reproduction confirmed old all-mode returned zero rows; corrected query passed all three modes (3/3). Corrected PR #7 head `e61e786db2fcae1b19a7ea3f94b08ffadd7001ca` passed Run #74; merged at `b08f7f9dc5fa4f84849282a845e844dffbbf9a91`. Post-merge Run #75 passed verify and emulator jobs. No encrypted format or identity changes. Previously exported incomplete all-mode backups cannot recover omitted records; regenerate from original device where available.
 
-## PR #8/#9 and post-merge evidence (2026-12-10)\n\n- PR #8 merged at `126486669b034c51fc6a0efaf8c74ebcf7caf035`; its workflow path filter now includes `docs/**` and `AGENTS.md`.\n- PR #9 added `DeliveryRetryTest` at head `6961823ee7f14dfb1f0cd5363d7084735a58f4f8`; merged at `08ef6433028947d09a439ef8cb3fbafaae97be86`. The emulator test covers a failed TLS connection retaining the queued item and a retry where the receiver already has the message ID (simulated lost ACK), then verifies queue drain and no duplicate. This is an emulator simulation, not a physical interrupted-network test.\n- PR #9 CI Run #78: verify and android-instrumented succeeded; attach-preview was skipped. Post-merge main Run #80: verify, android-instrumented and attach-preview all succeeded on `126486669b034c51fc6a0efaf8c74ebcf7caf035`.\n\n## Remaining work, in priority order
+## PR #8/#9 and post-merge evidence (2026-12-10)
+
+- PR #8 merged at `126486669b034c51fc6a0efaf8c74ebcf7caf035`; its workflow path filter now includes `docs/**` and `AGENTS.md`.
+- PR #9 added `DeliveryRetryTest` at head `6961823ee7f14dfb1f0cd5363d7084735a58f4f8`; merged at `08ef6433028947d09a439ef8cb3fbafaae97be86`. The emulator test covers a failed TLS connection retaining the queued item and a retry where the receiver already has the message ID (simulated lost ACK), then verifies queue drain and no duplicate. This is an emulator simulation, not a physical interrupted-network test.
+- PR #9 CI Run #78: verify and android-instrumented succeeded; attach-preview was skipped. Post-merge main Run #80: verify, android-instrumented and attach-preview all succeeded on `126486669b034c51fc6a0efaf8c74ebcf7caf035`.
+
+## Remaining work, in priority order
 
 1. PR #8 and PR #9 merged; post-merge main Run #80 passed all three jobs. Continue final source security/privacy review and add focused regression tests for any confirmed findings.
 2. Perform final source security/privacy review and add targeted regression coverage where evidence is missing.
