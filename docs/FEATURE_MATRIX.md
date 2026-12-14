@@ -15,3 +15,5 @@
 | Two-device acceptance | Blocked | Requires physical phones and separate networks |
 | Live SMS / hosting / Drive / signing | Blocked | Owner configuration and separate approval |
 | Cloud relay | Not approved | Direct model remains default |
+
+| Local authenticated administration | Implemented, CI pending | PR #24; invitation/pending/action endpoints; administrator UI and deployment pending |

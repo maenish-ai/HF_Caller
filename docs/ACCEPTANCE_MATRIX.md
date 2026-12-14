@@ -29,4 +29,6 @@
 
 | Local account API | PR #22 CI #14 passed invitation/pending/login/refresh/logout integration tests | Local backend merged; Android client and deployed service pending |
 
+| Local authenticated administration | PR #24 source and role/session tests added | Backend CI pending |
+
 A successful build is not equivalent to product acceptance. Do not promote any pending row to Passed without reproducible evidence tied to a commit and test run.
