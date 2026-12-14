@@ -3,7 +3,6 @@ on:
   push:
     branches: [codex/hf-caller-run-cleanup]
     paths: ['.github/workflows/owner-run-cleanup.yml']
-  workflow_dispatch:
 permissions:
   actions: write
   contents: read
@@ -12,16 +11,18 @@ jobs:
     if: github.repository == 'maenish-ai/HF_Caller' && github.ref == 'refs/heads/codex/hf-caller-run-cleanup'
     runs-on: ubuntu-latest
     steps:
-      - name: Remove only explicitly enumerated superseded cancelled runs
+      - name: Remove only reviewed, superseded historical runs
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          for id in 48632818629 48420245664 48232903524 48232868938 48231757909 48017775152 48017698992 48017314548 48001913689 48000771949 48000759813 48000502874 48000489525 48000473965 48000194210 48000160108 48000051998 47999995996 47999972454 47999935377 47999873388 47999847555 47999825538 47999691649 47999616008 47999561063 47999535780 47999493024 47999479114 47999466805 47999273727 47999195031 47999164471 47999137707 47994640674 47994474960 47994406385 47994349941 47994309510 47994293741 47921027645 47921009260 47920589099 47920288940; do
+          for id in 48016747790 48001248921 47999111155 47995138998 47994675561 47994594434 47994260697 47921385461 47921197343 47920627862 47903405634; do
             status="$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '[.status,.conclusion] | join(" ")')"
-            if [ "$status" = "completed cancelled" ]; then
-              gh api --method DELETE "repos/$GH_REPO/actions/runs/$id"
-              echo "Deleted $id"
-            fi
+            case "$status" in
+              "completed success"|"completed failure")
+                gh api --method DELETE "repos/$GH_REPO/actions/runs/$id"
+                echo "Deleted $id"
+                ;;
+            esac
           done
