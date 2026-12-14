@@ -64,3 +64,5 @@
 - [Account backend main #15](https://github.com/maenish-ai/HF_Caller/actions/runs/49378501306) passed. [Admin API CI #16](https://github.com/maenish-ai/HF_Caller/actions/runs/49378905168) and [Android #92](https://github.com/maenish-ai/HF_Caller/actions/runs/49378648150) pending at checkpoint.
 
 - [Admin API CI #16](https://github.com/maenish-ai/HF_Caller/actions/runs/49378905168) passed exact head and PR #24 merged. Main post-merge: completed/success [CI](https://github.com/maenish-ai/HF_Caller/actions/runs/49379031585).
+
+- [Main Android #91](https://github.com/maenish-ai/HF_Caller/actions/runs/49377931518) passed. [#92](https://github.com/maenish-ai/HF_Caller/actions/runs/49378648150) had one failing test (StackOverflowError) out of 16 emulator tests; build/unit/lint passed. Fixed verifier helper; [#93](https://github.com/maenish-ai/HF_Caller/actions/runs/49379994413) and [#94](https://github.com/maenish-ai/HF_Caller/actions/runs/49380204830) pending. [Admin browsing CI #18](https://github.com/maenish-ai/HF_Caller/actions/runs/49380331709) succeeded; PR #26 merged.

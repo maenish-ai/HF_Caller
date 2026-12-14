@@ -17,3 +17,6 @@
 | Cloud relay | Not approved | Direct model remains default |
 
 | Local authenticated administration | Merged; backend CI passed | PR #24 #16; administrator UI and deployment pending |
+
+| Per-chat message notification mute | Implemented; CI pending | PR #25 #94; schema v3 and local preference only |
+| Admin member browsing and role discovery | Merged; backend CI passed | PR #26 #18; Android admin UI pending |

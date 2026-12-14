@@ -21,6 +21,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 
 /**
  * Keeps the direct listener alive while enabled and notifies the user about incoming calls.
@@ -69,7 +71,19 @@ class ConnectionForegroundService : Service() {
             observingMessages = true
             scope.launch {
                 connection.receivedMessages.collect { peer ->
-                    if (!MainActivity.isForeground) showMessageNotification(peer)
+                    if (!MainActivity.isForeground) {
+                        val muted = try {
+                            withContext(Dispatchers.IO) {
+                                (application as HfCallerApplication).store.isMessageMuted(peer.pin)
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // Fail closed for notifications if local preference cannot be read.
+                            true
+                        }
+                        if (!muted && !MainActivity.isForeground) showMessageNotification(peer)
+                    }
                 }
             }
         }

@@ -31,4 +31,7 @@
 
 | Local authenticated administration | PR #24 CI #16 succeeded; merged | Local API verified; UI and deployment pending |
 
+| Per-chat message notification mute | PR #25 migration and persistence tests added | Android CI pending |
+| Admin member browsing | PR #26 backend CI #18 passed | Local API merged; UI/deployment pending |
+
 A successful build is not equivalent to product acceptance. Do not promote any pending row to Passed without reproducible evidence tied to a commit and test run.
