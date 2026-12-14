@@ -31,3 +31,6 @@
 
 ## ADR — Initial private group architecture
 Use owner-signed canonical roster metadata over the existing P-256 identity, with separately trusted owner pin and monotonic revisions. Evaluate initial small-group pairwise pinned mTLS fan-out rather than new shared cryptography or cloud relay. No automatic acceptance or instant offline revocation claim. Durable roster/transport review and multi-device acceptance must precede enabling live group messages. See GROUP_PROTOCOL.md.
+
+## ADR — Group roster gap and tombstone storage
+Retain at most 128 group rows including tombstones and 16 future-revision digest witnesses per group. Require exact reviewed explicit acceptance; block on conflicting current/witnessed revisions or witness-cap overflow rather than silent eviction. Separate database, no HFB1/HFB2 format change or backend upload. Review recovery before production group release.

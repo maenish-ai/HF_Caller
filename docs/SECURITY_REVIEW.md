@@ -14,3 +14,6 @@ Preserve pinned mutual TLS, Android Keystore identity, HFC1 pairing and authenti
 
 - Voice notes use explicit foreground recording and direct authenticated file transport, anonymous private temporary descriptors, no implicit capture or playback. Hard duration and file size bounds. Physical lifecycle/audio testing pending.
 - Group roster signature binds owner SPKI, UUID, revision and members; verification requires separately trusted owner pin, checks canonical representation and P-256, rejects rollback and equivocation. Immutable verified snapshot; no group content transport yet. Offline revocation limitations documented.
+
+- Durable group store retains signed roster, tombstones, gap witnesses and explicit acceptance; conflicts/overflow fail closed. Group packet binds exact roster digest and both authenticated TLS peers. No live group wire operation or independent protocol review yet.
+- Picker and permission callbacks bind to original peer pin or pending incoming call identity, avoiding fallback to a newly selected/replacement peer. Tests pending.
