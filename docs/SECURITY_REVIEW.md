@@ -9,3 +9,5 @@ Preserve pinned mutual TLS, Android Keystore identity, HFC1 pairing and authenti
 - Local JSON boundary now rejects duplicate/unknown fields, noncanonical base64url, malformed/oversized and nonfinite JSON, and invalid bearer sessions. Real signature tests passed in backend CI; Android registration is required before publication on the development branch, no insecure fallback. Still no deployed HTTPS service, distributed limits or physical acceptance.
 
 - Account API requires valid invitation for new membership and returns no bearer tokens on pending registration. Refresh compares submitted existing verified number with stored keyed phone digest before token rotation; no raw number retained in membership DB. No live SMS/HTTP adapter enabled; production abuse limits, admin authorization and actual-device testing remain gates.
+
+- Real Android Keystore proof regression test passed on #93 following helper fix. Call mute and per-chat notification mute merged; physical testing and independent audit pending.
