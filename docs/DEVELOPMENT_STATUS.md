@@ -126,3 +126,5 @@ Preserve Android 8/API 26+, JDK 17, compile SDK 35, com.hfcaller, HFC1 pairing, 
 
 ## Resume batch 22 — verified invitation client and durable draft merge
 - PR #23 [Android #98](https://github.com/maenish-ai/HF_Caller/actions/runs/49382072921) and PR #28 [Android #97](https://github.com/maenish-ai/HF_Caller/actions/runs/49381930710) passed full required checks; merged `b5ea2648680609d40ee7068448253b70ac45d427` and `cada9787c99a1a1f5a41c31353f2cd609489b996`. Main #96 and backend main #21 passed. PR #27 reconciled with latest main using only its five admin client source files after verifying no overlapping source change. Exact-head CI required before merge.
+
+- PR #27 retargeted to main and marked ready. Trigger exact-head CI on this checkpoint, including admin policy tests. No deployment or physical acceptance yet.
