@@ -31,6 +31,16 @@ CREATE TABLE IF NOT EXISTS invites (
     expires INTEGER NOT NULL,
     consumed_by TEXT REFERENCES members(id)
 );
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL REFERENCES members(id),
+    access_key BLOB NOT NULL UNIQUE,
+    refresh_key BLOB NOT NULL UNIQUE,
+    access_expires INTEGER NOT NULL,
+    refresh_expires INTEGER NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1))
+);
+CREATE INDEX IF NOT EXISTS sessions_member ON sessions(member_id);
 CREATE TABLE IF NOT EXISTS membership_audit (
     id INTEGER PRIMARY KEY,
     event TEXT NOT NULL,
@@ -192,6 +202,7 @@ class MembershipStore:
                                  (member_id,))
             if changed.rowcount != 1:
                 raise MembershipError("Invalid membership transition")
+            db.execute("UPDATE sessions SET revoked=1 WHERE member_id=?", (member_id,))
             self._audit(db, "revoked", actor_id, member_id)
 
     def _transition(self, actor_id: str, member_id: str, before: str, after: str):
@@ -201,6 +212,8 @@ class MembershipStore:
                                  (after, member_id, before))
             if changed.rowcount != 1:
                 raise MembershipError("Invalid membership transition")
+            if after == "suspended":
+                db.execute("UPDATE sessions SET revoked=1 WHERE member_id=?", (member_id,))
             self._audit(db, after, actor_id, member_id)
 
     def can_access(self, member_id: str) -> bool:
