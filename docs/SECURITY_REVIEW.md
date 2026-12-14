@@ -11,3 +11,6 @@ Preserve pinned mutual TLS, Android Keystore identity, HFC1 pairing and authenti
 - Account API requires valid invitation for new membership and returns no bearer tokens on pending registration. Refresh compares submitted existing verified number with stored keyed phone digest before token rotation; no raw number retained in membership DB. No live SMS/HTTP adapter enabled; production abuse limits, admin authorization and actual-device testing remain gates.
 
 - Real Android Keystore proof regression test passed on #93 following helper fix. Call mute and per-chat notification mute merged; physical testing and independent audit pending.
+
+- Voice notes use explicit foreground recording and direct authenticated file transport, anonymous private temporary descriptors, no implicit capture or playback. Hard duration and file size bounds. Physical lifecycle/audio testing pending.
+- Group roster signature binds owner SPKI, UUID, revision and members; verification requires separately trusted owner pin, checks canonical representation and P-256, rejects rollback and equivocation. Immutable verified snapshot; no group content transport yet. Offline revocation limitations documented.

@@ -28,3 +28,6 @@
 **Decision:** Preserve the existing authenticated backup format; Google Drive uses only `drive.appdata`.  
 **Reason:** Protect backup contents and avoid broad Drive access.  
 **Consequence:** Production OAuth and signing must be configured by the owner.
+
+## ADR — Initial private group architecture
+Use owner-signed canonical roster metadata over the existing P-256 identity, with separately trusted owner pin and monotonic revisions. Evaluate initial small-group pairwise pinned mTLS fan-out rather than new shared cryptography or cloud relay. No automatic acceptance or instant offline revocation claim. Durable roster/transport review and multi-device acceptance must precede enabling live group messages. See GROUP_PROTOCOL.md.
