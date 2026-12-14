@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
+import java.security.MessageDigest
 
 internal enum class GroupLocalState { PENDING, ACTIVE, REMOVED, DECLINED }
 internal enum class RosterResult { STORED, UNCHANGED, GAP, CONFLICT, STALE }
@@ -34,6 +35,10 @@ internal class GroupStore(
             id TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL,
             envelope BLOB NOT NULL, state TEXT NOT NULL,
             required_revision INTEGER NOT NULL, conflicted INTEGER NOT NULL
+        )""")
+        db.execSQL("""CREATE TABLE roster_witnesses (
+            group_id TEXT NOT NULL, revision INTEGER NOT NULL, digest BLOB NOT NULL,
+            PRIMARY KEY(group_id,revision)
         )""")
     }
 
@@ -85,6 +90,37 @@ internal class GroupStore(
         check(db.insertWithOnConflict("groups", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
     }
 
+    private fun markConflict(db: SQLiteDatabase, id: String): RosterResult {
+        check(db.update("groups", ContentValues().apply { put("conflicted", 1) },
+            "id=?", arrayOf(id)) == 1)
+        return RosterResult.CONFLICT
+    }
+
+    /** Remember authenticated future revisions so a later conflicting roster cannot silently replace them. */
+    private fun witness(db: SQLiteDatabase, roster: GroupRoster): Boolean {
+        val digest = MessageDigest.getInstance("SHA-256").digest(GroupRosterCodec.payload(roster))
+        val args = arrayOf(roster.groupId, roster.revision.toString())
+        val existing = db.rawQuery("SELECT digest FROM roster_witnesses WHERE group_id=? AND revision=?", args)
+            .use { if (it.moveToFirst()) it.getBlob(0) else null }
+        if (existing != null) return MessageDigest.isEqual(existing, digest)
+        val count = db.rawQuery("SELECT count(*) FROM roster_witnesses WHERE group_id=?", arrayOf(roster.groupId))
+            .use { check(it.moveToFirst()); it.getInt(0) }
+        if (count >= MAX_GAP_WITNESSES) return false
+        check(db.insertOrThrow("roster_witnesses", null, ContentValues().apply {
+            put("group_id", roster.groupId)
+            put("revision", roster.revision)
+            put("digest", digest)
+        }) != -1L)
+        return true
+    }
+
+    private fun matchesWitness(db: SQLiteDatabase, roster: GroupRoster): Boolean =
+        db.rawQuery("SELECT digest FROM roster_witnesses WHERE group_id=? AND revision=?",
+            arrayOf(roster.groupId, roster.revision.toString())).use {
+            !it.moveToFirst() || MessageDigest.isEqual(it.getBlob(0),
+                MessageDigest.getInstance("SHA-256").digest(GroupRosterCodec.payload(roster)))
+        }
+
     /** Remote invitations are staged, never automatically accepted. */
     fun offer(envelope: ByteArray, authenticatedOwnerPin: String): RosterResult {
         require(authenticatedOwnerPin != localPin && trusted(authenticatedOwnerPin))
@@ -122,16 +158,16 @@ internal class GroupStore(
             if (roster.revision < old.revision) return@transaction RosterResult.STALE
             if (roster.revision == old.revision) {
                 if (GroupRosterCodec.canApply(previous.verified, next)) return@transaction RosterResult.UNCHANGED
-                check(db.update("groups", ContentValues().apply { put("conflicted", 1) },
-                    "id=?", arrayOf(roster.groupId)) == 1)
-                return@transaction RosterResult.CONFLICT
+                return@transaction markConflict(db, roster.groupId)
             }
             if (roster.revision != old.revision + 1) {
+                if (!witness(db, roster)) return@transaction markConflict(db, roster.groupId)
                 check(db.update("groups", ContentValues().apply {
                     put("required_revision", maxOf(previous.requiredRevision, roster.revision))
                 }, "id=?", arrayOf(roster.groupId)) == 1)
                 return@transaction RosterResult.GAP
             }
+            if (!matchesWitness(db, roster)) return@transaction markConflict(db, roster.groupId)
             require(GroupRosterCodec.canApply(previous.verified, next))
             val state = when {
                 localPin !in roster.memberPins -> GroupLocalState.REMOVED
@@ -139,6 +175,8 @@ internal class GroupStore(
                 else -> previous.state
             }
             store(db, envelope, next, state, maxOf(previous.requiredRevision, roster.revision), false)
+            db.delete("roster_witnesses", "group_id=? AND revision<=?",
+                arrayOf(roster.groupId, roster.revision.toString()))
             RosterResult.STORED
         }
     }
@@ -171,5 +209,6 @@ internal class GroupStore(
 
     companion object {
         const val MAX_GROUPS = 128 // includes retained tombstones; no silent eviction
+        const val MAX_GAP_WITNESSES = 16 // overflow suspends group for reviewed recovery
     }
 }
