@@ -27,6 +27,11 @@ internal data class PhoneSession(
     val expiresAtMillis: Long
 )
 
+internal sealed interface VerificationResult {
+    data class Active(val session: PhoneSession) : VerificationResult
+    data class Pending(val phoneNumber: String) : VerificationResult
+}
+
 internal data class DevicePublicationReceipt(
     val deviceId: String,
     val host: String,
@@ -69,29 +74,37 @@ internal class PhoneServiceClient(baseUrl: String) {
         return SmsChallenge(id, phoneNumber, now + expires * 1000, now + resend * 1000)
     }
 
-    suspend fun verifySms(challenge: SmsChallenge, code: String, displayName: String): PhoneSession {
+    suspend fun verifySms(challenge: SmsChallenge, code: String, displayName: String,
+                          invitation: String? = null): VerificationResult {
         require(challenge.id.length in 8..256 && challenge.id.matches(Regex("[A-Za-z0-9._~-]+")))
         requireE164(challenge.phoneNumber)
         require(SmsChallengePolicy.canVerify(challenge))
-        require(code.matches(Regex("[0-9]{4,8}")))
+        require(code.matches(Regex("[0-9]{6}")))
+        require(InvitationPolicy.isValid(invitation))
         require(displayName.isNotBlank() && displayName.trim().length <= 100)
-        val response = post(
-            "/v1/phone/verification/confirm",
-            JSONObject()
-                .put("challengeId", challenge.id)
-                .put("code", code)
-                .put("displayName", displayName.trim())
-        )
+        val request = JSONObject()
+            .put("challengeId", challenge.id)
+            .put("code", code)
+            .put("displayName", displayName.trim())
+        if (invitation != null) request.put("invitation", invitation)
+        val response = post("/v1/phone/verification/confirm", request)
+        if (response.optString("state") == "pending") {
+            require(response.getString("phoneNumber") == challenge.phoneNumber)
+            require(!response.has("accessToken") && !response.has("refreshToken"))
+            return VerificationResult.Pending(challenge.phoneNumber)
+        }
         val session = readSession(response)
         require(session.phoneNumber == challenge.phoneNumber)
-        return session
+        return VerificationResult.Active(session)
     }
 
-    suspend fun refreshSession(refreshToken: String): PhoneSession {
+    suspend fun refreshSession(refreshToken: String, phoneNumber: String): PhoneSession {
         require(refreshToken.length in 20..4096)
+        requireE164(phoneNumber)
         return readSession(
-            post("/v1/session/refresh", JSONObject().put("refreshToken", refreshToken))
-        )
+            post("/v1/session/refresh", JSONObject().put("refreshToken", refreshToken)
+                .put("phoneNumber", phoneNumber))
+        ).also { require(it.phoneNumber == phoneNumber) }
     }
 
     suspend fun lookupPeers(accessToken: String, phoneNumbers: Collection<String>): List<Peer> {
@@ -211,7 +224,7 @@ internal class PhoneServiceClient(baseUrl: String) {
         val refresh = response.getString("refreshToken")
         require(access.length in 20..4096 && refresh.length in 20..4096 && access != refresh)
         val lifetime = response.getLong("expiresInSeconds")
-        require(lifetime in 60..86_400)
+        require(lifetime in 1..86_400)
         return PhoneSession(number, access, refresh, System.currentTimeMillis() + lifetime * 1000)
             .also { require(PhoneSessionPolicy.isValid(it)) }
     }
@@ -284,7 +297,20 @@ internal class PhoneServiceClient(baseUrl: String) {
     }
 }
 
+internal object InvitationPolicy {
+    fun isValid(invitation: String?): Boolean =
+        invitation == null || invitation.matches(Regex("[A-Za-z0-9_-]{43}"))
+}
+
 internal object SessionRefreshPolicy {
+    fun waitMillis(expiresAtMillis: Long, nowMillis: Long, windowMillis: Long): Long {
+        val remaining = (expiresAtMillis - nowMillis).coerceAtLeast(0L)
+        return when {
+            remaining == 0L -> 0L
+            remaining > windowMillis -> remaining - windowMillis
+            else -> remaining.coerceAtMost((remaining / 2).coerceAtLeast(1_000L))
+        }
+    }
     fun shouldRevokeSession(httpStatus: Int?): Boolean = httpStatus == 401 || httpStatus == 403
 }
 
