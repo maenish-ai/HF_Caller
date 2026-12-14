@@ -49,6 +49,8 @@ class GroupRosterCodecTest {
         val first = verified(roster)
         val identical = verified(roster)
         val removed = verified(roster.copy(revision = 2, memberPins = listOf(pin)))
+        first.roster.ownerSpki.fill(0)
+        (first.roster.memberPins as? MutableList<String>)?.clear()
         assertTrue(GroupRosterCodec.canApply(first, identical))
         assertTrue(GroupRosterCodec.canApply(first, removed))
         assertFalse(GroupRosterCodec.canApply(removed, first))

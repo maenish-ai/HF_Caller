@@ -26,9 +26,15 @@ internal data class GroupRoster(
 )
 
 internal class VerifiedGroupRoster internal constructor(
-    val roster: GroupRoster,
-    internal val payloadDigest: ByteArray
-)
+    roster: GroupRoster,
+    payloadDigest: ByteArray
+) {
+    private val snapshot = roster.copy(ownerSpki = roster.ownerSpki.copyOf(), memberPins = roster.memberPins.toList())
+    private val digest = payloadDigest.copyOf()
+    val roster: GroupRoster
+        get() = snapshot.copy(ownerSpki = snapshot.ownerSpki.copyOf(), memberPins = snapshot.memberPins.toList())
+    internal fun samePayload(other: VerifiedGroupRoster): Boolean = MessageDigest.isEqual(digest, other.digest)
+}
 
 /** Owner-signed membership metadata. No group shared keys or content transport in this batch. */
 internal object GroupRosterCodec {
@@ -152,7 +158,7 @@ internal object GroupRosterCodec {
         val after = next.roster
         if (before.groupId != after.groupId || before.ownerPin != after.ownerPin) return false
         return when (after.revision) {
-            before.revision -> MessageDigest.isEqual(previous.payloadDigest, next.payloadDigest)
+            before.revision -> previous.samePayload(next)
             before.revision + 1 -> true
             else -> false
         }
