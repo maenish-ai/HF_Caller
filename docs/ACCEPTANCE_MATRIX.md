@@ -24,4 +24,7 @@
 | Persistent drafts | PR #16 migration and transaction tests added | Android CI pending |
 | Direct small files and HFB2 backup | PR #18 codec, direct transport and backup tests added | Android CI and physical acceptance pending |
 
+| Trusted device proof and directory | Backend PR #20 CI #9 and main #10 passed real ECDSA and policy tests; PR #21 local JSON adapter CI #12 passed | Local backend merged; Android proof/HTTPS integration pending |
+| Android device registration and call controls | PR #19 source and tests added | Android CI and physical tests pending |
+
 A successful build is not equivalent to product acceptance. Do not promote any pending row to Passed without reproducible evidence tied to a commit and test run.
