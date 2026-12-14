@@ -104,13 +104,13 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     }
 
     fun queue(peer: Peer, kind: Int, bytes: ByteArray) {
-        require((kind == 1 && bytes.size in 1..MAX_TEXT) || (kind == 2 && bytes.size in 1..MAX_IMAGE))
+        requireValidPayload(kind, bytes)
         insert(Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis()))
     }
 
     fun receive(pin: String, id: String, kind: Int, bytes: ByteArray) {
         require(pin.matches(Regex("[0-9a-f]{64}")))
-        require((kind == 1 && bytes.size in 1..MAX_TEXT) || (kind == 2 && bytes.size in 1..MAX_IMAGE))
+        requireValidPayload(kind, bytes)
         val values = ContentValues().apply {
             put("id", id)
             put("peer", pin)
@@ -185,9 +185,17 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
     }
 
-    fun pending(pin: String): List<Message> = query(
-        "WHERE peer = ? AND outgoing = 1 AND delivered = 0 ORDER BY time, rowid LIMIT 25", arrayOf(pin)
-    )
+    fun pending(pin: String, attachmentOnly: Boolean? = null): List<Message> {
+        val kind = when (attachmentOnly) {
+            true -> "AND kind = 3"
+            false -> "AND kind IN (1, 2)"
+            null -> ""
+        }
+        return query(
+            "WHERE peer = ? AND outgoing = 1 AND delivered = 0 $kind ORDER BY time, rowid LIMIT 25",
+            arrayOf(pin)
+        )
+    }
 
     fun writeBackup(output: java.io.DataOutputStream, mode: Int) {
         require(mode in 1..3)
@@ -249,8 +257,9 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                         val delivered = input.readBoolean()
                         val time = input.readLong()
                         val size = input.readInt()
-                        require((kind == 1 && size in 1..MAX_TEXT) || (kind == 2 && size in 1..MAX_IMAGE))
+                        require(validPayloadSize(kind, size))
                         val bytes = ByteArray(size).apply { input.readFully(this) }
+                        requireValidPayload(kind, bytes)
                         insert(Message(id, peer, kind, bytes, outgoing, delivered, time))
                     }
                     else -> error("Unknown record")

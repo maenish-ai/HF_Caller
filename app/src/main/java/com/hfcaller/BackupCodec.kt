@@ -16,11 +16,13 @@ import javax.crypto.spec.SecretKeySpec
 internal object BackupCodec {
     const val MAX_BYTES = 24 * 1024 * 1024
     private const val MAGIC = 0x48464231
+    private const val MAGIC_V2 = 0x48464232
     private const val ITERATIONS = 600_000
     private const val SALT_BYTES = 16
     private const val NONCE_BYTES = 12
 
-    fun write(destination: OutputStream, password: CharArray, records: (DataOutputStream) -> Unit) {
+    fun write(destination: OutputStream, password: CharArray, formatVersion: Int = 1, records: (DataOutputStream) -> Unit) {
+        require(formatVersion in 1..2)
         val random = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
@@ -30,7 +32,7 @@ internal object BackupCodec {
         try {
             val cipher = cipher(Cipher.ENCRYPT_MODE, password, salt, nonce)
             DataOutputStream(destination).use {
-                it.writeInt(MAGIC)
+                it.writeInt(if (formatVersion == 2) MAGIC_V2 else MAGIC)
                 it.write(salt)
                 it.write(nonce)
                 it.write(cipher.doFinal(plain))
@@ -42,7 +44,7 @@ internal object BackupCodec {
 
     fun read(source: InputStream, password: CharArray, records: (DataInputStream) -> Unit) {
         DataInputStream(source).use {
-            require(it.readInt() == MAGIC)
+            require(it.readInt() in setOf(MAGIC, MAGIC_V2))
             val salt = ByteArray(SALT_BYTES).apply(it::readFully)
             val nonce = ByteArray(NONCE_BYTES).apply(it::readFully)
             val buffer = LimitedBuffer(MAX_BYTES + 16)

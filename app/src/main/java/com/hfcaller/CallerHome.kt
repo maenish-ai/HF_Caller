@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -85,6 +86,27 @@ internal fun CallerHome(
             }
         }
     }
+    var filePeer by rememberSaveable { mutableStateOf<String?>(null) }
+    val importFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val target = filePeer
+        filePeer = null
+        if (uri != null && target != null) scope.launch {
+            try {
+                val peer = withContext(Dispatchers.IO) {
+                    val linked = store.peers().firstOrNull { it.pin == target }
+                        ?: error("Peer no longer linked")
+                    store.queue(linked, DirectConnection.FILE, loadAttachment(context.contentResolver, uri))
+                    linked
+                }
+                connection.refresh()
+                connection.send(peer)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = "تعذّر قراءة الملف. الحد الحالي 512 كيلوبايت."
+            }
+        }
+    }
     val microphone = Manifest.permission.RECORD_AUDIO
     val acceptPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         incoming?.answer?.complete(granted)
@@ -126,6 +148,7 @@ internal fun CallerHome(
             back = { selectedNumber = null },
             updateAddress = { pairingNumber = selected.number },
             addImage = { importImage.launch("image/*") },
+            addFile = { filePeer = selected.pin; importFile.launch("*/*") },
             call = {
                 if (context.checkSelfPermission(microphone) == PackageManager.PERMISSION_GRANTED) connection.call(selected)
                 else callPermission.launch(microphone)
@@ -254,11 +277,30 @@ internal fun CallerHome(
 @Composable
 private fun ChatScreen(
     peer: Peer, updates: Int, store: ChatStore, back: () -> Unit,
-    updateAddress: () -> Unit, addImage: () -> Unit, call: () -> Unit,
+    updateAddress: () -> Unit, addImage: () -> Unit, addFile: () -> Unit, call: () -> Unit,
     loadDraft: suspend () -> String, saveDraft: (String) -> Unit,
     send: suspend (String) -> Boolean, unlink: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var exportAttachment by remember(peer.pin) { mutableStateOf<AttachmentCodec.Attachment?>(null) }
+    var exportError by remember(peer.pin) { mutableStateOf("") }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val attachment = exportAttachment
+        exportAttachment = null
+        if (uri != null && attachment != null) scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(attachment.bytes) }
+                }
+                exportError = ""
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                exportError = "تعذّر حفظ الملف."
+            }
+        }
+    }
     var messages by remember(peer.pin) { mutableStateOf(emptyList<Message>()) }
     var draft by remember(peer.pin) { mutableStateOf("") }
     var draftLoaded by remember(peer.pin) { mutableStateOf(false) }
@@ -343,7 +385,16 @@ private fun ChatScreen(
             Column {
                 Text(if (message.outgoing) "أنت" else peer.name, style = MaterialTheme.typography.labelSmall)
                 if (message.kind == DirectConnection.TEXT) Text(String(message.bytes, Charsets.UTF_8))
-                else {
+                else if (message.kind == DirectConnection.FILE) {
+                    val attachment = remember(message.id) { runCatching { AttachmentCodec.decode(message.bytes) }.getOrNull() }
+                    if (attachment != null) {
+                        Text("${attachment.name} · ${attachment.bytes.size} B")
+                        TextButton(enabled = exportAttachment == null, onClick = {
+                            exportAttachment = attachment
+                            export.launch(attachment.name)
+                        }) { Text("حفظ الملف") }
+                    } else Text("الملف غير صالح.")
+                } else {
                     val image = remember(message.id) { safeBitmap(message.bytes) }
                     if (image != null) Image(image.asImageBitmap(), "صورة", Modifier.heightIn(max = 180.dp))
                     else Text("تعذّر عرض الصورة.")
@@ -352,6 +403,7 @@ private fun ChatScreen(
             }
         }
     }
+    if (exportError.isNotBlank()) Text(exportError, color = MaterialTheme.colorScheme.error)
     if (draftError) Text("تعذّر تحميل المسودة. افتح المحادثة مجددًا.", color = MaterialTheme.colorScheme.error)
     OutlinedTextField(
         draft, {
@@ -375,6 +427,7 @@ private fun ChatScreen(
             }
         }) { Text("إرسال") }
         TextButton(onClick = addImage) { Text("إرسال صورة") }
+        TextButton(onClick = addFile) { Text("ملف") }
         TextButton(onClick = { confirmUnlink = true }) { Text("إلغاء الربط") }
     }
     if (confirmUnlink) AlertDialog(
@@ -413,4 +466,12 @@ private fun safeBitmap(bytes: ByteArray): Bitmap? {
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth !in 1..1600 || bounds.outHeight !in 1..1600) return null
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+}
+
+private fun loadAttachment(resolver: ContentResolver, uri: Uri): ByteArray {
+    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+    }
+    val bytes = requireNotNull(resolver.openInputStream(uri)).use(AttachmentCodec::readBounded)
+    return AttachmentCodec.encode(name, resolver.getType(uri), bytes)
 }
