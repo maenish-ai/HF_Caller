@@ -62,3 +62,5 @@
 - [Android Run #90](https://github.com/maenish-ai/HF_Caller/actions/runs/49376300457) passed exact-head PR #18, merged. [Main #89](https://github.com/maenish-ai/HF_Caller/actions/runs/49375314962) rerun passed; [backend main #13](https://github.com/maenish-ai/HF_Caller/actions/runs/49377375843) passed. [Account API CI #14](https://github.com/maenish-ai/HF_Caller/actions/runs/49378199634) passed. PR #19/#23 Android tests still pending at checkpoint.
 
 - [Account backend main #15](https://github.com/maenish-ai/HF_Caller/actions/runs/49378501306) passed. [Admin API CI #16](https://github.com/maenish-ai/HF_Caller/actions/runs/49378905168) and [Android #92](https://github.com/maenish-ai/HF_Caller/actions/runs/49378648150) pending at checkpoint.
+
+- [Admin API CI #16](https://github.com/maenish-ai/HF_Caller/actions/runs/49378905168) passed exact head and PR #24 merged. Main post-merge: completed/success [CI](https://github.com/maenish-ai/HF_Caller/actions/runs/49379031585).

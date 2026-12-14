@@ -16,4 +16,4 @@
 | Live SMS / hosting / Drive / signing | Blocked | Owner configuration and separate approval |
 | Cloud relay | Not approved | Direct model remains default |
 
-| Local authenticated administration | Implemented, CI pending | PR #24; invitation/pending/action endpoints; administrator UI and deployment pending |
+| Local authenticated administration | Merged; backend CI passed | PR #24 #16; administrator UI and deployment pending |
