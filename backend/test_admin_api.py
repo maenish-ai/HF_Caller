@@ -74,3 +74,28 @@ class AdminApiTests(unittest.TestCase):
         self.assertEqual(self.post("bootstrap", {}).status, 404)
         self.store.logout(self.token)
         self.assertEqual(self.post("members/pending", {"after": "", "limit": 1}).status, 403)
+
+    def test_self_role_and_state_filtered_members_are_authorized(self):
+        member = self.invite("+12025550101", "Member")
+        self.assertEqual(self.post("me", {}).body, {"memberId": self.admin, "role": "admin"})
+        self.assertEqual(self.action(member, "approve").status, 204)
+        token = self.store.issue_verified("+12025550101").access_token
+        self.assertEqual(self.post("me", {}, token).body, {"memberId": member, "role": "member"})
+        request = {"state": "active", "after": "", "limit": 50}
+        self.assertEqual(self.post("members/list", request, token).status, 403)
+        rows = self.post("members/list", request).body["members"]
+        self.assertEqual({row["memberId"] for row in rows}, {self.admin, member})
+        self.assertTrue(all(set(row) == {"memberId", "displayName", "state", "role"} for row in rows))
+        request["limit"] = 1
+        first = self.post("members/list", request).body
+        request["after"] = first["nextAfter"]
+        second = self.post("members/list", request).body
+        self.assertNotEqual(first["members"][0]["memberId"], second["members"][0]["memberId"])
+        self.assertIsNone(second["nextAfter"])
+        self.assertEqual(self.action(member, "promoteModerator").status, 204)
+        self.assertEqual(self.post("me", {}, token).body["role"], "moderator")
+        self.assertEqual(self.post("members/list", request, token).status, 403)
+        self.assertEqual(self.action(member, "suspend").status, 204)
+        self.assertEqual(self.post("me", {}, token).status, 403)
+        self.assertEqual(self.post("members/list", {"state":"suspended", "after":"", "limit":50}).body["members"][0]["memberId"], member)
+        self.assertEqual(self.post("members/list", {"state":"all", "after":"", "limit":50}).status, 400)
