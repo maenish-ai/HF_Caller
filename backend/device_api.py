@@ -6,7 +6,7 @@ import binascii
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from directory import DeviceDirectory
 from membership import MembershipError
@@ -15,7 +15,7 @@ from membership import MembershipError
 @dataclass(frozen=True)
 class Response:
     status: int
-    body: dict | None = None
+    body: dict | None = field(default=None, repr=False)
 
 
 class BadRequest(ValueError):

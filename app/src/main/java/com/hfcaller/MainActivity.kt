@@ -366,6 +366,9 @@ class MainActivity : ComponentActivity() {
             sessionToken = sessionToken,
             api = api
         )
+        if (api != null && sessionToken != null) {
+            MembershipAdminPanel(api, sessionToken, ::shareText)
+        }
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {

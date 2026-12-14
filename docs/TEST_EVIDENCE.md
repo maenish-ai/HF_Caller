@@ -66,3 +66,7 @@
 - [Admin API CI #16](https://github.com/maenish-ai/HF_Caller/actions/runs/49378905168) passed exact head and PR #24 merged. Main post-merge: completed/success [CI](https://github.com/maenish-ai/HF_Caller/actions/runs/49379031585).
 
 - [Main Android #91](https://github.com/maenish-ai/HF_Caller/actions/runs/49377931518) passed. [#92](https://github.com/maenish-ai/HF_Caller/actions/runs/49378648150) had one failing test (StackOverflowError) out of 16 emulator tests; build/unit/lint passed. Fixed verifier helper; [#93](https://github.com/maenish-ai/HF_Caller/actions/runs/49379994413) and [#94](https://github.com/maenish-ai/HF_Caller/actions/runs/49380204830) pending. [Admin browsing CI #18](https://github.com/maenish-ai/HF_Caller/actions/runs/49380331709) succeeded; PR #26 merged.
+
+- PR #19 [Android #93](https://github.com/maenish-ai/HF_Caller/actions/runs/49379994413) and PR #25 [Android #94](https://github.com/maenish-ai/HF_Caller/actions/runs/49380204830) passed all required checks and merged. [Backend main #19](https://github.com/maenish-ai/HF_Caller/actions/runs/49380465752) passed. #23 exact-head CI pending.
+
+- [Android #98](https://github.com/maenish-ai/HF_Caller/actions/runs/49382072921) and [#97](https://github.com/maenish-ai/HF_Caller/actions/runs/49381930710) pending. PR #27 tests written, not yet executed. [Backend #20](https://github.com/maenish-ai/HF_Caller/actions/runs/49382235167) passed full lifecycle and existing regression tests; PR #29 merged.

@@ -129,7 +129,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
 
     fun queue(peer: Peer, kind: Int, bytes: ByteArray) {
         requireValidPayload(kind, bytes)
-        insert(Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis()))
+        insert(Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis()), strict = true)
     }
 
     fun receive(pin: String, id: String, kind: Int, bytes: ByteArray) {
@@ -163,8 +163,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         }
     }
 
-    private fun insert(message: Message) {
-        writableDatabase.insertWithOnConflict("messages", null, ContentValues().apply {
+    private fun insert(message: Message, strict: Boolean = false) {
+        val values = ContentValues().apply {
             put("id", message.id)
             put("peer", message.peer)
             put("kind", message.kind)
@@ -172,7 +172,15 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             put("outgoing", message.outgoing)
             put("delivered", message.delivered)
             put("time", message.time)
-        }, SQLiteDatabase.CONFLICT_IGNORE)
+        }
+        val db = writableDatabase
+        if (strict) {
+            // A new outgoing message must be durably inserted or the caller must see a failure.
+            check(db.insertOrThrow("messages", null, values) != -1L)
+        } else {
+            // Import remains idempotent and retains existing local records.
+            db.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+        }
     }
 
     fun acknowledge(message: Message) {

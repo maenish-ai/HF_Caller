@@ -52,4 +52,26 @@ class ChatDraftTest {
             }
         } finally { context.deleteDatabase(name) }
     }
+    @Test fun ignoredInsertCannotSilentlyEraseDraft() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "draft-insert-failure-${UUID.randomUUID()}"
+        val peer = Peer("A", "+12025550101", "192.168.1.1", "a".repeat(64))
+        try {
+            ChatStore(context, name).use { store ->
+                store.pair(peer)
+                store.saveDraft(peer.pin, "unsent draft")
+                store.writableDatabase.execSQL(
+                    "CREATE TRIGGER ignore_outgoing BEFORE INSERT ON messages WHEN NEW.outgoing = 1 BEGIN SELECT RAISE(IGNORE); END"
+                )
+                assertTrue(runCatching { store.queueDraft(peer, "unsent draft") }.isFailure)
+                assertEquals("unsent draft", store.draft(peer.pin))
+                assertTrue(store.pending(peer.pin).isEmpty())
+                store.writableDatabase.execSQL("DROP TRIGGER ignore_outgoing")
+                store.queueDraft(peer, "unsent draft")
+                assertEquals("", store.draft(peer.pin))
+                assertEquals(1, store.pending(peer.pin).size)
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
 }
