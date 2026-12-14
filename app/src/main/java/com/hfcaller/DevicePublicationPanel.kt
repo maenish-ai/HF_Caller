@@ -28,10 +28,11 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun DevicePublicationPanel(
     displayName: String,
-    deviceId: String,
+    identity: PeerIdentity,
     sessionToken: String?,
     api: PhoneServiceClient?
 ) {
+    val deviceId = identity.pin
     val context = LocalContext.current
     val preferences = remember(deviceId) {
         context.getSharedPreferences("hfcaller_device_publication_v1", 0)
@@ -90,6 +91,7 @@ internal fun DevicePublicationPanel(
                 scope.launch {
                     try {
                         val receipt = withContext(Dispatchers.IO) {
+                            client.registerDevice(token, identity)
                             client.publishDevice(token, deviceId, displayName, endpoint)
                         }
                         preferences.edit()
