@@ -19,6 +19,10 @@ internal data class Message(
     val time: Long
 )
 
+internal data class MessageCursor(val id: String, val outgoing: Boolean, val time: Long) {
+    constructor(message: Message) : this(message.id, message.outgoing, message.time)
+}
+
 internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE peers (number TEXT PRIMARY KEY, pin TEXT UNIQUE NOT NULL, invitation TEXT NOT NULL)")
@@ -116,6 +120,25 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     fun messages(pin: String): List<Message> = query(
         "WHERE peer = ? ORDER BY time DESC, rowid DESC LIMIT 30", arrayOf(pin)
     ).asReversed()
+
+    /** Stable page boundary even when several messages share a timestamp. */
+    fun messagesBefore(pin: String, before: MessageCursor): List<Message> = query(
+        """WHERE peer = ? AND (time < ? OR (time = ? AND rowid <
+            (SELECT rowid FROM messages WHERE peer = ? AND outgoing = ? AND id = ?)))
+            ORDER BY time DESC, rowid DESC LIMIT 30""",
+        arrayOf(pin, before.time.toString(), before.time.toString(), pin,
+            if (before.outgoing) "1" else "0", before.id)
+    ).asReversed()
+
+    /** Literal, peer-scoped text search; no image decoding and no SQL wildcard interpretation. */
+    fun searchMessages(pin: String, term: String): List<Message> {
+        val needle = term.trim()
+        require(needle.length in 1..200)
+        return query(
+            "WHERE peer = ? AND kind = 1 AND instr(lower(CAST(bytes AS TEXT)), lower(?)) > 0 ORDER BY time DESC, rowid DESC LIMIT 50",
+            arrayOf(pin, needle)
+        ).asReversed()
+    }
 
     fun pendingPeerPins(): Set<String> = readableDatabase.rawQuery(
         "SELECT DISTINCT peer FROM messages WHERE outgoing = 1 AND delivered = 0", null

@@ -243,8 +243,33 @@ private fun ChatScreen(
     var messages by remember(peer.pin) { mutableStateOf(emptyList<Message>()) }
     var draft by rememberSaveable(peer.pin) { mutableStateOf("") }
     var confirmUnlink by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(peer.pin, updates) {
-        messages = withContext(Dispatchers.IO) { store.messages(peer.pin) }
+    var searchVisible by rememberSaveable(peer.pin) { mutableStateOf(false) }
+    var searchTerm by rememberSaveable(peer.pin) { mutableStateOf("") }
+    var pages by remember(peer.pin) { mutableStateOf(emptyList<MessageCursor>()) }
+    var loading by remember(peer.pin) { mutableStateOf(true) }
+    var historyError by remember(peer.pin) { mutableStateOf(false) }
+    val searching = searchVisible && searchTerm.isNotBlank()
+    LaunchedEffect(peer.pin, updates, searching, searchTerm, pages) {
+        loading = true
+        historyError = false
+        try {
+            if (searching) delay(200)
+            val anchor = pages.lastOrNull()
+            messages = withContext(Dispatchers.IO) {
+                when {
+                    searching -> store.searchMessages(peer.pin, searchTerm)
+                    anchor != null -> store.messagesBefore(peer.pin, anchor)
+                    else -> store.messages(peer.pin)
+                }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            messages = emptyList()
+            historyError = true
+        } finally {
+            loading = false
+        }
     }
     Row {
         TextButton(onClick = back) { Text("رجوع") }
@@ -252,8 +277,37 @@ private fun ChatScreen(
         TextButton(onClick = updateAddress) { Text("تحديث الربط") }
     }
     Text(peer.name, style = MaterialTheme.typography.titleLarge)
+    TextButton(onClick = {
+        searchVisible = !searchVisible
+        searchTerm = ""
+        pages = emptyList()
+    }) { Text(if (searchVisible) "إغلاق البحث" else "بحث في المحادثة") }
+    if (searchVisible) {
+        OutlinedTextField(
+            searchTerm, { searchTerm = it.take(200) },
+            label = { Text("ابحث في نص الرسائل") },
+            singleLine = true, modifier = Modifier.fillMaxWidth()
+        )
+    }
+    if (loading) Text("جارٍ تحميل الرسائل…")
+    else if (historyError) Text("تعذّر تحميل الرسائل.", color = MaterialTheme.colorScheme.error)
+    else if (messages.isEmpty()) Text(if (searching) "لا توجد نتائج." else "لا توجد رسائل في هذه الصفحة.")
+    else if (searching && messages.size == 50) Text("أحدث 50 نتيجة. استخدم كلمات أدق لعرض نتائج أخرى.")
+    if (!searching) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(
+                enabled = !loading && messages.size == 30,
+                onClick = { messages.firstOrNull()?.let { pages = pages + MessageCursor(it) } }
+            ) { Text("رسائل أقدم") }
+            TextButton(
+                enabled = !loading && pages.isNotEmpty(),
+                onClick = { pages = pages.dropLast(1) }
+            ) { Text("رسائل أحدث") }
+            if (pages.isNotEmpty()) TextButton(onClick = { pages = emptyList() }) { Text("الأخيرة") }
+        }
+    }
     LazyColumn(Modifier.heightIn(max = 340.dp), reverseLayout = true) {
-        items(messages.asReversed(), key = { "${it.outgoing}-${it.id}" }) { message ->
+        items(if (loading) emptyList() else messages.asReversed(), key = { "${it.outgoing}-${it.id}" }) { message ->
             Column {
                 Text(if (message.outgoing) "أنت" else peer.name, style = MaterialTheme.typography.labelSmall)
                 if (message.kind == DirectConnection.TEXT) Text(String(message.bytes, Charsets.UTF_8))
