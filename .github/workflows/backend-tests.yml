@@ -1,0 +1,27 @@
+name: Backend local policy tests
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-tests.yml'
+permissions:
+  contents: read
+concurrency:
+  group: hf-caller-backend-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  membership:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test offline membership policy
+        run: python3 -m unittest discover -s backend -p 'test_*.py' -v
