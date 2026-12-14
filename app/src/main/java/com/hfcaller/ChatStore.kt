@@ -127,6 +127,19 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         writableDatabase.delete("peers", "number = ?", arrayOf(number))
     }
 
+    /** Re-resolve the identity captured at an explicit picker action, within the insert transaction. */
+    fun queueForLinkedPin(pin: String, kind: Int, bytes: ByteArray): Peer {
+        require(pin.matches(Regex("[0-9a-f]{64}")))
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val peer = requireNotNull(peers().firstOrNull { it.pin == pin })
+            queue(peer, kind, bytes)
+            db.setTransactionSuccessful()
+            return peer
+        } finally { db.endTransaction() }
+    }
+
     fun queue(peer: Peer, kind: Int, bytes: ByteArray) {
         requireValidPayload(kind, bytes)
         insert(Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis()), strict = true)
