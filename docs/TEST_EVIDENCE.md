@@ -45,3 +45,6 @@
 - The instrumented delivery retry test exercises a failed TLS connection retaining the queued message, then a retry when the receiver already stores the message ID (simulated lost ACK); it verifies queue drain, delivered state and no duplicate. It does not replace a physical interrupted-network test.
 - [Run #80](https://github.com/maenish-ai/HF_Caller/actions/runs/48485521429) on main `126486669b034c51fc6a0efaf8c74ebcf7caf035`: `verify`, `android-instrumented` and `attach-preview` all succeeded.
 - No two-physical-phone test or independent security audit is claimed.
+
+## Master development kickoff
+- [Run #83](https://github.com/maenish-ai/HF_Caller/actions/runs/48633734536) (PR #10 head `698dc8ca8172b960634219f877a5acdebe9c7d33`) and [Run #82](https://github.com/maenish-ai/HF_Caller/actions/runs/48633260187) (PR #11 head `4ac9f856e3099e2d9022bf0390572b2526471f03`): verify and instrumentation successful; attach-preview skipped as expected. PR #10 and #11 merged. New source batch `aec19b25d3c0c0ee0498b34e3ff0eae2bc2c0bcd`: local standalone Kotlin retry smoke test passed; exact-head Android CI pending. No device acceptance claimed.

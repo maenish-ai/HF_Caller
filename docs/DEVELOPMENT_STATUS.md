@@ -1,12 +1,12 @@
 # HF_Caller development checkpoint
 
-Last updated: 2026-12-10
+Last updated: 2026-12-14
 
 ## Repository and active work
 
 - Repository: `maenish-ai/HF_Caller`; Android-to-Android direct messaging and voice calling.
-- Main at batch start: `126486669b034c51fc6a0efaf8c74ebcf7caf035` (PR #8 merged; PR #9 is included in its ancestry).
-- Active branch: `codex/hf-caller-post-pr9-evidence` (documentation-only evidence reconciliation).
+- Main at batch start: `290e6055f6f38bf8a71e54f82b74f5e92cda6e00` (PR #10/#11 merged).
+- Active branch: `codex/hf-caller-master-development`; owner-approved full GOAL.md.
 - Read AGENTS.md, MASTER_PROJECT_SPEC.md, ACCEPTANCE_MATRIX.md, DECISIONS_LOG.md and TEST_EVIDENCE.md before resuming.
 
 ## Completed and verified
@@ -45,3 +45,10 @@ Last updated: 2026-12-10
 ## Invariants
 
 Preserve Android 8/API 26+, JDK 17, compile SDK 35, com.hfcaller, HFC1 pairing, mutual TLS/pinned Android Keystore identities, direct TCP 41693, queued delivery, and authenticated backup compatibility. No plaintext fallbacks, full address-book upload, cloud message/media relay, unapproved external deployment, paid SMS/hosting or secrets in Git. Follow AGENTS.md. Resume from verified GitHub state; do not imply background work after a chat ends.
+
+## Master development batch 1 — 2026-12-14
+- Owner approved the complete GOAL and cleanup. GOAL.md commit `6c19a549f3f548d73c98cbd6141bc38d59910c52`.
+- PR #10 exact-head CI #83 verify/instrumentation passed; merged `eeaf257c773336c68edc0ecff4bc734b4c1ad77b`. PR #11 exact-head CI #82 verify/instrumentation passed; merged `290e6055f6f38bf8a71e54f82b74f5e92cda6e00`. Post-merge main #84 pending at checkpoint.
+- Source commit `aec19b25d3c0c0ee0498b34e3ff0eae2bc2c0bcd`: persistent pending peer selection; periodic background retry while receiver service is active and UI not foreground; monotonic per-peer capped exponential backoff; resolve current paired endpoint before each batch; tests added. No protocol/backup format changes. Standalone Kotlin smoke harness passed initial state, all seven delays, 14 timing boundaries and cap. Android build/lint/unit/instrumentation not yet verified for this commit.
+- Cleanup workflow [run](https://github.com/maenish-ai/HF_Caller/actions/runs/49370904616) completed successfully; 44 obsolete cancelled runs deleted and no cancelled runs remained at verification. Retained successful/failing acceptance evidence and current main runs.
+- Next: open PR and verify exact-head Android CI; expand local message search and history, then provider-independent membership service, network/feature milestones in GOAL. Physical device, real SMS, Drive OAuth, production signing and relay remain separately gated.
