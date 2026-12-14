@@ -35,3 +35,9 @@
 | Admin member browsing | PR #26 backend CI #18 passed | Local API merged; UI/deployment pending |
 
 A successful build is not equivalent to product acceptance. Do not promote any pending row to Passed without reproducible evidence tied to a commit and test run.
+
+- Local service integration: PR #29 CI #20 passed, merged. Android client administration and draft failure regression awaiting Android CI. Physical acceptance not performed.
+
+- PR #23 and #28 passed required Android CI and merged. Voice notes PR #30 and group roster PR #31 are source implementations with tests pending; physical acceptance and full group workflow remain unverified.
+
+- PR #27, #30, #31 required Android CI passed and merged. Voice recording/playback and multi-device group acceptance remain untested physically. PR #32 durable roster, #33 packet and #34 interaction targeting tests awaiting CI; no live group messaging.
