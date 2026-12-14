@@ -60,3 +60,11 @@
 - [Backend PR #20](https://github.com/maenish-ai/HF_Caller/actions/runs/49376595742), [main](https://github.com/maenish-ai/HF_Caller/actions/runs/49376837816), and [PR #21](https://github.com/maenish-ai/HF_Caller/actions/runs/49377184422) passed. Main Android #89 initial emulator job was blocked by Maven 429 before assertions; failed job rerun requested. Android proof source `45ed15a167c570754ffd775a782012fea2766be6` has tests written but not yet run.
 
 - [Android Run #90](https://github.com/maenish-ai/HF_Caller/actions/runs/49376300457) passed exact-head PR #18, merged. [Main #89](https://github.com/maenish-ai/HF_Caller/actions/runs/49375314962) rerun passed; [backend main #13](https://github.com/maenish-ai/HF_Caller/actions/runs/49377375843) passed. [Account API CI #14](https://github.com/maenish-ai/HF_Caller/actions/runs/49378199634) passed. PR #19/#23 Android tests still pending at checkpoint.
+
+- [Account backend main #15](https://github.com/maenish-ai/HF_Caller/actions/runs/49378501306) passed. [Admin API CI #16](https://github.com/maenish-ai/HF_Caller/actions/runs/49378905168) and [Android #92](https://github.com/maenish-ai/HF_Caller/actions/runs/49378648150) pending at checkpoint.
+
+- [Admin API CI #16](https://github.com/maenish-ai/HF_Caller/actions/runs/49378905168) passed exact head and PR #24 merged. Main post-merge: completed/success [CI](https://github.com/maenish-ai/HF_Caller/actions/runs/49379031585).
+
+- [Main Android #91](https://github.com/maenish-ai/HF_Caller/actions/runs/49377931518) passed. [#92](https://github.com/maenish-ai/HF_Caller/actions/runs/49378648150) had one failing test (StackOverflowError) out of 16 emulator tests; build/unit/lint passed. Fixed verifier helper; [#93](https://github.com/maenish-ai/HF_Caller/actions/runs/49379994413) and [#94](https://github.com/maenish-ai/HF_Caller/actions/runs/49380204830) pending. [Admin browsing CI #18](https://github.com/maenish-ai/HF_Caller/actions/runs/49380331709) succeeded; PR #26 merged.
+
+- PR #19 [Android #93](https://github.com/maenish-ai/HF_Caller/actions/runs/49379994413) and PR #25 [Android #94](https://github.com/maenish-ai/HF_Caller/actions/runs/49380204830) passed all required checks and merged. [Backend main #19](https://github.com/maenish-ai/HF_Caller/actions/runs/49380465752) passed. #23 exact-head CI pending.

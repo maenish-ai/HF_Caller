@@ -137,8 +137,9 @@ class MainActivity : ComponentActivity() {
                     }
                     if (current.phoneNumber != ownNumber) break
 
-                    val refreshAtMillis = current.expiresAtMillis - SESSION_REFRESH_WINDOW_MS
-                    val waitMillis = refreshAtMillis - System.currentTimeMillis()
+                    val waitMillis = SessionRefreshPolicy.waitMillis(
+                        current.expiresAtMillis, System.currentTimeMillis(), SESSION_REFRESH_WINDOW_MS
+                    )
                     if (waitMillis > 0) delay(waitMillis)
 
                     val latest = sessionStore.load()
@@ -155,7 +156,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     try {
-                        val refreshed = client.refreshSession(latest.refreshToken)
+                        val refreshed = client.refreshSession(latest.refreshToken, latest.phoneNumber)
                         if (refreshed.phoneNumber != latest.phoneNumber) {
                             sessionStore.clear()
                             session = null
@@ -447,7 +448,8 @@ private fun ProfileForm(
 ) {
     var name by rememberSaveable { mutableStateOf(initialName) }
     var phone by rememberSaveable { mutableStateOf(initialPhone.orEmpty()) }
-    var code by rememberSaveable { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var invitation by remember { mutableStateOf("") }
     var challenge by remember { mutableStateOf<SmsChallenge?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
@@ -490,8 +492,19 @@ private fun ProfileForm(
             }
         }
     } else {
+        OutlinedTextField(
+            value = invitation,
+            onValueChange = { invitation = it.take(43) },
+            label = { Text("رمز الدعوة (للتسجيل لأول مرة)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            enabled = !busy
+        )
+        Text("الأعضاء الحاليون يتركون الدعوة فارغة. يحتاج العضو الجديد إلى موافقة المدير بعد التحقق.")
         Button(
-            enabled = name.isNotBlank() && canonical != null && !busy && canResend,
+            enabled = name.isNotBlank() && canonical != null && !busy && canResend &&
+                InvitationPolicy.isValid(invitation.takeIf { it.isNotBlank() }),
             onClick = {
                 val number = canonical ?: return@Button
                 busy = true
@@ -534,7 +547,7 @@ private fun ProfileForm(
             val challengeValid = SmsChallengePolicy.canVerify(current, nowMillis)
             OutlinedTextField(
                 value = code,
-                onValueChange = { code = it.filter(Char::isDigit).take(8) },
+                onValueChange = { code = it.filter { c -> c in '0'..'9' }.take(6) },
                 label = { Text("رمز التحقق") },
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -547,15 +560,28 @@ private fun ProfileForm(
             if (resendSeconds > 0) Text("يمكن إعادة الإرسال بعد $resendSeconds ثانية.")
             Button(
                 enabled = !busy && challengeValid &&
-                    code.matches(Regex("[0-9]{4,8}")) && canonical == current.phoneNumber,
+                    code.matches(Regex("[0-9]{6}")) && canonical == current.phoneNumber &&
+                    InvitationPolicy.isValid(invitation.takeIf { it.isNotBlank() }),
                 onClick = {
                     busy = true
                     status = ""
                     statusIsError = false
                     scope.launch {
                         try {
-                            val verified = api.verifySms(current, code, name.trim())
-                            saveVerified(name.trim(), verified)
+                            when (val verified = api.verifySms(current, code, name.trim(),
+                                invitation.takeIf { it.isNotBlank() })) {
+                                is VerificationResult.Active -> {
+                                    invitation = ""
+                                    code = ""
+                                    saveVerified(name.trim(), verified.session)
+                                }
+                                is VerificationResult.Pending -> {
+                                    invitation = ""
+                                    code = ""
+                                    challenge = null
+                                    status = "تم التحقق من رقمك وإرسال طلب العضوية. بعد موافقة المدير، اطلب رمز تحقق جديدًا دون دعوة."
+                                }
+                            }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {

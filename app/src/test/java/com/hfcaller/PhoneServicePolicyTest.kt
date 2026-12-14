@@ -7,6 +7,17 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class PhoneServicePolicyTest {
+    @Test fun validatesInvitationAndAvoidsImmediateShortSessionRefreshLoop() {
+        assertTrue(InvitationPolicy.isValid(null))
+        assertTrue(InvitationPolicy.isValid("a".repeat(43)))
+        assertFalse(InvitationPolicy.isValid("a".repeat(42)))
+        assertFalse(InvitationPolicy.isValid("a".repeat(42) + "="))
+        assertEquals(600_000L, SessionRefreshPolicy.waitMillis(900_000L, 0L, 300_000L))
+        assertEquals(15_000L, SessionRefreshPolicy.waitMillis(30_000L, 0L, 300_000L))
+        assertEquals(500L, SessionRefreshPolicy.waitMillis(500L, 0L, 300_000L))
+        assertEquals(0L, SessionRefreshPolicy.waitMillis(1_000L, 2_000L, 300_000L))
+    }
+
     @Test
     fun acceptsOnlyHttpsServiceEndpoints() {
         PhoneServiceClient("https://accounts.example.test")
