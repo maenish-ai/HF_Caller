@@ -11,6 +11,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.util.Base64
 
 internal data class SmsChallenge(
     val id: String,
@@ -122,6 +123,30 @@ internal class PhoneServiceClient(baseUrl: String) {
                 add(Peer(name, number, host, pin))
             }
         }
+    }
+
+    /** Prove possession before explicit publication. No endpoint is published by registration. */
+    suspend fun registerDevice(accessToken: String, identity: PeerIdentity) = withContext(Dispatchers.IO) {
+        require(accessToken.length in 20..4096)
+        val spki = identity.registrationPublicKey()
+        val encoded = DeviceRegistrationPolicy.encode(spki)
+        val started = android.os.SystemClock.elapsedRealtime()
+        val response = post(
+            "/v1/devices/registration/start",
+            JSONObject().put("publicKeySpki", encoded), accessToken
+        )
+        val challenge = DeviceRegistrationPolicy.challenge(
+            response.getString("deviceId"), identity.pin, response.getString("challenge"),
+            response.getLong("expiresInSeconds")
+        )
+        require(android.os.SystemClock.elapsedRealtime() - started < response.getLong("expiresInSeconds") * 1000)
+        val signature = identity.signRegistrationChallenge(challenge)
+        val confirmed = post(
+            "/v1/devices/registration/confirm",
+            JSONObject().put("publicKeySpki", encoded).put("signature", DeviceRegistrationPolicy.encode(signature)),
+            accessToken
+        )
+        require(confirmed.getString("deviceId") == identity.pin && confirmed.getBoolean("registered"))
     }
 
     suspend fun publishDevice(
@@ -290,6 +315,30 @@ internal object DirectoryLookupPolicy {
         require(values.size <= MAX_NUMBERS_PER_REQUEST)
         require(values.all { it.matches(Regex("^\\+[1-9][0-9]{7,14}$")) })
         return values
+    }
+}
+
+internal object DeviceRegistrationPolicy {
+    private val encoder = Base64.getUrlEncoder().withoutPadding()
+    private val decoder = Base64.getUrlDecoder()
+
+    fun encode(bytes: ByteArray): String {
+        require(bytes.size in 1..4096)
+        return encoder.encodeToString(bytes)
+    }
+
+    fun challenge(deviceId: String, ownPin: String, value: String, expiresInSeconds: Long): ByteArray {
+        DevicePublicationPolicy.requireDeviceId(ownPin)
+        require(deviceId == ownPin && expiresInSeconds in 1..120)
+        require(value.length in 1..256 && value.matches(Regex("[A-Za-z0-9_-]+")))
+        val bytes = decoder.decode(value)
+        require(encode(bytes) == value)
+        val prefix = "HF_Caller device registration v1\u0000".toByteArray(Charsets.UTF_8)
+        val digest = ownPin.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val expected = prefix + digest
+        require(bytes.size == expected.size + 32)
+        require(java.security.MessageDigest.isEqual(bytes.copyOfRange(0, expected.size), expected))
+        return bytes
     }
 }
 

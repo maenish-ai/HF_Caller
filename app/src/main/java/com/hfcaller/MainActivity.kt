@@ -238,7 +238,6 @@ class MainActivity : ComponentActivity() {
                                     ContactsScreen(
                                         ownNumber = activeNumber,
                                         ownName = ownName.ifBlank { "HF_Caller" },
-                                        ownDeviceId = runtime.identity.pin,
                                         linked = linked,
                                         select = select,
                                         pair = pair,
@@ -258,7 +257,6 @@ class MainActivity : ComponentActivity() {
     private fun ContactsScreen(
         ownNumber: String,
         ownName: String,
-        ownDeviceId: String,
         linked: List<Peer>,
         select: (Peer) -> Unit,
         pair: (String) -> Unit,
@@ -363,7 +361,7 @@ class MainActivity : ComponentActivity() {
         }
         DevicePublicationPanel(
             displayName = ownName,
-            deviceId = ownDeviceId,
+            identity = runtime.identity,
             sessionToken = sessionToken,
             api = api
         )

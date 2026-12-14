@@ -63,6 +63,7 @@ internal fun CallerHome(
     val updates by connection.updates.collectAsState()
     val listenerAvailable by connection.available.collectAsState()
     val callActive by connection.callActive.collectAsState()
+    val microphoneMuted by connection.microphoneMuted.collectAsState()
     val incoming by connection.incoming.collectAsState()
     val connectionStatus by connection.status.collectAsState()
     var peers by remember { mutableStateOf(emptyList<Peer>()) }
@@ -131,7 +132,14 @@ internal fun CallerHome(
     if (listenerAvailable == false) Text("تعذّر استقبال الاتصالات على هذا الهاتف.")
     if (connectionStatus.isNotBlank()) Text(connectionStatus)
     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-    if (callActive && incoming == null) TextButton(onClick = connection::endCall) { Text("إنهاء المكالمة") }
+    if (callActive && incoming == null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = connection::toggleMicrophoneMute) {
+                Text(if (microphoneMuted) "إلغاء كتم الميكروفون" else "كتم الميكروفون")
+            }
+            TextButton(onClick = connection::endCall) { Text("إنهاء المكالمة") }
+        }
+    }
 
     if (selected == null) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

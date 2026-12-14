@@ -12,6 +12,7 @@ import java.security.MessageDigest
 import java.security.Principal
 import java.security.PrivateKey
 import java.security.SecureRandom
+import java.security.Signature
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
@@ -76,6 +77,22 @@ internal class PeerIdentity(private val alias: String = "hfcaller-peer-v2") {
 
     private val certificate = keyStore.getCertificate(alias) as X509Certificate
     val pin: String = fingerprint(certificate)
+
+    /** Existing public key only: the private key remains in Android Keystore. */
+    fun registrationPublicKey(): ByteArray = certificate.publicKey.encoded.copyOf()
+
+    /** Sign only the domain-separated registration challenge for this exact device. */
+    fun signRegistrationChallenge(challenge: ByteArray): ByteArray {
+        val prefix = "HF_Caller device registration v1\u0000".toByteArray(Charsets.UTF_8)
+        val expected = prefix + MessageDigest.getInstance("SHA-256").digest(registrationPublicKey())
+        require(challenge.size == expected.size + 32)
+        require(MessageDigest.isEqual(challenge.copyOfRange(0, expected.size), expected))
+        return Signature.getInstance("SHA256withECDSA").run {
+            initSign(keyStore.getKey(alias, null) as PrivateKey)
+            update(challenge)
+            sign()
+        }
+    }
 
     // Pairing supplies the trusted public-key digest out of band. TLS proves possession.
     @SuppressLint("CustomX509TrustManager")
