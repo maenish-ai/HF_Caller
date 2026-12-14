@@ -17,6 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -30,6 +32,7 @@ class ConnectionForegroundService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var observing = false
     private var observingMessages = false
+    private var retrying = false
 
     override fun onCreate() {
         super.onCreate()
@@ -67,6 +70,15 @@ class ConnectionForegroundService : Service() {
             scope.launch {
                 connection.receivedMessages.collect { peer ->
                     if (!MainActivity.isForeground) showMessageNotification(peer)
+                }
+            }
+        }
+        if (!retrying) {
+            retrying = true
+            scope.launch {
+                while (isActive) {
+                    if (!MainActivity.isForeground) connection.retryPending()
+                    delay(15_000)
                 }
             }
         }

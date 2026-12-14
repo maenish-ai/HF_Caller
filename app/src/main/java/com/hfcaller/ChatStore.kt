@@ -117,6 +117,12 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         "WHERE peer = ? ORDER BY time DESC, rowid DESC LIMIT 30", arrayOf(pin)
     ).asReversed()
 
+    fun pendingPeerPins(): Set<String> = readableDatabase.rawQuery(
+        "SELECT DISTINCT peer FROM messages WHERE outgoing = 1 AND delivered = 0", null
+    ).use { cursor ->
+        buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+    }
+
     fun pending(pin: String): List<Message> = query(
         "WHERE peer = ? AND outgoing = 1 AND delivered = 0 ORDER BY time, rowid LIMIT 25", arrayOf(pin)
     )

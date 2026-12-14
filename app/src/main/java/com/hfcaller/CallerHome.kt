@@ -97,7 +97,7 @@ internal fun CallerHome(
     }
     LaunchedEffect(connection) {
         while (true) {
-            peers.forEach(connection::send)
+            connection.retryPending()
             delay(15_000)
         }
     }

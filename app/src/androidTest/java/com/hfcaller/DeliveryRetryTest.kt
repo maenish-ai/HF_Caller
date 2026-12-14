@@ -59,8 +59,10 @@ class DeliveryRetryTest {
                         listener.start()
                         eventually { listener.available.value == true }
                         DirectConnection(sendingIdentity, sendingStore, port).use { connection ->
-                            connection.send(peer)
+                            assertTrue(peer.pin in sendingStore.pendingPeerPins())
+                            connection.retryPending()
                             eventually { sendingStore.pending(peer.pin).isEmpty() }
+                            assertTrue(peer.pin !in sendingStore.pendingPeerPins())
                             val received = receivingStore.messages(sendingIdentity.pin).single()
                             assertEquals(pending.id, received.id)
                             assertArrayEquals(payload, received.bytes)
