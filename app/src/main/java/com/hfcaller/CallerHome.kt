@@ -351,6 +351,7 @@ private fun ChatScreen(
         TextButton(onClick = updateAddress) { Text("تحديث الربط") }
     }
     Text(peer.name, style = MaterialTheme.typography.titleLarge)
+    MessageMuteControl(peer.pin, store)
     TextButton(onClick = {
         searchVisible = !searchVisible
         searchTerm = ""
@@ -474,4 +475,42 @@ private fun loadAttachment(resolver: ContentResolver, uri: Uri): ByteArray {
     }
     val bytes = requireNotNull(resolver.openInputStream(uri)).use(AttachmentCodec::readBounded)
     return AttachmentCodec.encode(name, resolver.getType(uri), bytes)
+}
+
+/** Local message notification preference only; calls and message delivery are unaffected. */
+@Composable
+private fun MessageMuteControl(pin: String, store: ChatStore) {
+    val scope = rememberCoroutineScope()
+    var muted by remember(pin) { mutableStateOf<Boolean?>(null) }
+    var busy by remember(pin) { mutableStateOf(false) }
+    var failure by remember(pin) { mutableStateOf(false) }
+    LaunchedEffect(pin) {
+        try {
+            muted = withContext(Dispatchers.IO) { store.isMessageMuted(pin) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failure = true
+        }
+    }
+    TextButton(enabled = muted != null && !busy, onClick = {
+        val next = !(muted ?: return@TextButton)
+        busy = true
+        failure = false
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { store.setMessageMuted(pin, next) }
+                muted = next
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failure = true
+            } finally {
+                busy = false
+            }
+        }
+    }) {
+        Text(if (muted == true) "إلغاء كتم إشعارات الرسائل" else "كتم إشعارات الرسائل")
+    }
+    if (failure) Text("تعذّر قراءة أو حفظ إعداد الإشعارات.", color = MaterialTheme.colorScheme.error)
 }

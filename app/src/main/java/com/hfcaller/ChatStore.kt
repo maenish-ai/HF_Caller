@@ -23,7 +23,7 @@ internal data class MessageCursor(val id: String, val outgoing: Boolean, val tim
     constructor(message: Message) : this(message.id, message.outgoing, message.time)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 2) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE peers (number TEXT PRIMARY KEY, pin TEXT UNIQUE NOT NULL, invitation TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE messages (
@@ -32,14 +32,38 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             PRIMARY KEY(peer, outgoing, id))""")
         db.execSQL("CREATE INDEX messages_peer_time ON messages(peer, time)")
         createDrafts(db)
+        createChatPreferences(db)
     }
 
     private fun createDrafts(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS drafts (peer TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL)")
     }
 
+    private fun createChatPreferences(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS muted_chats (peer TEXT PRIMARY KEY NOT NULL)")
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
         if (previous < 2) createDrafts(db)
+        if (previous < 3) createChatPreferences(db)
+    }
+
+    fun isMessageMuted(pin: String): Boolean {
+        require(pin.matches(Regex("[0-9a-f]{64}")))
+        return readableDatabase.rawQuery("SELECT 1 FROM muted_chats WHERE peer = ?", arrayOf(pin))
+            .use { it.moveToFirst() }
+    }
+
+    fun setMessageMuted(pin: String, muted: Boolean) {
+        require(pin.matches(Regex("[0-9a-f]{64}")))
+        val db = writableDatabase
+        if (muted) {
+            db.insertWithOnConflict("muted_chats", null, ContentValues().apply {
+                put("peer", pin)
+            }, SQLiteDatabase.CONFLICT_REPLACE).also { check(it != -1L) }
+        } else {
+            db.delete("muted_chats", "peer = ?", arrayOf(pin))
+        }
     }
 
     fun draft(pin: String): String = readableDatabase.rawQuery(
