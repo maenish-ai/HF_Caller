@@ -28,14 +28,15 @@ class DeviceRegistrationProofTest {
                 digest + ByteArray(32).also(SecureRandom()::nextBytes)
             val signature = own.signRegistrationChallenge(challenge)
             val publicKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(encoded))
-            fun verify(message: ByteArray): Boolean = Signature.getInstance("SHA256withECDSA").run {
-                initVerify(publicKey)
-                update(message)
-                verify(signature)
+            fun verifiesProof(message: ByteArray): Boolean {
+                val verifier = Signature.getInstance("SHA256withECDSA")
+                verifier.initVerify(publicKey)
+                verifier.update(message)
+                return verifier.verify(signature)
             }
-            assertTrue(verify(challenge))
+            assertTrue(verifiesProof(challenge))
             val altered = challenge.copyOf().apply { this[lastIndex] = (this[lastIndex].toInt() xor 1).toByte() }
-            assertFalse(verify(altered))
+            assertFalse(verifiesProof(altered))
             assertTrue(runCatching { other.signRegistrationChallenge(challenge) }.isFailure)
             assertTrue(runCatching { own.signRegistrationChallenge("not a registration proof".toByteArray()) }.isFailure)
             assertTrue(runCatching { own.signRegistrationChallenge(challenge + byteArrayOf(0)) }.isFailure)
