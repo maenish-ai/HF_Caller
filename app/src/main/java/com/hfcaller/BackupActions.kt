@@ -84,7 +84,7 @@ internal fun BackupActions(store: ChatStore, refresh: () -> Unit) {
             if (restore) driveBackup.restore(category) { BackupCodec.read(it, secret, store::restoreBackup) }
             else {
                 val output = ByteArrayOutputStream()
-                BackupCodec.write(output, secret) { store.writeBackup(it, category) }
+                BackupCodec.write(output, secret, formatVersion = if (category == 3) 2 else 1) { store.writeBackup(it, category) }
                 driveBackup.upload(category, output.toByteArray())
             }
         }
@@ -128,7 +128,7 @@ internal fun BackupActions(store: ChatStore, refresh: () -> Unit) {
             val category = mode
             runBackup { secret ->
                 requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
-                    BackupCodec.write(output, secret) { store.writeBackup(it, category) }
+                    BackupCodec.write(output, secret, formatVersion = if (category == 3) 2 else 1) { store.writeBackup(it, category) }
                 }
             }
         }
@@ -160,7 +160,7 @@ internal fun BackupActions(store: ChatStore, refresh: () -> Unit) {
                         else "احفظ عبارة الاسترداد. تحتاجها لفتح النسخة على هاتف آخر."
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(1 to "رسائل", 2 to "صور", 3 to "الكل").forEach { (value, title) ->
+                        listOf(1 to "رسائل", 2 to "صور", 3 to "الكل والملفات").forEach { (value, title) ->
                             FilterChip(selected = mode == value, onClick = { mode = value }, label = { Text(title) })
                         }
                     }

@@ -23,7 +23,7 @@ internal data class MessageCursor(val id: String, val outgoing: Boolean, val tim
     constructor(message: Message) : this(message.id, message.outgoing, message.time)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 1) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE peers (number TEXT PRIMARY KEY, pin TEXT UNIQUE NOT NULL, invitation TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE messages (
@@ -31,9 +31,48 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             outgoing INTEGER NOT NULL, delivered INTEGER NOT NULL, time INTEGER NOT NULL,
             PRIMARY KEY(peer, outgoing, id))""")
         db.execSQL("CREATE INDEX messages_peer_time ON messages(peer, time)")
+        createDrafts(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) = Unit
+    private fun createDrafts(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS drafts (peer TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
+        if (previous < 2) createDrafts(db)
+    }
+
+    fun draft(pin: String): String = readableDatabase.rawQuery(
+        "SELECT body FROM drafts WHERE peer = ?", arrayOf(pin)
+    ).use { if (it.moveToFirst()) it.getString(0) else "" }
+
+    fun saveDraft(pin: String, body: String) {
+        require(pin.matches(Regex("[0-9a-f]{64}")))
+        require(body.toByteArray(Charsets.UTF_8).size <= MAX_TEXT)
+        val db = writableDatabase
+        if (body.isEmpty()) {
+            db.delete("drafts", "peer = ?", arrayOf(pin))
+        } else {
+            db.insertWithOnConflict("drafts", null, ContentValues().apply {
+                put("peer", pin)
+                put("body", body)
+            }, SQLiteDatabase.CONFLICT_REPLACE).also { check(it != -1L) }
+        }
+    }
+
+    /** A draft is removed only after its message has been durably queued. */
+    fun queueDraft(peer: Peer, body: String) {
+        require(body.isNotBlank())
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            queue(peer, 1, body.toByteArray(Charsets.UTF_8))
+            db.delete("drafts", "peer = ?", arrayOf(peer.pin))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
 
     fun peers(): List<Peer> = readableDatabase.rawQuery(
         "SELECT invitation FROM peers ORDER BY number", null
@@ -65,13 +104,13 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     }
 
     fun queue(peer: Peer, kind: Int, bytes: ByteArray) {
-        require((kind == 1 && bytes.size in 1..MAX_TEXT) || (kind == 2 && bytes.size in 1..MAX_IMAGE))
+        requireValidPayload(kind, bytes)
         insert(Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis()))
     }
 
     fun receive(pin: String, id: String, kind: Int, bytes: ByteArray) {
         require(pin.matches(Regex("[0-9a-f]{64}")))
-        require((kind == 1 && bytes.size in 1..MAX_TEXT) || (kind == 2 && bytes.size in 1..MAX_IMAGE))
+        requireValidPayload(kind, bytes)
         val values = ContentValues().apply {
             put("id", id)
             put("peer", pin)
@@ -146,9 +185,17 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
     }
 
-    fun pending(pin: String): List<Message> = query(
-        "WHERE peer = ? AND outgoing = 1 AND delivered = 0 ORDER BY time, rowid LIMIT 25", arrayOf(pin)
-    )
+    fun pending(pin: String, attachmentOnly: Boolean? = null): List<Message> {
+        val kind = when (attachmentOnly) {
+            true -> "AND kind = 3"
+            false -> "AND kind IN (1, 2)"
+            null -> ""
+        }
+        return query(
+            "WHERE peer = ? AND outgoing = 1 AND delivered = 0 $kind ORDER BY time, rowid LIMIT 25",
+            arrayOf(pin)
+        )
+    }
 
     fun writeBackup(output: java.io.DataOutputStream, mode: Int) {
         require(mode in 1..3)
@@ -210,8 +257,9 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                         val delivered = input.readBoolean()
                         val time = input.readLong()
                         val size = input.readInt()
-                        require((kind == 1 && size in 1..MAX_TEXT) || (kind == 2 && size in 1..MAX_IMAGE))
+                        require(validPayloadSize(kind, size))
                         val bytes = ByteArray(size).apply { input.readFully(this) }
+                        requireValidPayload(kind, bytes)
                         insert(Message(id, peer, kind, bytes, outgoing, delivered, time))
                     }
                     else -> error("Unknown record")

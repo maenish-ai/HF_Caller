@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,6 +41,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayOutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -55,6 +58,7 @@ internal fun CallerHome(
     contacts: @Composable (List<Peer>, (Peer) -> Unit, (String) -> Unit) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val draftMutex = remember { Mutex() }
     val context = LocalContext.current
     val updates by connection.updates.collectAsState()
     val listenerAvailable by connection.available.collectAsState()
@@ -79,6 +83,27 @@ internal fun CallerHome(
                 connection.send(peer)
             } catch (_: Exception) {
                 error = "تعذّر قراءة الصورة أو تصغيرها."
+            }
+        }
+    }
+    var filePeer by rememberSaveable { mutableStateOf<String?>(null) }
+    val importFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val target = filePeer
+        filePeer = null
+        if (uri != null && target != null) scope.launch {
+            try {
+                val peer = withContext(Dispatchers.IO) {
+                    val linked = store.peers().firstOrNull { it.pin == target }
+                        ?: error("Peer no longer linked")
+                    store.queue(linked, DirectConnection.FILE, loadAttachment(context.contentResolver, uri))
+                    linked
+                }
+                connection.refresh()
+                connection.send(peer)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = "تعذّر قراءة الملف. الحد الحالي 512 كيلوبايت."
             }
         }
     }
@@ -123,21 +148,36 @@ internal fun CallerHome(
             back = { selectedNumber = null },
             updateAddress = { pairingNumber = selected.number },
             addImage = { importImage.launch("image/*") },
+            addFile = { filePeer = selected.pin; importFile.launch("*/*") },
             call = {
                 if (context.checkSelfPermission(microphone) == PackageManager.PERMISSION_GRANTED) connection.call(selected)
                 else callPermission.launch(microphone)
             },
-            send = { body ->
+            loadDraft = {
+                draftMutex.withLock { withContext(Dispatchers.IO) { store.draft(selected.pin) } }
+            },
+            saveDraft = { body ->
                 scope.launch {
                     try {
-                        withContext(Dispatchers.IO) {
-                            store.queue(selected, DirectConnection.TEXT, body.toByteArray(Charsets.UTF_8))
-                        }
-                        connection.refresh()
-                        connection.send(selected)
+                        draftMutex.withLock { withContext(Dispatchers.IO) { store.saveDraft(selected.pin, body) } }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
                     } catch (_: Exception) {
-                        error = "تعذّر حفظ الرسالة."
+                        error = "تعذّر حفظ المسودة."
                     }
+                }
+            },
+            send = { body ->
+                try {
+                    draftMutex.withLock { withContext(Dispatchers.IO) { store.queueDraft(selected, body) } }
+                    connection.refresh()
+                    connection.send(selected)
+                    true
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    error = "تعذّر حفظ الرسالة."
+                    false
                 }
             },
             unlink = {
@@ -237,11 +277,45 @@ internal fun CallerHome(
 @Composable
 private fun ChatScreen(
     peer: Peer, updates: Int, store: ChatStore, back: () -> Unit,
-    updateAddress: () -> Unit, addImage: () -> Unit, call: () -> Unit,
-    send: (String) -> Unit, unlink: () -> Unit
+    updateAddress: () -> Unit, addImage: () -> Unit, addFile: () -> Unit, call: () -> Unit,
+    loadDraft: suspend () -> String, saveDraft: (String) -> Unit,
+    send: suspend (String) -> Boolean, unlink: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var exportAttachment by remember(peer.pin) { mutableStateOf<AttachmentCodec.Attachment?>(null) }
+    var exportError by remember(peer.pin) { mutableStateOf("") }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val attachment = exportAttachment
+        exportAttachment = null
+        if (uri != null && attachment != null) scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(attachment.bytes) }
+                }
+                exportError = ""
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                exportError = "تعذّر حفظ الملف."
+            }
+        }
+    }
     var messages by remember(peer.pin) { mutableStateOf(emptyList<Message>()) }
-    var draft by rememberSaveable(peer.pin) { mutableStateOf("") }
+    var draft by remember(peer.pin) { mutableStateOf("") }
+    var draftLoaded by remember(peer.pin) { mutableStateOf(false) }
+    var draftError by remember(peer.pin) { mutableStateOf(false) }
+    var sending by remember(peer.pin) { mutableStateOf(false) }
+    LaunchedEffect(peer.pin) {
+        try {
+            draft = loadDraft()
+            draftLoaded = true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            draftError = true
+        }
+    }
     var confirmUnlink by rememberSaveable { mutableStateOf(false) }
     var searchVisible by rememberSaveable(peer.pin) { mutableStateOf(false) }
     var searchTerm by rememberSaveable(peer.pin) { mutableStateOf("") }
@@ -311,7 +385,16 @@ private fun ChatScreen(
             Column {
                 Text(if (message.outgoing) "أنت" else peer.name, style = MaterialTheme.typography.labelSmall)
                 if (message.kind == DirectConnection.TEXT) Text(String(message.bytes, Charsets.UTF_8))
-                else {
+                else if (message.kind == DirectConnection.FILE) {
+                    val attachment = remember(message.id) { runCatching { AttachmentCodec.decode(message.bytes) }.getOrNull() }
+                    if (attachment != null) {
+                        Text("${attachment.name} · ${attachment.bytes.size} B")
+                        TextButton(enabled = exportAttachment == null, onClick = {
+                            exportAttachment = attachment
+                            export.launch(attachment.name)
+                        }) { Text("حفظ الملف") }
+                    } else Text("الملف غير صالح.")
+                } else {
                     val image = remember(message.id) { safeBitmap(message.bytes) }
                     if (image != null) Image(image.asImageBitmap(), "صورة", Modifier.heightIn(max = 180.dp))
                     else Text("تعذّر عرض الصورة.")
@@ -320,13 +403,31 @@ private fun ChatScreen(
             }
         }
     }
+    if (exportError.isNotBlank()) Text(exportError, color = MaterialTheme.colorScheme.error)
+    if (draftError) Text("تعذّر تحميل المسودة. افتح المحادثة مجددًا.", color = MaterialTheme.colorScheme.error)
     OutlinedTextField(
-        draft, { draft = it.take(4000) }, modifier = Modifier.fillMaxWidth(),
+        draft, {
+            val next = it.take(4000)
+            draft = next
+            saveDraft(next)
+        }, modifier = Modifier.fillMaxWidth(),
+        enabled = draftLoaded && !sending,
         label = { Text("اكتب رسالة") }, maxLines = 3
     )
     Row {
-        Button(enabled = draft.isNotBlank(), onClick = { send(draft); draft = "" }) { Text("إرسال") }
+        Button(enabled = draftLoaded && draft.isNotBlank() && !sending, onClick = {
+            val body = draft
+            sending = true
+            scope.launch {
+                try {
+                    if (send(body)) draft = ""
+                } finally {
+                    sending = false
+                }
+            }
+        }) { Text("إرسال") }
         TextButton(onClick = addImage) { Text("إرسال صورة") }
+        TextButton(onClick = addFile) { Text("ملف") }
         TextButton(onClick = { confirmUnlink = true }) { Text("إلغاء الربط") }
     }
     if (confirmUnlink) AlertDialog(
@@ -365,4 +466,12 @@ private fun safeBitmap(bytes: ByteArray): Bitmap? {
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth !in 1..1600 || bounds.outHeight !in 1..1600) return null
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+}
+
+private fun loadAttachment(resolver: ContentResolver, uri: Uri): ByteArray {
+    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+    }
+    val bytes = requireNotNull(resolver.openInputStream(uri)).use(AttachmentCodec::readBounded)
+    return AttachmentCodec.encode(name, resolver.getType(uri), bytes)
 }

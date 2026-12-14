@@ -114,7 +114,10 @@ internal class DirectConnection(
                 while (!closed) {
                     // Do not reuse a stale endpoint or send queued data to an unlinked identity.
                     val current = store.peers().firstOrNull { it.pin == peer.pin } ?: break
-                    val pending = store.pending(peer.pin)
+                    // Legacy text/images must never be blocked by a file awaiting an upgraded peer.
+                    val legacy = store.pending(peer.pin, attachmentOnly = false)
+                    val extended = legacy.isEmpty()
+                    val pending = if (extended) store.pending(peer.pin, attachmentOnly = true) else legacy
                     if (pending.isEmpty()) {
                         retryStates.remove(peer.pin)
                         break
@@ -123,7 +126,12 @@ internal class DirectConnection(
                         val output = DataOutputStream(socket.outputStream)
                         val input = DataInputStream(socket.inputStream)
                         output.writeInt(MAGIC)
-                        output.writeByte(TRANSFER)
+                        output.writeByte(if (extended) TRANSFER_FILES else TRANSFER)
+                        if (extended) {
+                            output.flush()
+                            // An old peer closes unknown operations. No file bytes are sent to it.
+                            check(input.readUnsignedByte() == ACCEPTED)
+                        }
                         output.writeInt(pending.size)
                         output.flush()
                         for (message in pending) {
@@ -227,15 +235,20 @@ internal class DirectConnection(
         val input = DataInputStream(socket.inputStream)
         val output = DataOutputStream(socket.outputStream)
         require(input.readInt() == MAGIC)
-        when (input.readUnsignedByte()) {
-            TRANSFER -> {
+        when (val operation = input.readUnsignedByte()) {
+            TRANSFER, TRANSFER_FILES -> {
+                if (operation == TRANSFER_FILES) {
+                    output.writeByte(ACCEPTED)
+                    output.flush()
+                }
                 val count = input.readInt()
                 require(count in 1..25)
                 repeat(count) {
                     val id = UUID.fromString(input.readUTF()).toString()
                     val kind = input.readUnsignedByte()
                     val size = input.readInt()
-                    require((kind == TEXT && size in 1..MAX_TEXT) || (kind == IMAGE && size in 1..MAX_IMAGE))
+                    require(if (operation == TRANSFER_FILES) kind == FILE else kind == TEXT || kind == IMAGE)
+                    require(validPayloadSize(kind, size))
                     val bytes = ByteArray(size).apply { input.readFully(this) }
                     store.receive(pin, id, kind, bytes)
                     output.writeByte(ACCEPTED)
@@ -359,9 +372,11 @@ internal class DirectConnection(
     companion object {
         const val TEXT = 1
         const val IMAGE = 2
+        const val FILE = 3
         private const val MAGIC = 0x48464331
         private const val TRANSFER = 1
         private const val CALL = 2
+        private const val TRANSFER_FILES = 3
         private const val ACCEPTED = 1
         private const val REJECTED = 0
         private const val RING_TIMEOUT = 25_000

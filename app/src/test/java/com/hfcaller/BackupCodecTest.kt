@@ -39,6 +39,23 @@ class BackupCodecTest {
         }
     }
 
+    @Test
+    fun readsV2AndAuthenticatesVersionHeader() {
+        val encoded = ByteArrayOutputStream().let { output ->
+            BackupCodec.write(output, phrase, formatVersion = 2) { it.write(message) }
+            output.toByteArray()
+        }
+        BackupCodec.read(ByteArrayInputStream(encoded), phrase) {
+            assertArrayEquals(message, it.readBytes())
+        }
+        val changedVersion = encoded.copyOf().apply { this[3] = 0x31 }
+        org.junit.Assert.assertTrue(runCatching {
+            BackupCodec.read(ByteArrayInputStream(changedVersion), phrase) {
+                throw AssertionError("Version tampering must never expose records")
+            }
+        }.exceptionOrNull() is AEADBadTagException)
+    }
+
     private fun backup(): ByteArray = ByteArrayOutputStream().let { output ->
         BackupCodec.write(output, phrase) { it.write(message) }
         output.toByteArray()

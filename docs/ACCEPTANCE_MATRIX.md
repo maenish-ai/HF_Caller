@@ -18,4 +18,10 @@
 | Production signing/release | Owner-managed signing key and release process documented | Pending owner-controlled key and release approval |
 | Independent security review | No independent audit report recorded | Pending |
 
+| Automatic queued delivery | PR #12 runs #85/#86 passed build and emulator checks | Emulator passed; physical acceptance pending |
+| Local membership, session and verification | PRs #14/#15/#17 backend test runs succeeded | Local policy only; no deployed service |
+| Local history and search | PR #13 build/unit/lint succeeded; emulator dependency failure, rerun pending | Partial verification |
+| Persistent drafts | PR #16 migration and transaction tests added | Android CI pending |
+| Direct small files and HFB2 backup | PR #18 codec, direct transport and backup tests added | Android CI and physical acceptance pending |
+
 A successful build is not equivalent to product acceptance. Do not promote any pending row to Passed without reproducible evidence tied to a commit and test run.

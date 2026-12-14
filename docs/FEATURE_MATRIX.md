@@ -1,15 +1,15 @@
 # Master feature matrix
 | Workstream | State | Evidence / next gate |
 |---|---|---|
-| Existing PRs #10/#11 | Merged | CI #83/#82 green; main #84 pending at checkpoint |
+| Existing PRs #10/#11 | Merged | CI #83/#82 and main #84 green |
 | Goal persistence | Implemented | GOAL.md |
-| Networking / delivery retry | Implemented; local policy smoke passed | aec19b25d3c0c0ee0498b34e3ff0eae2bc2c0bcd; Android CI pending |
-| Local search/history | Implemented on stacked branch; local SQLite smoke passed | 3b0e33dd46fc0630ec9502ac80eb6458e0d1d81f; Android CI pending |
-| Media/files and rich messaging | Pending | Versioned protocol + compatibility |
+| Networking / delivery retry | Merged; Android CI verified | PR #12, runs #85/#86 |
+| Local search/history | Implemented; build/unit/lint passed | PR #13, instrumentation dependency resolution failed; retry pending |
+| Media/files and rich messaging | Bounded file implementation pending CI | PR #18; 512 KiB; larger files/rich messages pending |
 | Private groups | Pending | Reviewed authorization and group key design |
 | Voice improvements/video/group calls | Pending | Reviewed direct transport and physical tests |
-| Membership service and admin | Local policy core merged and CI verified | PR #14; API/session/SMS/device integration pending |
-| Local storage/backup | Existing partial | Preserve current backup; expand and test |
+| Membership service and admin | Local membership, session and verification core merged and CI verified | PR #14/#15/#17; HTTP/API/device and Android integration pending |
+| Local storage/backup | Drafts and HFB2 changes pending CI | PR #16/#18; legacy backups supported; large backup work pending |
 | Security/privacy | Existing partial | Threat model, tests and independent audit |
 | Localization/UX | Pending | Arabic/English, accessibility and themes |
 | Two-device acceptance | Blocked | Requires physical phones and separate networks |
