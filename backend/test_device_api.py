@@ -72,7 +72,8 @@ class DeviceApiTests(unittest.TestCase):
         self.assertEqual(self.api.handle("POST", path, "Bearer " + "a" * 43, b"{}").status, 401)
         self.assertEqual(self.api.handle("GET", path, auth).status, 404)
         for body in (b"{}", b"[]", b"\xff", b'{"publicKeySpki":"AA","publicKeySpki":"AA"}',
-                     b'{"publicKeySpki":"AA="}', b'x' * (DeviceApi.MAX_BODY + 1)):
+                     b'{"publicKeySpki":"AA="}', b'{"publicKeySpki":NaN}',
+                     b'{"publicKeySpki":' + b'1' * 5000 + b'}', b'x' * (DeviceApi.MAX_BODY + 1)):
             self.assertEqual(self.api.handle("POST", path, auth, body).status, 400)
         self.assertEqual(self.post("directory/lookup", {"phoneNumbers": ["+12025550100"] * 11}).status, 403)
         self.store.logout(self.token)

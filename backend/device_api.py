@@ -89,7 +89,10 @@ class DeviceApi:
                     raise BadRequest("Unexpected body")
                 self.directory.unpublish(token, delete.group(1))
                 return Response(204)
-            payload = json.loads(body.decode("utf-8"), object_pairs_hook=_object)
+            def reject_constant(_):
+                raise BadRequest("Non-finite JSON value")
+            payload = json.loads(body.decode("utf-8"), object_pairs_hook=_object,
+                                 parse_constant=reject_constant)
             if path == "/v1/devices/registration/start":
                 data = self._fields(payload, "publicKeySpki")
                 spki = _decode(data["publicKeySpki"], 4096)
@@ -114,7 +117,7 @@ class DeviceApi:
                 return Response(200, self.directory.publish(token, data["deviceId"], data["host"], data["port"]))
             data = self._fields(payload, "phoneNumbers")
             return Response(200, {"matches": self.directory.lookup(token, data["phoneNumbers"])})
-        except (BadRequest, UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        except (ValueError, RecursionError):
             return Response(400, {"error": "Invalid request"})
         except MembershipError:
             return Response(403, {"error": "Request unavailable"})
