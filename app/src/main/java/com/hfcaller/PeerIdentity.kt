@@ -94,6 +94,18 @@ internal class PeerIdentity(private val alias: String = "hfcaller-peer-v2") {
         }
     }
 
+    /** Sign only the canonical, domain-separated group roster owned by this identity. */
+    fun signGroupRoster(roster: GroupRoster): ByteArray {
+        require(roster.ownerPin == pin && roster.ownerSpki.contentEquals(registrationPublicKey()))
+        return GroupRosterCodec.sign(roster) { payload ->
+            Signature.getInstance("SHA256withECDSA").run {
+                initSign(keyStore.getKey(alias, null) as PrivateKey)
+                update(payload)
+                sign()
+            }
+        }
+    }
+
     // Pairing supplies the trusted public-key digest out of band. TLS proves possession.
     @SuppressLint("CustomX509TrustManager")
     fun context(allowed: (String) -> Boolean): SSLContext {
