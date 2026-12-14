@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import re
+import hmac
 import secrets
 import uuid
 
@@ -59,15 +60,17 @@ class SessionStore(MembershipStore):
         finally:
             db.close()
 
-    def refresh(self, refresh_token: str) -> Session:
+    def refresh(self, refresh_token: str, expected_phone: str | None = None) -> Session:
         key = self._token_key(b"refresh-v1", refresh_token)
         with self._tx() as db:
             now = self._now()
-            row = db.execute("""SELECT s.id,s.member_id,s.refresh_expires FROM sessions s
+            row = db.execute("""SELECT s.id,s.member_id,s.refresh_expires,m.phone_key FROM sessions s
                                 JOIN members m ON m.id=s.member_id WHERE s.refresh_key=?
                                 AND s.revoked=0 AND m.state='active' AND s.refresh_expires>?""",
                              (key, now)).fetchone()
             if row is None:
+                raise MembershipError("Invalid session")
+            if expected_phone is not None and not hmac.compare_digest(row["phone_key"], self._phone_key(expected_phone)):
                 raise MembershipError("Invalid session")
             session = self._new_tokens(row["member_id"])
             lifetime = min(self.ACCESS_TTL, row["refresh_expires"] - now)
