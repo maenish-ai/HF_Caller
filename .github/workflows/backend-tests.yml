@@ -23,5 +23,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Test offline membership policy
-        run: python3 -m unittest discover -s backend -p 'test_*.py' -v
+      - name: Install pinned crypto test dependency
+        run: |
+          python3 -m venv .backend-venv
+          .backend-venv/bin/python -m pip install --only-binary=:all: -r backend/requirements.txt
+      - name: Test offline membership and device proof policy
+        run: .backend-venv/bin/python -m unittest discover -s backend -p 'test_*.py' -v
