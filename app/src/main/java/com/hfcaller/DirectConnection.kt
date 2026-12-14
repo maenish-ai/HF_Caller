@@ -6,6 +6,8 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,7 @@ internal class DirectConnection(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sockets = ConcurrentHashMap.newKeySet<SSLSocket>()
     private val sending = ConcurrentHashMap.newKeySet<String>()
+    private val retryStates = ConcurrentHashMap<String, DeliveryRetryState>()
     private val connectionSlots = Semaphore(8)
     private val lock = Any()
     @Volatile private var listener: ServerSocket? = null
@@ -89,14 +92,34 @@ internal class DirectConnection(
         }
     }
 
-    fun send(peer: Peer) {
-        if (!sending.add(peer.pin)) return
+    /** Periodic retry is shared by the UI and the foreground receiver. */
+    fun retryPending() {
+        if (closed) return
+        scope.launch {
+            val peers = store.peers()
+            val linkedPins = peers.mapTo(hashSetOf()) { it.pin }
+            retryStates.keys.retainAll(linkedPins)
+            val pendingPins = store.pendingPeerPins()
+            peers.filter { it.pin in pendingPins }.forEach { send(it, automatic = true) }
+        }
+    }
+
+    fun send(peer: Peer) = send(peer, automatic = false)
+
+    private fun send(peer: Peer, automatic: Boolean) {
+        if (closed || !sending.add(peer.pin)) return
         scope.launch {
             try {
-                while (true) {
+                if (automatic && retryStates[peer.pin]?.canRetry(SystemClock.elapsedRealtime()) == false) return@launch
+                while (!closed) {
+                    // Do not reuse a stale endpoint or send queued data to an unlinked identity.
+                    val current = store.peers().firstOrNull { it.pin == peer.pin } ?: break
                     val pending = store.pending(peer.pin)
-                    if (pending.isEmpty()) break
-                    withPeer(peer) { socket ->
+                    if (pending.isEmpty()) {
+                        retryStates.remove(peer.pin)
+                        break
+                    }
+                    withPeer(current) { socket ->
                         val output = DataOutputStream(socket.outputStream)
                         val input = DataInputStream(socket.inputStream)
                         output.writeInt(MAGIC)
@@ -111,12 +134,19 @@ internal class DirectConnection(
                             output.flush()
                             check(input.readUnsignedByte() == ACCEPTED)
                             store.acknowledge(message)
+                            retryStates.remove(peer.pin)
                             refresh()
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
-                if (!closed) status.value = "بقيت الرسائل معلّقة. تأكد من عنوان الهاتف الآخر وأن التطبيق مفتوح."
+                if (!closed) {
+                    val previous = retryStates[peer.pin] ?: DeliveryRetryState()
+                    retryStates[peer.pin] = previous.failed(SystemClock.elapsedRealtime())
+                    status.value = "بقيت الرسائل معلّقة. تأكد من عنوان الهاتف الآخر وأن التطبيق مفتوح."
+                }
             } finally {
                 sending.remove(peer.pin)
             }
