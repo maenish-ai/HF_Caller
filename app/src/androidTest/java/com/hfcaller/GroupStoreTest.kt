@@ -105,4 +105,22 @@ class GroupStoreTest {
             }
         } finally { context.deleteDatabase(name) }
     }
+    @Test fun witnessedFutureRosterCannotBeReplacedAfterRestart() {
+        val name = "groups-witness-${UUID.randomUUID()}"
+        try {
+            GroupStore(context, local, { it == pin }, name).use { store ->
+                store.offer(sign(roster(1)), pin)
+                store.accept(store.get(id)!!.verified)
+                assertEquals(RosterResult.GAP, store.offer(sign(roster(3, title = "Original")), pin))
+            }
+            GroupStore(context, local, { it == pin }, name).use { store ->
+                assertEquals(RosterResult.STORED, store.offer(sign(roster(2)), pin))
+                assertFalse(store.permitsTraffic(id, pin, 2))
+                assertEquals(RosterResult.CONFLICT, store.offer(sign(roster(3, title = "Different")), pin))
+                assertTrue(store.get(id)!!.conflicted)
+                assertFalse(store.permitsTraffic(id, pin, 3))
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
 }
