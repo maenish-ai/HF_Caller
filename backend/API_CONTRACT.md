@@ -84,6 +84,26 @@ Only return matches for requested numbers. The server must enforce limits indepe
 
 Use an HMAC with a server-only secret or another reviewed privacy-preserving lookup design for indexed phone numbers. A plain unsalted hash of a phone number is not adequate protection against enumeration. Store only verified account data and currently published device metadata.
 
+### 4a. Prove ownership of the current device
+
+POST /v1/devices/registration/start
+
+Headers: Authorization: Bearer <accessToken>
+
+Request: { "publicKeySpki": "base64url-unpadded-DER-SPKI" }
+
+Response: { "deviceId": "sha256-hex-of-SPKI", "challenge": "base64url-unpadded-challenge", "expiresInSeconds": 120 }
+
+POST /v1/devices/registration/confirm
+
+Headers: Authorization: Bearer <accessToken>
+
+Request: { "publicKeySpki": "base64url-unpadded-DER-SPKI", "signature": "base64url-unpadded-DER-ECDSA-signature" }
+
+Response: { "deviceId": "sha256-hex-of-SPKI", "registered": true }
+
+The signed message is UTF-8 `HF_Caller device registration v1` followed by one zero byte, 32-byte SHA-256 of canonical DER SPKI, and 32-byte random nonce. Use ECDSA P-256 with SHA-256; signature is standard DER. The challenge is single-use, expires, and is bound to authenticated session and member. The client must validate the prefix and own fingerprint before signing with its existing Android Keystore identity. Never send a private key. Register before publishing; no automatic endpoint publication.
+
 ### 5. Publish the current device
 
 POST /v1/devices/publish
@@ -108,7 +128,7 @@ Response:
       "expiresInSeconds": 3600
     }
 
-The authenticated account may publish only a device identifier derived from its public-key fingerprint, a sanitized display name, a user-confirmed reachable host, the fixed HF_Caller TCP port and the public-key fingerprint. Require `deviceId == publicKeySha256`; reject any port other than 41693. Publication is idempotent for the same account/device pair and replaces only that device's endpoint metadata. Do not infer that a private LAN address is reachable from the public internet. The app must clearly explain that users may need a reachable address or network port forwarding; it must not silently publish a guessed public endpoint.
+The authenticated account may publish only a device identifier derived from its public-key fingerprint, a sanitized display name, a user-confirmed reachable host, the fixed HF_Caller TCP port and the public-key fingerprint. Require `deviceId == publicKeySha256`; reject any port other than 41693. Publication requires prior proof registration and is idempotent for the same account/device pair. For compatibility with the current single-match client, one explicit publication per member is discoverable at a time; publishing a new device clears the member's previous publication. The directory returns the approved member display name; the submitted display name is validated but is not a directory identity override. Do not infer that a private LAN address is reachable from the public internet. The app must clearly explain that users may need a reachable address or network port forwarding; it must not silently publish a guessed public endpoint.
 
 ### 6. Unpublish a device
 
