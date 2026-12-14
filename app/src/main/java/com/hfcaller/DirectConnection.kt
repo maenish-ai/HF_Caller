@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -51,6 +52,12 @@ internal class DirectConnection(
     val incoming = MutableStateFlow<IncomingCall?>(null)
     val receivedMessages = MutableSharedFlow<Peer>(extraBufferCapacity = 16)
     val callActive = MutableStateFlow(false)
+    private val muted = MutableStateFlow(false)
+    val microphoneMuted = muted.asStateFlow()
+
+    fun toggleMicrophoneMute() = synchronized(lock) {
+        if (active != null && callActive.value && !closed) muted.value = !muted.value
+    }
 
     data class IncomingCall(val peer: Peer, val answer: CompletableDeferred<Boolean>)
 
@@ -286,6 +293,7 @@ internal class DirectConnection(
 
     private fun claim(socket: SSLSocket): Boolean = synchronized(lock) {
         if (active != null || closed || !foreground) return@synchronized false
+        muted.value = false
         active = socket
         true
     }
@@ -295,6 +303,7 @@ internal class DirectConnection(
             if (active == socket) {
                 active = null
                 callActive.value = false
+                muted.value = false
             }
         }
     }
@@ -331,6 +340,7 @@ internal class DirectConnection(
                         while (!socket.isClosed) {
                             val count = recorder.read(bytes, 0, bytes.size)
                             if (count <= 0) break
+                            PcmMutePolicy.apply(bytes, count, muted.value)
                             output.write(bytes, 0, count)
                         }
                     } catch (_: Exception) {

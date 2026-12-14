@@ -4,10 +4,10 @@
 | Existing PRs #10/#11 | Merged | CI #83/#82 and main #84 green |
 | Goal persistence | Implemented | GOAL.md |
 | Networking / delivery retry | Merged; Android CI verified | PR #12, runs #85/#86 |
-| Local search/history | Implemented; build/unit/lint passed | PR #13, instrumentation dependency resolution failed; retry pending |
+| Local search/history | Merged; Android CI verified | PR #13, run #87 retry passed |
 | Media/files and rich messaging | Bounded file implementation pending CI | PR #18; 512 KiB; larger files/rich messages pending |
 | Private groups | Pending | Reviewed authorization and group key design |
-| Voice improvements/video/group calls | Pending | Reviewed direct transport and physical tests |
+| Voice improvements/video/group calls | Outgoing audio mute implemented on stacked branch | Unit/Android CI and physical audio acceptance pending; video/groups remain pending |
 | Membership service and admin | Local membership, session and verification core merged and CI verified | PR #14/#15/#17; HTTP/API/device and Android integration pending |
 | Local storage/backup | Drafts and HFB2 changes pending CI | PR #16/#18; legacy backups supported; large backup work pending |
 | Security/privacy | Existing partial | Threat model, tests and independent audit |
