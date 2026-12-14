@@ -113,3 +113,24 @@ class DirectoryTests(unittest.TestCase):
         self.now += 3600
         self.a = self.store.issue_verified("+12025550100").access_token
         self.assertEqual(self.store.lookup(self.a, numbers), [])
+
+    def test_verifier_failure_and_expiry_during_verification_consume_challenge(self):
+        original = self.verifier.verify
+        challenge = self.store.begin_registration(self.b, self.spki)
+        def fail(*args):
+            raise RuntimeError("adapter failure")
+        self.verifier.verify = fail
+        with self.assertRaises(MembershipError):
+            self.store.confirm_registration(self.b, self.spki, self.verifier.sign(self.spki, challenge))
+        self.verifier.verify = original
+        with self.assertRaises(MembershipError):
+            self.store.confirm_registration(self.b, self.spki, self.verifier.sign(self.spki, challenge))
+        challenge = self.store.begin_registration(self.b, self.spki)
+        def delayed(*args):
+            self.now += self.store.CHALLENGE_TTL
+            return original(*args)
+        self.verifier.verify = delayed
+        with self.assertRaises(MembershipError):
+            self.store.confirm_registration(self.b, self.spki, self.verifier.sign(self.spki, challenge))
+        self.verifier.verify = original
+        self.assertEqual(self.register(), hashlib.sha256(self.spki).hexdigest())

@@ -148,7 +148,9 @@ class DeviceDirectory(SessionStore):
         pin = self._fingerprint(spki)
         if not isinstance(signature, bytes) or not 1 <= len(signature) <= 256:
             raise MembershipError("Device unavailable")
-        # Consume the challenge on any proof attempt, even if signature verification fails.
+        # Serialize proof consumption, registration, removal and member revocation.
+        # The required verifier is a local CPU-only cryptographic adapter; no network calls.
+        registered = False
         with self._tx() as db:
             actor = self._actor(db, access_token)
             member = actor["member_id"]
@@ -158,27 +160,29 @@ class DeviceDirectory(SessionStore):
             if row is None or row["expires"] <= self._now():
                 raise MembershipError("Device unavailable")
             db.execute("DELETE FROM device_challenges WHERE fingerprint=? AND member_id=?", (pin, member))
-            challenge = self._proof_message(pin, row["nonce"])
-        try:
-            valid = self._verifier.verify(spki, challenge, signature) is True
-        except Exception:
-            valid = False
-        if not valid:
+            try:
+                valid = self._verifier.verify(spki, self._proof_message(pin, row["nonce"]), signature) is True
+            except Exception:
+                valid = False
+            if valid and self._now() < row["expires"]:
+                # A verification taking too long must not extend access-token lifetime.
+                try:
+                    self._actor(db, access_token)
+                except MembershipError:
+                    valid = False
+                if valid:
+                    known = db.execute("SELECT member_id FROM devices WHERE fingerprint=?", (pin,)).fetchone()
+                    if known:
+                        registered = known["member_id"] == member
+                    else:
+                        count = db.execute("SELECT count(*) FROM devices WHERE member_id=?", (member,)).fetchone()[0]
+                        if count < self.MAX_DEVICES:
+                            db.execute("INSERT INTO devices(fingerprint,member_id,spki) VALUES(?,?,?)", (pin, member, spki))
+                            registered = True
+        # Raise outside transaction: invalid proofs consume their challenge permanently.
+        if not registered:
             raise MembershipError("Device unavailable")
-        with self._tx() as db:
-            current = self._actor(db, access_token)
-            if current["member_id"] != member or current["session_id"] != actor["session_id"]:
-                raise MembershipError("Device unavailable")
-            known = db.execute("SELECT member_id FROM devices WHERE fingerprint=?", (pin,)).fetchone()
-            if known:
-                if known["member_id"] != member:
-                    raise MembershipError("Device unavailable")
-                return pin
-            count = db.execute("SELECT count(*) FROM devices WHERE member_id=?", (member,)).fetchone()[0]
-            if count >= self.MAX_DEVICES:
-                raise MembershipError("Device unavailable")
-            db.execute("INSERT INTO devices(fingerprint,member_id,spki) VALUES(?,?,?)", (pin, member, spki))
-            return pin
+        return pin
 
     def publish(self, access_token: str, pin: str, host: str, port: int) -> dict:
         self._check_pin(pin)
