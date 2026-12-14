@@ -52,6 +52,9 @@ class DirectConnectionTest {
                         try {
                             val text = "مرحبًا".toByteArray()
                             val image = byteArrayOf(1, 2, 3)
+                            val file = AttachmentCodec.encode("test.txt", "text/plain", byteArrayOf(42))
+                            // Queue the file first: legacy text/image must still be delivered first.
+                            sendingStore.queue(peer, DirectConnection.FILE, file)
                             sendingStore.queue(peer, DirectConnection.TEXT, text)
                             sendingStore.queue(peer, DirectConnection.IMAGE, image)
 
@@ -59,7 +62,7 @@ class DirectConnectionTest {
                                 denied.send(peer)
                                 eventually { denied.status.value.isNotEmpty() }
                                 assertTrue(receivingStore.messages(sendingIdentity.pin).isEmpty())
-                                assertEquals(2, sendingStore.pending(peer.pin).size)
+                                assertEquals(3, sendingStore.pending(peer.pin).size)
                             }
 
                             DirectConnection(sendingIdentity, sendingStore, testPort).use { sendingConnection ->
@@ -72,9 +75,10 @@ class DirectConnectionTest {
                             }
                             assertEquals(sendingIdentity.pin, notifiedPeer.pin)
                             val received = receivingStore.messages(sendingIdentity.pin)
-                            assertEquals(2, received.size)
+                            assertEquals(3, received.size)
                             assertArrayEquals(text, received[0].bytes)
                             assertArrayEquals(image, received[1].bytes)
+                            assertArrayEquals(file, received[2].bytes)
                             assertFalse(received[0].outgoing)
                         } finally {
                             messageObserver.cancel()

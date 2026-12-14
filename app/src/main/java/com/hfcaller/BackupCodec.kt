@@ -21,7 +21,10 @@ internal object BackupCodec {
     private const val SALT_BYTES = 16
     private const val NONCE_BYTES = 12
 
-    fun write(destination: OutputStream, password: CharArray, formatVersion: Int = 1, records: (DataOutputStream) -> Unit) {
+    fun write(destination: OutputStream, password: CharArray, records: (DataOutputStream) -> Unit) =
+        write(destination, password, 1, records)
+
+    fun write(destination: OutputStream, password: CharArray, formatVersion: Int, records: (DataOutputStream) -> Unit) {
         require(formatVersion in 1..2)
         val random = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
@@ -30,9 +33,10 @@ internal object BackupCodec {
         DataOutputStream(data).use(records)
         val plain = data.toByteArray()
         try {
-            val cipher = cipher(Cipher.ENCRYPT_MODE, password, salt, nonce)
+            val magic = if (formatVersion == 2) MAGIC_V2 else MAGIC
+            val cipher = cipher(Cipher.ENCRYPT_MODE, password, salt, nonce, magic)
             DataOutputStream(destination).use {
-                it.writeInt(if (formatVersion == 2) MAGIC_V2 else MAGIC)
+                it.writeInt(magic)
                 it.write(salt)
                 it.write(nonce)
                 it.write(cipher.doFinal(plain))
@@ -44,12 +48,13 @@ internal object BackupCodec {
 
     fun read(source: InputStream, password: CharArray, records: (DataInputStream) -> Unit) {
         DataInputStream(source).use {
-            require(it.readInt() in setOf(MAGIC, MAGIC_V2))
+            val magic = it.readInt()
+            require(magic in setOf(MAGIC, MAGIC_V2))
             val salt = ByteArray(SALT_BYTES).apply(it::readFully)
             val nonce = ByteArray(NONCE_BYTES).apply(it::readFully)
             val buffer = LimitedBuffer(MAX_BYTES + 16)
             it.copyTo(buffer)
-            val plain = cipher(Cipher.DECRYPT_MODE, password, salt, nonce).doFinal(buffer.toByteArray())
+            val plain = cipher(Cipher.DECRYPT_MODE, password, salt, nonce, magic).doFinal(buffer.toByteArray())
             try {
                 DataInputStream(ByteArrayInputStream(plain)).use(records)
             } finally {
@@ -58,7 +63,7 @@ internal object BackupCodec {
         }
     }
 
-    private fun cipher(mode: Int, password: CharArray, salt: ByteArray, nonce: ByteArray): Cipher {
+    private fun cipher(mode: Int, password: CharArray, salt: ByteArray, nonce: ByteArray, magic: Int): Cipher {
         val spec = PBEKeySpec(password, salt, ITERATIONS, 256)
         val key = try {
             SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
@@ -68,6 +73,8 @@ internal object BackupCodec {
         return try {
             Cipher.getInstance("AES/GCM/NoPadding").apply {
                 init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+                // v1 had no associated data; preserve its exact decryption behavior.
+                if (magic == MAGIC_V2) updateAAD(java.nio.ByteBuffer.allocate(4).putInt(magic).array())
             }
         } finally {
             key.fill(0)

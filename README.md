@@ -54,3 +54,7 @@
 نفّذ على هاتفين: اقتران الطرفين، رفض هوية غير موثوقة، الرسائل والصور والمكالمات، إعادة التسليم بعد فصل الشبكة، وإطفاء الشاشة والخلفية. أعد التجربة على شبكتين منفصلتين. جرّب إذن جهات الاتصال والميكروفون والإشعارات، النسخ المحلي وDrive، عبارة استرداد خاطئة، واستعادة الملف الصحيح مرتين بعد تثبيت نظيف. سجل الأجهزة والشبكات والإعدادات التي نجحت فيها التجربة.
 
 التسجيل الفعلي يتطلب مزوّد SMS وخدمة منشورة. Google Drive يتطلب إعداد OAuth. إصدار APK إنتاجي موقّع يتطلب مفتاح التوقيع الخاص بالمالك. لا تُرفع هذه الأسرار إلى المستودع.
+
+## Small direct file attachments (development preview)
+- Upgraded clients can send files up to 512 KiB (including empty files) using Android's document picker, with safe display names and SHA-256 integrity validation. A file is saved only through the recipient's explicit document-export action; it is never executed automatically. File transfer requires both peers to support the extended protocol. Text and images use the legacy transfer operation first, so a queued file does not block them on older peers. No cloud content relay is introduced.
+- Full encrypted backups use HFB2 (authenticated version header) for attachment support; the new client reads HFB1 backups and retains HFB1 for text-only/image-only export. Old clients cannot restore HFB2; update before restoring. Drafts are local and are not included in backup. 512 KiB is an initial bounded attachment limit, not large-file streaming or resume support.
