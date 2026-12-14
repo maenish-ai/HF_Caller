@@ -107,6 +107,43 @@ internal class PhoneServiceClient(baseUrl: String) {
         ).also { require(it.phoneNumber == phoneNumber) }
     }
 
+    suspend fun membershipRole(accessToken: String): AdminIdentity {
+        val result = post("/v1/admin/me", JSONObject(), accessToken)
+        return AdminPolicy.identity(result.getString("memberId"), result.getString("role"))
+    }
+
+    suspend fun issueMembershipInvitation(accessToken: String): String {
+        val result = post("/v1/admin/invitations", JSONObject().put("ttlSeconds", 3600), accessToken)
+        val invitation = result.getString("invitation")
+        require(InvitationPolicy.isValid(invitation) && result.getLong("expiresInSeconds") == 3600L)
+        return invitation
+    }
+
+    suspend fun adminMembers(accessToken: String, state: String, after: String): AdminMemberPage {
+        require(state in AdminPolicy.states)
+        require(after.isEmpty() || AdminPolicy.validId(after))
+        val result = post("/v1/admin/members/list",
+            JSONObject().put("state", state).put("after", after).put("limit", 20), accessToken)
+        val rows = result.getJSONArray("members")
+        require(rows.length() <= 20)
+        val members = (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            AdminPolicy.member(row.getString("memberId"), row.getString("displayName"),
+                row.getString("state"), row.getString("role"), state)
+        }
+        val ids = members.map { it.id }
+        require(ids == ids.sorted().distinct() && ids.all { it > after })
+        val next = if (result.isNull("nextAfter")) null else result.getString("nextAfter")
+        require(next == null || (members.isNotEmpty() && next == members.last().id))
+        return AdminMemberPage(members, next)
+    }
+
+    suspend fun changeMembership(accessToken: String, memberId: String, action: String) {
+        require(AdminPolicy.validId(memberId) && action in AdminPolicy.actions)
+        post("/v1/admin/members/action", JSONObject().put("memberId", memberId).put("action", action),
+            accessToken, expectNoContent = true)
+    }
+
     suspend fun lookupPeers(accessToken: String, phoneNumbers: Collection<String>): List<Peer> {
         require(accessToken.length in 20..4096)
         val requested = DirectoryLookupPolicy.validate(phoneNumbers)
@@ -229,7 +266,8 @@ internal class PhoneServiceClient(baseUrl: String) {
             .also { require(PhoneSessionPolicy.isValid(it)) }
     }
 
-    private suspend fun post(path: String, body: JSONObject, bearer: String? = null): JSONObject =
+    private suspend fun post(path: String, body: JSONObject, bearer: String? = null,
+                             expectNoContent: Boolean = false): JSONObject =
         withContext(Dispatchers.IO) {
             val connection = URL(root + path).openConnection() as HttpURLConnection
             try {
@@ -253,6 +291,10 @@ internal class PhoneServiceClient(baseUrl: String) {
                 val status = connection.responseCode
                 if (status !in 200..299) {
                     throw PhoneServiceException("خدمة الحسابات رفضت الطلب (HTTP " + status + ").", status)
+                }
+                if (expectNoContent) {
+                    if (status != 204) throw PhoneServiceException("استجابة غير متوقعة.", status)
+                    return@withContext JSONObject()
                 }
                 val response = connection.inputStream.use(::readLimited)
                 if (response.isEmpty()) throw PhoneServiceException("استجابة خدمة الحسابات فارغة.")

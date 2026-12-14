@@ -157,6 +157,17 @@ internal fun CallerHome(
             updateAddress = { pairingNumber = selected.number },
             addImage = { importImage.launch("image/*") },
             addFile = { filePeer = selected.pin; importFile.launch("*/*") },
+            voiceAllowed = !callActive && incoming == null,
+            sendVoice = { envelope ->
+                val peer = withContext(Dispatchers.IO) {
+                    val linked = store.peers().firstOrNull { it.pin == selected.pin }
+                        ?: error("Peer no longer linked")
+                    store.queue(linked, DirectConnection.FILE, envelope)
+                    linked
+                }
+                connection.refresh()
+                connection.send(peer)
+            },
             call = {
                 if (context.checkSelfPermission(microphone) == PackageManager.PERMISSION_GRANTED) connection.call(selected)
                 else callPermission.launch(microphone)
@@ -285,7 +296,8 @@ internal fun CallerHome(
 @Composable
 private fun ChatScreen(
     peer: Peer, updates: Int, store: ChatStore, back: () -> Unit,
-    updateAddress: () -> Unit, addImage: () -> Unit, addFile: () -> Unit, call: () -> Unit,
+    updateAddress: () -> Unit, addImage: () -> Unit, addFile: () -> Unit,
+    voiceAllowed: Boolean, sendVoice: suspend (ByteArray) -> Unit, call: () -> Unit,
     loadDraft: suspend () -> String, saveDraft: (String) -> Unit,
     send: suspend (String) -> Boolean, unlink: () -> Unit
 ) {
@@ -293,6 +305,11 @@ private fun ChatScreen(
     val context = LocalContext.current
     var exportAttachment by remember(peer.pin) { mutableStateOf<AttachmentCodec.Attachment?>(null) }
     var exportError by remember(peer.pin) { mutableStateOf("") }
+    var playingVoice by remember(peer.pin) { mutableStateOf<AttachmentCodec.Attachment?>(null) }
+    LaunchedEffect(voiceAllowed) { if (!voiceAllowed) playingVoice = null }
+    playingVoice?.let { attachment ->
+        if (voiceAllowed) VoicePlaybackDialog(attachment) { playingVoice = null }
+    }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val attachment = exportAttachment
         exportAttachment = null
@@ -398,6 +415,10 @@ private fun ChatScreen(
                     val attachment = remember(message.id) { runCatching { AttachmentCodec.decode(message.bytes) }.getOrNull() }
                     if (attachment != null) {
                         Text("${attachment.name} · ${attachment.bytes.size} B")
+                        if (VoiceNotePolicy.isVoiceNote(attachment)) {
+                            TextButton(enabled = voiceAllowed && playingVoice == null,
+                                onClick = { playingVoice = attachment }) { Text("تشغيل الرسالة الصوتية") }
+                        }
                         TextButton(enabled = exportAttachment == null, onClick = {
                             exportAttachment = attachment
                             export.launch(attachment.name)
@@ -410,6 +431,11 @@ private fun ChatScreen(
                 }
                 if (message.outgoing) Text(if (message.delivered) "تم التسليم" else "بانتظار التسليم", style = MaterialTheme.typography.labelSmall)
             }
+        }
+    }
+    if (voiceAllowed && playingVoice == null) {
+        androidx.compose.runtime.key(peer.pin) {
+            VoiceNotePanel(sendVoice)
         }
     }
     if (exportError.isNotBlank()) Text(exportError, color = MaterialTheme.colorScheme.error)
