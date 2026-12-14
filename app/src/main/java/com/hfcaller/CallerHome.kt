@@ -40,6 +40,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayOutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -55,6 +57,7 @@ internal fun CallerHome(
     contacts: @Composable (List<Peer>, (Peer) -> Unit, (String) -> Unit) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val draftMutex = remember { Mutex() }
     val context = LocalContext.current
     val updates by connection.updates.collectAsState()
     val listenerAvailable by connection.available.collectAsState()
@@ -127,17 +130,31 @@ internal fun CallerHome(
                 if (context.checkSelfPermission(microphone) == PackageManager.PERMISSION_GRANTED) connection.call(selected)
                 else callPermission.launch(microphone)
             },
-            send = { body ->
+            loadDraft = {
+                draftMutex.withLock { withContext(Dispatchers.IO) { store.draft(selected.pin) } }
+            },
+            saveDraft = { body ->
                 scope.launch {
                     try {
-                        withContext(Dispatchers.IO) {
-                            store.queue(selected, DirectConnection.TEXT, body.toByteArray(Charsets.UTF_8))
-                        }
-                        connection.refresh()
-                        connection.send(selected)
+                        draftMutex.withLock { withContext(Dispatchers.IO) { store.saveDraft(selected.pin, body) } }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
                     } catch (_: Exception) {
-                        error = "تعذّر حفظ الرسالة."
+                        error = "تعذّر حفظ المسودة."
                     }
+                }
+            },
+            send = { body ->
+                try {
+                    draftMutex.withLock { withContext(Dispatchers.IO) { store.queueDraft(selected, body) } }
+                    connection.refresh()
+                    connection.send(selected)
+                    true
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    error = "تعذّر حفظ الرسالة."
+                    false
                 }
             },
             unlink = {
@@ -238,10 +255,25 @@ internal fun CallerHome(
 private fun ChatScreen(
     peer: Peer, updates: Int, store: ChatStore, back: () -> Unit,
     updateAddress: () -> Unit, addImage: () -> Unit, call: () -> Unit,
-    send: (String) -> Unit, unlink: () -> Unit
+    loadDraft: suspend () -> String, saveDraft: (String) -> Unit,
+    send: suspend (String) -> Boolean, unlink: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     var messages by remember(peer.pin) { mutableStateOf(emptyList<Message>()) }
-    var draft by rememberSaveable(peer.pin) { mutableStateOf("") }
+    var draft by remember(peer.pin) { mutableStateOf("") }
+    var draftLoaded by remember(peer.pin) { mutableStateOf(false) }
+    var draftError by remember(peer.pin) { mutableStateOf(false) }
+    var sending by remember(peer.pin) { mutableStateOf(false) }
+    LaunchedEffect(peer.pin) {
+        try {
+            draft = loadDraft()
+            draftLoaded = true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            draftError = true
+        }
+    }
     var confirmUnlink by rememberSaveable { mutableStateOf(false) }
     var searchVisible by rememberSaveable(peer.pin) { mutableStateOf(false) }
     var searchTerm by rememberSaveable(peer.pin) { mutableStateOf("") }
@@ -320,12 +352,28 @@ private fun ChatScreen(
             }
         }
     }
+    if (draftError) Text("تعذّر تحميل المسودة. افتح المحادثة مجددًا.", color = MaterialTheme.colorScheme.error)
     OutlinedTextField(
-        draft, { draft = it.take(4000) }, modifier = Modifier.fillMaxWidth(),
+        draft, {
+            val next = it.take(4000)
+            draft = next
+            saveDraft(next)
+        }, modifier = Modifier.fillMaxWidth(),
+        enabled = draftLoaded && !sending,
         label = { Text("اكتب رسالة") }, maxLines = 3
     )
     Row {
-        Button(enabled = draft.isNotBlank(), onClick = { send(draft); draft = "" }) { Text("إرسال") }
+        Button(enabled = draftLoaded && draft.isNotBlank() && !sending, onClick = {
+            val body = draft
+            sending = true
+            scope.launch {
+                try {
+                    if (send(body)) draft = ""
+                } finally {
+                    sending = false
+                }
+            }
+        }) { Text("إرسال") }
         TextButton(onClick = addImage) { Text("إرسال صورة") }
         TextButton(onClick = { confirmUnlink = true }) { Text("إلغاء الربط") }
     }

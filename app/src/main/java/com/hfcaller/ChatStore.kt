@@ -23,7 +23,7 @@ internal data class MessageCursor(val id: String, val outgoing: Boolean, val tim
     constructor(message: Message) : this(message.id, message.outgoing, message.time)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 1) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE peers (number TEXT PRIMARY KEY, pin TEXT UNIQUE NOT NULL, invitation TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE messages (
@@ -31,9 +31,48 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             outgoing INTEGER NOT NULL, delivered INTEGER NOT NULL, time INTEGER NOT NULL,
             PRIMARY KEY(peer, outgoing, id))""")
         db.execSQL("CREATE INDEX messages_peer_time ON messages(peer, time)")
+        createDrafts(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) = Unit
+    private fun createDrafts(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS drafts (peer TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
+        if (previous < 2) createDrafts(db)
+    }
+
+    fun draft(pin: String): String = readableDatabase.rawQuery(
+        "SELECT body FROM drafts WHERE peer = ?", arrayOf(pin)
+    ).use { if (it.moveToFirst()) it.getString(0) else "" }
+
+    fun saveDraft(pin: String, body: String) {
+        require(pin.matches(Regex("[0-9a-f]{64}")))
+        require(body.toByteArray(Charsets.UTF_8).size <= MAX_TEXT)
+        val db = writableDatabase
+        if (body.isEmpty()) {
+            db.delete("drafts", "peer = ?", arrayOf(pin))
+        } else {
+            db.insertWithOnConflict("drafts", null, ContentValues().apply {
+                put("peer", pin)
+                put("body", body)
+            }, SQLiteDatabase.CONFLICT_REPLACE).also { check(it != -1L) }
+        }
+    }
+
+    /** A draft is removed only after its message has been durably queued. */
+    fun queueDraft(peer: Peer, body: String) {
+        require(body.isNotBlank())
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            queue(peer, 1, body.toByteArray(Charsets.UTF_8))
+            db.delete("drafts", "peer = ?", arrayOf(peer.pin))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
 
     fun peers(): List<Peer> = readableDatabase.rawQuery(
         "SELECT invitation FROM peers ORDER BY number", null
