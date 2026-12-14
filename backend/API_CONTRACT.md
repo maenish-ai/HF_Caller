@@ -167,3 +167,6 @@ Do not rely on client-side throttling as a security boundary.
 5. Two physical Android phones and access to one Wi-Fi network plus two separate networks for end-to-end call/message tests.
 
 Until these inputs are supplied and the service is deployed, SMS verification and server-backed discovery are integration-ready but not live. Debug builds may use the explicitly labelled local-only test path; release builds must not silently treat an unverified number as verified.
+
+## Local administrative API (not deployed)
+All requests require an active bearer session and transactionally checked role. POST /v1/admin/invitations with {"ttlSeconds":3600} returns 201 and a single-use invitation (admin or moderator). POST /v1/admin/members/pending with {"after":"","limit":25} returns pending opaque IDs and display names only, with bounded cursor pagination (admin only). POST /v1/admin/members/action with {"memberId":"opaque-id","action":"approve"} returns 204 on success (admin only); allowed actions are approve, suspend, reinstate, revoke, promoteModerator and demoteMember. No public bootstrap, raw phone directory, private content or private keys. Suspension/revocation invalidates sessions and device publications. Admin UI and deployment remain separate.

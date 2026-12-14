@@ -20,3 +20,6 @@ Next: authenticated provider-independent registration/session adapters, expiry a
 
 ## Local account API adapter
 `account_api.py` accepts strict bounded JSON for verification start/confirm, invitation-based pending registration, session refresh bound to the existing verified phone digest and logout. No administrator bootstrap endpoint is exposed. The Android refresh request and pending invitation UI need matching changes before integration; no live provider or HTTP listener is enabled.
+
+## Local administration API
+`admin_api.py` provides bounded pending-member pagination, invitation issuance and membership actions using active session and role checks inside the same SQLite transaction as each mutation. Moderators can issue invitations only; administrators manage pending and active members, but cannot revoke or demote the bootstrap administrator. API returns no raw phone numbers or communication content. Includes role, suspension, session revocation, pagination and malformed request tests; no HTTP listener or deployed admin UI.
