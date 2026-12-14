@@ -17,3 +17,6 @@ Next: authenticated provider-independent registration/session adapters, expiry a
 
 ## Local device API adapter
 `device_api.py` provides strict in-process JSON request handling for proof registration, explicit publish/unpublish, selected-number lookup and session authentication. It validates base64url, request size, duplicate/unknown properties, and returns generic errors. Integration tests use real P-256 signatures and the existing Android response shapes. This is not an HTTP listener; production HTTPS routing, IP/distributed throttling, account API integration and deployment remain pending.
+
+## Local account API adapter
+`account_api.py` accepts strict bounded JSON for verification start/confirm, invitation-based pending registration, session refresh bound to the existing verified phone digest and logout. No administrator bootstrap endpoint is exposed. The Android refresh request and pending invitation UI need matching changes before integration; no live provider or HTTP listener is enabled.

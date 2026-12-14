@@ -36,6 +36,7 @@ class VerificationOutcome:
     state: str
     member_id: str
     session: Session | None = field(default=None, repr=False)
+    phone_number: str = field(default="", repr=False)
 
 
 @dataclass
@@ -157,8 +158,8 @@ class VerificationCoordinator:
                 if not isinstance(display_name, str):
                     raise MembershipError("Invalid registration")
                 member_id = self._sessions.redeem_invite(phone, display_name, invitation)
-                return VerificationOutcome("pending", member_id)
+                return VerificationOutcome("pending", member_id, phone_number=phone)
             session = self._sessions.issue_verified(phone)
-            return VerificationOutcome("active", session.member_id, session)
+            return VerificationOutcome("active", session.member_id, session, phone)
         except MembershipError:
             raise VerificationError("Verification unavailable") from None
