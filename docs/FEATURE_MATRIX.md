@@ -5,11 +5,11 @@
 | Goal persistence | Implemented | GOAL.md |
 | Networking / delivery retry | Merged; Android CI verified | PR #12, runs #85/#86 |
 | Local search/history | Merged; Android CI verified | PR #13, run #87 retry passed |
-| Media/files and rich messaging | Bounded file implementation passed initial Android CI | PR #18 #88; reconciled head #90 pending; larger files/rich messages pending |
+| Media/files and rich messaging | Small-file and draft implementation merged | PR #18 #90 green; large files/rich messages pending |
 | Private groups | Pending | Reviewed authorization and group key design |
 | Voice improvements/video/group calls | Outgoing audio mute implemented on stacked branch | Unit/Android CI and physical audio acceptance pending; video/groups remain pending |
-| Membership service and admin | Local membership/session/verification, device directory and device API merged; Android proof coded | PR #14/#15/#17/#20/#21; Android CI, account API and deployment pending |
-| Local storage/backup | Drafts and HFB2 changes pending CI | PR #16/#18; legacy backups supported; large backup work pending |
+| Membership service and admin | Local account/device APIs merged; Android integration coded | PR #14/#15/#17/#20/#21/#22; Android CI, admin API and deployment pending |
+| Local storage/backup | Drafts and HFB2 merged | PR #18 #90 green; large backups pending |
 | Security/privacy | Existing partial | Threat model, tests and independent audit |
 | Localization/UX | Pending | Arabic/English, accessibility and themes |
 | Two-device acceptance | Blocked | Requires physical phones and separate networks |

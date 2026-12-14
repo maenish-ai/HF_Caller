@@ -45,7 +45,7 @@ Response:
       "expiresInSeconds": 3600
     }
 
-The server binds the verified phone number to the challenge, stores the sanitized display name, and issues the session only after successful verification. Never accept a phone number supplied separately during confirmation. Tokens must be random, scoped to this app, stored server-side as hashes where practical, rotated on refresh and revocable.
+The server binds the verified phone number to the challenge. First-time registration requires an additional invitation field containing a single-use invitation token. It returns HTTP 202 with {"state":"pending","phoneNumber":"..."} and no tokens until an administrator approves membership. Approved members verify again without an invitation to receive a session. The submitted display name cannot override an existing approved member name. Never accept a phone number supplied separately during confirmation. Tokens must be random, scoped to this app, stored server-side as hashes where practical, rotated on refresh and revocable.
 
 ### 3. Refresh session
 
@@ -53,9 +53,9 @@ POST /v1/session/refresh
 
 Request:
 
-    { "refreshToken": "opaque-rotating-refresh-token" }
+    { "refreshToken": "opaque-rotating-refresh-token", "phoneNumber": "+962791234567" }
 
-Return the same session response shape. Rotate refresh tokens and reject replayed or revoked tokens.
+Return the same session response shape. Match the supplied previously verified phone number against the session member's keyed phone digest before rotation; never accept it as a new identity. This avoids reversible phone storage. Rotate refresh tokens and reject replayed or revoked tokens. POST /v1/session/logout with a valid bearer and empty JSON object revokes that session (204).
 
 ### 4. Discover one or a small number of accounts
 
