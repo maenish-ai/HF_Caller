@@ -8,7 +8,7 @@
 | Media/files and rich messaging | Pending | Versioned protocol + compatibility |
 | Private groups | Pending | Reviewed authorization and group key design |
 | Voice improvements/video/group calls | Pending | Reviewed direct transport and physical tests |
-| Membership service and admin | Pending | Local test service first; verified roles/invites |
+| Membership service and admin | Local policy core merged and CI verified | PR #14; API/session/SMS/device integration pending |
 | Local storage/backup | Existing partial | Preserve current backup; expand and test |
 | Security/privacy | Existing partial | Threat model, tests and independent audit |
 | Localization/UX | Pending | Arabic/English, accessibility and themes |

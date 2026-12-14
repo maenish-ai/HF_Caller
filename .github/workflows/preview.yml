@@ -97,7 +97,7 @@ jobs:
 
   attach-preview:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: verify
+    needs: [verify, android-instrumented]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
