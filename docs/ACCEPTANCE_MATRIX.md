@@ -4,13 +4,13 @@
 |---|---|---|
 | Android build / lint | GitHub Actions Run #57 completed successfully for PR head `0e5509c7d4529c4c4796db1450058c04a324150f`; Run #58 post-merge build/lint/unit stage also succeeded | Passed |
 | HFC1 manual pairing | Android instrumentation test pairs two isolated identities and rejects an untrusted identity | Emulator passed; physical phones pending |
-| Direct text/image transport | Instrumentation test verifies Arabic text, image bytes, acknowledgement/queue drain and incoming-message event | Emulator passed; physical phones pending |
+| Direct text/image transport | Instrumentation test verifies Arabic text, image bytes, acknowledgement/queue drain and incoming-message event | Emulator passed (Runs #66, #67, #68, #74, #75, #78, #80); physical phones pending |
 | Voice calling | Direct mutual-TLS audio implementation and permission/foreground-service path exist | Physical two-phone audio test pending |
 | Session encryption | Android Keystore AES-GCM storage instrumentation test verifies ciphertext does not expose access/refresh tokens and clear removes it | Emulator passed |
 | SMS registration | HTTPS client, challenge expiry/resend policy and session handling exist | Client foundation only; live provider/backend not approved or deployed |
 | Selected-number discovery | User-triggered single-contact lookup, E.164 validation and maximum-ten-number policy exist | Client foundation only; live backend not deployed |
 | Device publication/unpublication | Authenticated publish/delete client, fingerprint/port binding, host validation and explicit UI | PR #3 merged after passing CI; live staging service validation pending |
-| Background calls/messages | Foreground service, separate call/message notifications, no message preview and post-accept microphone activation | PR #4 Run #65 build/emulator checks passed; receiver policy regression Run #67 passed; physical-device acceptance pending |
+| Background calls/messages | Foreground service, separate call/message notifications, no message preview and post-accept microphone activation | PR #4 Run #65 and receiver policy regression Run #67 passed; PR #9 Run #78 and main Run #80 passed; physical-device acceptance pending |
 | Encrypted local backup | Existing authenticated backup codec and compatibility tests | PR #7 corrected full-backup omission; Run #74 and post-merge #75 passed emulator tests; physical restore pending |
 | System backup privacy | PR #6 Run #68 passed packaged XML/manifest checks on Android emulator | Emulator passed; OEM device-transfer test pending |
 | Google Drive backup | Drive appData integration and authorization flow exist | Owner OAuth project and signed-client verification pending |

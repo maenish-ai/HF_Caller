@@ -36,3 +36,12 @@
 
 - [Run #74](https://github.com/maenish-ai/HF_Caller/actions/runs/48232907423) on PR #7 head `e61e786db2fcae1b19a7ea3f94b08ffadd7001ca`: latest verify and android-instrumented jobs succeeded, including their build and test steps. PR merged at `b08f7f9dc5fa4f84849282a845e844dffbbf9a91`.
 - [Run #75](https://github.com/maenish-ai/HF_Caller/actions/runs/48241914376) on that main commit: verify, android-instrumented and attach-preview succeeded. Physical acceptance remains pending.
+
+
+## PR #8 documentation CI and PR #9 delivery retry
+- PR #8 merged at main commit `126486669b034c51fc6a0efaf8c74ebcf7caf035`; workflow path filters now include `docs/**` and `AGENTS.md`.
+- PR #9 test commit: `6961823ee7f14dfb1f0cd5363d7084735a58f4f8`; merged at `08ef6433028947d09a439ef8cb3fbafaae97be86`.
+- [Run #78](https://github.com/maenish-ai/HF_Caller/actions/runs/48420613505) on PR #9: `verify` and `android-instrumented` succeeded; `attach-preview` was skipped.
+- The instrumented delivery retry test exercises a failed TLS connection retaining the queued message, then a retry when the receiver already stores the message ID (simulated lost ACK); it verifies queue drain, delivered state and no duplicate. It does not replace a physical interrupted-network test.
+- [Run #80](https://github.com/maenish-ai/HF_Caller/actions/runs/48485521429) on main `126486669b034c51fc6a0efaf8c74ebcf7caf035`: `verify`, `android-instrumented` and `attach-preview` all succeeded.
+- No two-physical-phone test or independent security audit is claimed.

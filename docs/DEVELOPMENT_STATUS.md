@@ -1,12 +1,12 @@
 # HF_Caller development checkpoint
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 ## Repository and active work
 
 - Repository: `maenish-ai/HF_Caller`; Android-to-Android direct messaging and voice calling.
-- Main at batch start: `b08f7f9dc5fa4f84849282a845e844dffbbf9a91` (PR #7 merged).
-- Active branch: `codex/hf-caller-acceptance-evidence`.
+- Main at batch start: `126486669b034c51fc6a0efaf8c74ebcf7caf035` (PR #8 merged; PR #9 is included in its ancestry).
+- Active branch: `codex/hf-caller-post-pr9-evidence` (documentation-only evidence reconciliation).
 - Read AGENTS.md, MASTER_PROJECT_SPEC.md, ACCEPTANCE_MATRIX.md, DECISIONS_LOG.md and TEST_EVIDENCE.md before resuming.
 
 ## Completed and verified
@@ -27,9 +27,15 @@ Last updated: 2026-12-09
 - Fixed by explicitly casting the bound mode to INTEGER and rejecting invalid modes; source commit `f7c229d9c9d57106a14d7f5ff2f0343f2e2ab16c`. Added separate text/image export regression in `e17b6f58ee437b336c41a9180b1e5f7d1bc1e8f7`.
 - Local SQLite reproduction confirmed old all-mode returned zero rows; corrected query passed all three modes (3/3). Corrected PR #7 head `e61e786db2fcae1b19a7ea3f94b08ffadd7001ca` passed Run #74; merged at `b08f7f9dc5fa4f84849282a845e844dffbbf9a91`. Post-merge Run #75 passed verify and emulator jobs. No encrypted format or identity changes. Previously exported incomplete all-mode backups cannot recover omitted records; regenerate from original device where available.
 
+## PR #8/#9 and post-merge evidence (2026-12-10)
+
+- PR #8 merged at `126486669b034c51fc6a0efaf8c74ebcf7caf035`; its workflow path filter now includes `docs/**` and `AGENTS.md`.
+- PR #9 added `DeliveryRetryTest` at head `6961823ee7f14dfb1f0cd5363d7084735a58f4f8`; merged at `08ef6433028947d09a439ef8cb3fbafaae97be86`. The emulator test covers a failed TLS connection retaining the queued item and a retry where the receiver already has the message ID (simulated lost ACK), then verifies queue drain and no duplicate. This is an emulator simulation, not a physical interrupted-network test.
+- PR #9 CI Run #78: verify and android-instrumented succeeded; attach-preview was skipped. Post-merge main Run #80: verify, android-instrumented and attach-preview all succeeded on `126486669b034c51fc6a0efaf8c74ebcf7caf035`.
+
 ## Remaining work, in priority order
 
-1. PR #7 merged and post-merge CI verified. Current acceptance-evidence batch records the evidence and fixes CI path filtering: docs/** and AGENTS.md now trigger the existing Android checks. Workflow fix commit `580e3956a04cc657047c8935a77988bb26379a14`. Verify new exact-head CI before merge. Investigate persistent Maven 429 if it recurs.
+1. PR #8 and PR #9 merged; post-merge main Run #80 passed all three jobs. Continue final source security/privacy review and add focused regression tests for any confirmed findings.
 2. Perform final source security/privacy review and add targeted regression coverage where evidence is missing.
 3. Validate two physical phones: pairing, untrusted identity rejection, text/image delivery, audio calls, interrupted delivery, background/screen-off notifications and encrypted local backup/restore. Test two networks; no relay approved.
 4. Implement/deploy real registration backend only after owner approval of target countries, provider, hosting and cost; test publication/unpublication against authorized staging service.
