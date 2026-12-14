@@ -8,7 +8,7 @@
 | Media/files and rich messaging | Bounded file implementation pending CI | PR #18; 512 KiB; larger files/rich messages pending |
 | Private groups | Pending | Reviewed authorization and group key design |
 | Voice improvements/video/group calls | Outgoing audio mute implemented on stacked branch | Unit/Android CI and physical audio acceptance pending; video/groups remain pending |
-| Membership service and admin | Local membership, session and verification core merged and CI verified | PR #14/#15/#17; HTTP/API/device and Android integration pending |
+| Membership service and admin | Local membership/session/verification merged; device directory and proof pending CI | PR #14/#15/#17/#20; HTTP/API and Android registration integration pending |
 | Local storage/backup | Drafts and HFB2 changes pending CI | PR #16/#18; legacy backups supported; large backup work pending |
 | Security/privacy | Existing partial | Threat model, tests and independent audit |
 | Localization/UX | Pending | Arabic/English, accessibility and themes |
