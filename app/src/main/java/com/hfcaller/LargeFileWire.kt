@@ -142,9 +142,11 @@ internal object LargeFileWire {
                 val id = input.readUTF()
                 validId(id)
                 val frame = readFrame(input,LargeFileCodec.MAX_FRAME)
-                require(allowed())
-                receiver.receive(authenticatedSender,id,frame)
-                ack(output,digest(frame))
+                try {
+                    require(allowed())
+                    receiver.receive(authenticatedSender,id,frame)
+                    ack(output,digest(frame))
+                } finally { frame.fill(0) }
             }
             FINISH -> {
                 val id = input.readUTF()
