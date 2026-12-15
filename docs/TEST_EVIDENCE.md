@@ -188,3 +188,5 @@
 - Actual standalone Kotlin/JVM HFB1–6 dispatcher `3f68ff1bced9c8b0406326bd7fe6491ae1ee3603`: PASS 62 checks, 96 MiB heap. Android DB/Drive integration not run.
 
 - Actual standalone Kotlin/JVM encrypted stage/exact copy/legacy payload reader regression: PASS 118 checks. Exact BackupExport `6219756f20d809c7a0ef2bbf5a40a2c32ae3143d`, BackupCodec `450cf875fb6932327749d7117b73a315e7fbea02`. JUnit additions authored; Android not run.
+
+- Archived-call viewer resource references verified: 90 static checks passed. Android UI not executed.

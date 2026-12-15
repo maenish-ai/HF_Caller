@@ -29,6 +29,8 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
     var selected by remember{mutableStateOf<GroupArchiveHeader?>(null)}
     var messages by remember(selected){mutableStateOf(emptyList<GroupArchiveMessage>())}
     var page by remember(selected){mutableStateOf(0)}
+    var calls by remember(selected){mutableStateOf(emptyList<GroupArchiveCall>())}
+    var showCalls by remember(selected){mutableStateOf(false)}
     var refresh by remember{mutableStateOf(0)}
     var busy by remember{mutableStateOf(false)}
     var loading by remember{mutableStateOf(false)}
@@ -88,15 +90,16 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
             }
         },{selected=null;refresh++;status=context.getString(R.string.archive_group_restored)})
     }
-    LaunchedEffect(refresh,selected,page){
+    LaunchedEffect(refresh,selected,page,showCalls){
         if(liveGroupId==null){
             loading=true
             try{
                 val archive=selected
                 if(archive==null)headers=withContext(Dispatchers.IO){store.archives()}
+                else if(showCalls)calls=withContext(Dispatchers.IO){store.archivedCalls(archive)}
                 else messages=withContext(Dispatchers.IO){store.archivedHistory(archive,page)}
             }catch(cancelled:CancellationException){throw cancelled}
-            catch(_:Exception){messages=emptyList();status=context.getString(R.string.archive_error)}
+            catch(_:Exception){headers=emptyList();messages=emptyList();calls=emptyList();status=context.getString(R.string.archive_error)}
             finally{loading=false}
         }
     }
@@ -120,20 +123,50 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
     if(archive!=null){
         Text(archive.title,style=MaterialTheme.typography.titleMedium)
         Text(context.getString(R.string.archive_group_source,archive.source.take(16)),style=MaterialTheme.typography.labelSmall)
+        Row{
+            FilterChip(selected=!showCalls,enabled=!busy&&!loading,onClick={showCalls=false},
+                label={Text(context.getString(R.string.backup_messages))})
+            FilterChip(selected=showCalls,enabled=!busy&&!loading,onClick={showCalls=true},
+                label={Text(context.getString(R.string.group_call_history))})
+        }
         if(loading)Text(context.getString(R.string.archive_loading))
-        LazyColumn(Modifier.heightIn(max=360.dp)){
-            items(messages,key={it.sender+":"+it.id}){m->
-                Column{
-                    Text(m.sender.take(12)+" · "+DateFormat.getDateTimeInstance().format(Date(m.time)),style=MaterialTheme.typography.labelSmall)
-                    Text(m.body)
+        else if(showCalls){
+            Text(context.getString(R.string.archive_calls_note),style=MaterialTheme.typography.labelSmall)
+            if(calls.isEmpty())Text(context.getString(R.string.call_empty))
+            LazyColumn(Modifier.heightIn(max=360.dp)){
+                items(calls,key={it.sessionId+":"+it.initiator}){record->
+                    Column{
+                        Text(record.initiator.take(12))
+                        val direction=if(record.outgoing)R.string.call_outgoing else R.string.call_incoming
+                        val kind=if(record.kind=="VIDEO")R.string.call_video else R.string.call_audio
+                        val outcome=when(record.outcome){
+                            "ANSWERED"->R.string.call_answered
+                            "MISSED"->R.string.call_missed
+                            "NOT_ACCEPTED"->R.string.call_rejected
+                            "BUSY"->R.string.call_busy
+                            else->R.string.call_failed
+                        }
+                        Text(listOf(direction,kind,outcome).joinToString(" · "){context.getString(it)})
+                        Text(context.getString(R.string.call_datetime_duration,
+                            DateFormat.getDateTimeInstance().format(Date(record.startedAt)),record.durationMs/1000))
+                    }
                 }
             }
+        }else{
+            LazyColumn(Modifier.heightIn(max=360.dp)){
+                items(messages,key={it.sender+":"+it.id}){m->
+                    Column{
+                        Text(m.sender.take(12)+" · "+DateFormat.getDateTimeInstance().format(Date(m.time)),style=MaterialTheme.typography.labelSmall)
+                        Text(m.body)
+                    }
+                }
+            }
+            Row{
+                TextButton(enabled=!busy&&page>0,onClick={page--}){Text(context.getString(R.string.ui_newer))}
+                TextButton(enabled=!busy&&page<5&&messages.size==50,onClick={page++}){Text(context.getString(R.string.ui_older))}
+            }
         }
-        Row{
-            TextButton(enabled=!loading&&!busy&&page>0,onClick={page--}){Text(context.getString(R.string.ui_newer))}
-            TextButton(enabled=!loading&&!busy&&page<5&&messages.size==50,onClick={page++}){Text(context.getString(R.string.ui_older))}
-            TextButton(enabled=!busy,onClick={deleting=true}){Text(context.getString(R.string.archive_delete))}
-        }
+        TextButton(enabled=!busy&&!loading,onClick={deleting=true}){Text(context.getString(R.string.archive_delete))}
     }
     if(deleting && archive!=null)AlertDialog(onDismissRequest={deleting=false},
         title={Text(context.getString(R.string.archive_group_delete_title))},text={Text(context.getString(R.string.archive_group_delete_note))},

@@ -249,4 +249,5 @@
     <string name="transfer_received_count">Stored parts: %1$d/%2$d</string>
     <string name="network_listener_error">Could not receive connections on this phone.</string>
     <string name="network_default_missing">No default network is currently observed. A direct local network may still be available.</string>
+    <string name="archive_calls_note">Direction is relative to the source device. This is historical data only; redial is unavailable.</string>
 </resources>
