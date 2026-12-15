@@ -88,4 +88,33 @@ class LargeFileWireTest {
             }
         } finally { context.deleteDatabase(db) }
     }
+
+    @Test fun nonProgressingProviderRollsBackOutgoingSnapshot() {
+        val db = "wire-stalled-" + UUID.randomUUID()
+        try {
+            LargeFileSendStore(context,a,{ it == b },db).use { sender ->
+                var reads = 0
+                val source = object : InputStream() {
+                    override fun read() = -1
+                    override fun read(out: ByteArray,off: Int,len: Int): Int {
+                        check(++reads <= 3) { "Read did not terminate" }
+                        if (reads == 1) {
+                            out.fill(7,off,off+len)
+                            return len
+                        }
+                        return 0
+                    }
+                }
+                val failure = runCatching {
+                    sender.stage(source,LargeFileCodec.CHUNK_SIZE.toLong()+1,"sample",null,b)
+                }.exceptionOrNull()
+                assertTrue(failure is IOException)
+                assertEquals(2,reads)
+                assertTrue(sender.list(b).isEmpty())
+                assertEquals(0L,sender.storedPayloadBytes())
+                val good = sender.stage(ByteArrayInputStream(bytes),bytes.size.toLong(),"valid",null,b)
+                assertEquals(FileSendState.STAGED,sender.progress(b,good.transferId)!!.state)
+            }
+        } finally { context.deleteDatabase(db) }
+    }
 }
