@@ -1,10 +1,10 @@
 """Local authenticated membership administration. No public HTTP listener."""
 from __future__ import annotations
 
-import json
 import re
 
-from device_api import BadRequest, DeviceApi, Response, _object
+from device_api import DeviceApi, Response
+from request_json import BadRequest, MAX_BODY, decode_object
 from directory import DeviceDirectory
 from membership import MembershipError
 
@@ -24,13 +24,10 @@ class AdminApi:
         token = DeviceApi._token(authorization)
         if token is None:
             return Response(401, {"error": "Not authorized"})
-        if not isinstance(body, bytes) or len(body) > 16 * 1024:
+        if not isinstance(body, bytes) or len(body) > MAX_BODY:
             return Response(400, {"error": "Invalid request"})
         try:
-            def reject_constant(_):
-                raise BadRequest("Invalid JSON")
-            data = json.loads(body.decode("utf-8"), object_pairs_hook=_object,
-                              parse_constant=reject_constant)
+            data = decode_object(body)
             with self.store._tx() as db:
                 actor_id = self.store._actor(db, token)["member_id"]
                 if path.endswith("/me"):
