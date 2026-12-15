@@ -212,3 +212,5 @@
 - Group archive Drive UI/transaction wiring authored; static resource references validated. Actual OAuth, Android build and provider integration pending.
 
 - Completed-file Drive UI source and 30 static resource checks passed. Actual Android build, Google authorization, provider transfers and restore not executed.
+
+- IdentityPolicyTest actual local `python -m unittest -v`: 3 tests passed, exact Git blobs `6a16e18f696295f874c57f54462a282069c5a233` and `ec353c47968ab6ade0bdea107dc5d561880ed4b9` verified after upload. Covers 5 valid values, 7 invalid values and 237 control/surrogate placements. New verification and local-service integration regressions authored only; no full backend, Android, physical or OAuth test claimed for this batch. Implementation head `3b46aafd3c1e48015888a076d6b070e7bd7fe550`.
