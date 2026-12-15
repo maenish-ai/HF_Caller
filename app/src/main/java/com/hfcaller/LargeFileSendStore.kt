@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import java.io.DataInputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
@@ -138,19 +137,21 @@ internal class LargeFileSendStore(
             require(records < MAX_RECORDS && reserved.second < MAX_ACTIVE &&
                 recipientCount < MAX_PER_RECIPIENT && size <= MAX_RESERVED - reserved.first)
             val whole = MessageDigest.getInstance("SHA-256")
-            val data = DataInputStream(input)
             val count = ((size + LargeFileCodec.CHUNK_SIZE - 1) / LargeFileCodec.CHUNK_SIZE).toInt()
             val hashes = ArrayList<String>(count)
             repeat(count) { index ->
-                val bytes = ByteArray(LargeFileCodec.chunkLength(size, index)).apply(data::readFully)
-                whole.update(bytes)
-                hashes.add(hex(digest(bytes)))
-                check(db.insertOrThrow("outgoing_parts", null, ContentValues().apply {
-                    put("recipient", recipient); put("transfer_id", id); put("part", index)
-                    put("bytes", protection.seal(bytes,"part",recipient,id,index.toString())); put("acked", 0)
-                }) != -1L)
+                val bytes = ExactTransferInput.read(input, LargeFileCodec.chunkLength(size, index), LargeFileCodec.CHUNK_SIZE)
+                try {
+                    whole.update(bytes)
+                    hashes.add(hex(digest(bytes)))
+                    check(db.insertOrThrow("outgoing_parts", null, ContentValues().apply {
+                        put("recipient", recipient); put("transfer_id", id); put("part", index)
+                        put("bytes", protection.seal(bytes,"part",recipient,id,index.toString())); put("acked", 0)
+                    }) != -1L)
+                } finally { bytes.fill(0) }
             }
-            require(data.read() == -1 && isPaired(recipient))
+            ExactTransferInput.requireEnd(input)
+            require(isPaired(recipient))
             val manifest = LargeFileManifest(id, localPin, recipient, AttachmentCodec.safeName(name),
                 AttachmentCodec.safeMime(mime), size, hex(whole.digest()), hashes.toList())
             val encoded = LargeFileCodec.encodeManifest(manifest)
@@ -200,7 +201,7 @@ internal class LargeFileSendStore(
             key(m.recipientPin,m.transferId) + index.toString()).use {
             require(it.moveToFirst()); partBytes(m.recipientPin,m.transferId,index,it.getBlob(0))
         }
-        return LargeFileCodec.encodeChunk(m,index,bytes,localPin)
+        return try { LargeFileCodec.encodeChunk(m,index,bytes,localPin) } finally { bytes.fill(0) }
     }
 
     /** No bytes before exact remote acceptance. Reload one missing part per negotiated request. */
