@@ -18,14 +18,18 @@ internal data class SmsChallenge(
     val phoneNumber: String,
     val expiresAtMillis: Long,
     val resendAfterMillis: Long
-)
+) {
+    override fun toString() = "SmsChallenge([redacted])"
+}
 
 internal data class PhoneSession(
     val phoneNumber: String,
     val accessToken: String,
     val refreshToken: String,
     val expiresAtMillis: Long
-)
+) {
+    override fun toString() = "PhoneSession([redacted])"
+}
 
 internal sealed interface VerificationResult {
     data class Active(val session: PhoneSession) : VerificationResult

@@ -14,6 +14,7 @@ import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -42,7 +43,8 @@ internal class DirectConnection(
     private val port: Int = CALLER_PORT,
     private val groups: GroupStore? = null,
     private val files: LargeFileRuntime? = null,
-    private val mediaContext: Context? = null
+    private val mediaContext: Context? = null,
+    private val requireForegroundReceiver: Boolean = false
 ) : Closeable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sockets = ConcurrentHashMap.newKeySet<SSLSocket>()
@@ -66,24 +68,56 @@ internal class DirectConnection(
     private val lock = Any()
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var closed = false
-    @Volatile private var accountEnabled = true
+    @Volatile private var accountGrant = AccountTrafficGrant.create(true,null,0,0)
+    private var expiryJob: Job? = null
+    fun isAccountTrafficAllowed(): Boolean =
+        accountGrant.permits(System.currentTimeMillis(),SystemClock.elapsedRealtime())
 
-    /** Local session logout stops new authenticated traffic and closes existing sockets.
-     * Manual pairing still works when the app's local/debug mode is explicitly active.
-     */
-    fun setAccountEnabled(enabled:Boolean) {
+    private val accountEnabled: Boolean
+        get() = isAccountTrafficAllowed() && (!requireForegroundReceiver || foreground)
+
+    private fun stopTrafficLocked() {
+        incoming.value?.answer?.complete(false)
+        incomingGroup.value?.answer?.complete(false)
+        conference.value?.close()
+        typingUntil.value=emptyMap()
+        sockets.forEach { runCatching{it.close()} }
+    }
+
+    /** A managed grant expires even when refresh or the UI is unavailable.
+     * Explicit local/debug mode and isolated transport tests may omit the expiry. */
+    fun setAccountEnabled(enabled:Boolean, expiresAtMillis:Long?=null) {
         synchronized(lock) {
-            accountEnabled=enabled
-            if(!enabled) {
-                incoming.value?.answer?.complete(false)
-                incomingGroup.value?.answer?.complete(false)
-                conference.value?.close()
-                typingUntil.value=emptyMap()
-                sockets.forEach { runCatching{it.close()} }
+            val next=AccountTrafficGrant.create(enabled,expiresAtMillis,System.currentTimeMillis(),
+                SystemClock.elapsedRealtime(),accountGrant)
+            if(next==accountGrant) {
+                if(!isAccountTrafficAllowed())stopTrafficLocked()
+                return
+            }
+            expiryJob?.cancel();expiryJob=null
+            accountGrant=next
+            if(!isAccountTrafficAllowed())stopTrafficLocked()
+            else if(next.monotonicDeadline!=null) {
+                expiryJob=scope.launch {
+                    while(accountGrant===next && !closed && isAccountTrafficAllowed()) {
+                        val remaining=next.monotonicDeadline-SystemClock.elapsedRealtime()
+                        delay(remaining.coerceIn(1L,15_000L))
+                    }
+                    synchronized(lock) {
+                        if(accountGrant===next && !isAccountTrafficAllowed())stopTrafficLocked()
+                    }
+                }
             }
         }
     }
+
     @Volatile var foreground = false
+        set(value) {
+            synchronized(lock) {
+                field=value
+                if(!value && requireForegroundReceiver)stopTrafficLocked()
+            }
+        }
     private var active: SSLSocket? = null
     private var activeVideo=false
     val conference=MutableStateFlow<GroupConference?>(null)
@@ -170,7 +204,7 @@ internal class DirectConnection(
                     while (!closed) {
                         val socket = server.accept() as SSLSocket
                         synchronized(lock) {
-                            if (closed || !connectionSlots.tryAcquire()) socket.close()
+                            if (closed || !accountEnabled || !connectionSlots.tryAcquire()) socket.close()
                             else {
                                 sockets.add(socket)
                                 scope.launch {
@@ -798,7 +832,9 @@ internal class DirectConnection(
         val input = DataInputStream(socket.inputStream)
         val output = DataOutputStream(socket.outputStream)
         require(input.readInt() == MAGIC)
-        when (val operation = input.readUnsignedByte()) {
+        val operation=input.readUnsignedByte()
+        require(accountEnabled && store.canCommunicate(pin))
+        when (operation) {
             TRANSFER, TRANSFER_FILES -> {
                 if (operation == TRANSFER_FILES) {
                     output.writeByte(ACCEPTED)
@@ -806,20 +842,22 @@ internal class DirectConnection(
                 }
                 val count = input.readInt()
                 require(count in 1..25)
+                var inserted=false
                 repeat(count) {
+                    require(accountEnabled && store.canCommunicate(pin))
                     val id = UUID.fromString(input.readUTF()).toString()
                     val kind = input.readUnsignedByte()
                     val size = input.readInt()
                     require(if (operation == TRANSFER_FILES) kind == FILE else kind == TEXT || kind == IMAGE)
                     require(validPayloadSize(kind, size))
                     val bytes = ByteArray(size).apply { input.readFully(this) }
-                    require(store.canCommunicate(pin))
-                    store.receive(pin, id, kind, bytes)
+                    require(accountEnabled && store.canCommunicate(pin))
+                    if(store.receiveInserted(pin,id,kind,bytes))inserted=true
                     output.writeByte(ACCEPTED)
                     output.flush()
                     refresh()
                 }
-                receivedMessages.tryEmit(peer)
+                if(inserted && accountEnabled)receivedMessages.tryEmit(peer)
             }
             TypingProtocol.OPERATION -> {
                 output.writeByte(TypingProtocol.VERSION);output.flush()
@@ -836,7 +874,10 @@ internal class DirectConnection(
                 refresh()
             }
             MessageMutationCodec.OPERATION -> {
-                MessageMutationCodec.receive(input,output){frame->store.receiveMutation(pin,identity.pin,frame)}
+                MessageMutationCodec.receive(input,output){frame->
+                    require(accountEnabled && store.canCommunicate(pin))
+                    store.receiveMutation(pin,identity.pin,frame)
+                }
                 refresh()
             }
             GroupRosterWire.OPERATION -> {

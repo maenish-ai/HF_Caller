@@ -16,7 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
 internal class PhoneSessionStore(context: Context) {
     private val preferences = context.getSharedPreferences("hfcaller_auth_v1", Context.MODE_PRIVATE)
 
-    fun save(session: PhoneSession) {
+    fun save(session: PhoneSession) = synchronized(keyLock) {
         require(PhoneSessionPolicy.isValid(session))
         val plain = JSONObject()
             .put("phoneNumber", session.phoneNumber)
@@ -26,15 +26,15 @@ internal class PhoneSessionStore(context: Context) {
             .toString().toByteArray(Charsets.UTF_8)
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key())
+            cipher.init(Cipher.ENCRYPT_MODE, key(create = !preferences.contains(SESSION_KEY)))
             val encrypted = cipher.doFinal(plain)
             try {
                 val packed = ByteBuffer.allocate(cipher.iv.size + encrypted.size)
                     .put(cipher.iv).put(encrypted).array()
                 try {
-                    preferences.edit()
+                    check(preferences.edit()
                         .putString(SESSION_KEY, Base64.encodeToString(packed, Base64.NO_WRAP))
-                        .apply()
+                        .commit()) { "Session persistence failed" }
                 } finally {
                     packed.fill(0)
                 }
@@ -46,7 +46,7 @@ internal class PhoneSessionStore(context: Context) {
         }
     }
 
-    fun load(): PhoneSession? {
+    fun load(): PhoneSession? = synchronized(keyLock) {
         val encoded = preferences.getString(SESSION_KEY, null) ?: return null
         return try {
             val packed = Base64.decode(encoded, Base64.NO_WRAP)
@@ -56,7 +56,7 @@ internal class PhoneSessionStore(context: Context) {
                 val encrypted = packed.copyOfRange(NONCE_BYTES, packed.size)
                 try {
                     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                    cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, nonce))
+                    cipher.init(Cipher.DECRYPT_MODE, key(create = false), GCMParameterSpec(128, nonce))
                     val plain = cipher.doFinal(encrypted)
                     try {
                         val json = JSONObject(String(plain, Charsets.UTF_8))
@@ -82,13 +82,14 @@ internal class PhoneSessionStore(context: Context) {
         }
     }
 
-    fun clear() {
+    fun clear() = synchronized(keyLock) {
         preferences.edit().remove(SESSION_KEY).apply()
     }
 
-    private fun key(): SecretKey {
+    private fun key(create: Boolean): SecretKey {
         val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         if (store.containsAlias(KEY_ALIAS)) return store.getKey(KEY_ALIAS, null) as SecretKey
+        check(create) { "Session key unavailable" }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(
@@ -104,6 +105,7 @@ internal class PhoneSessionStore(context: Context) {
     }
 
     companion object {
+        private val keyLock=Any()
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "hfcaller-phone-session-v1"
         private const val SESSION_KEY = "encrypted_session"

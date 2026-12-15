@@ -44,7 +44,10 @@ class ConnectionForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
+        val privacy=getSharedPreferences("hfcaller_privacy",MODE_PRIVATE)
+        if (intent?.action == ACTION_STOP)privacy.edit().putBoolean("receive_background",false).apply()
+        if (intent?.action == ACTION_STOP || !privacy.getBoolean("receive_background",true) || !connection.isAccountTrafficAllowed()) {
+            if(!MainActivity.isForeground)connection.foreground=false
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -91,6 +94,10 @@ class ConnectionForegroundService : Service() {
             retrying = true
             scope.launch {
                 while (isActive) {
+                    if(!connection.isAccountTrafficAllowed() || !privacy.getBoolean("receive_background",true)) {
+                        if(!MainActivity.isForeground)connection.foreground=false
+                        stopSelf();break
+                    }
                     if (!MainActivity.isForeground) connection.retryPending()
                     delay(15_000)
                 }
@@ -155,9 +162,11 @@ class ConnectionForegroundService : Service() {
         val notification = NotificationCompat.Builder(this, CALL_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle("مكالمة واردة")
-            .setContentText(if(getSharedPreferences("hfcaller_privacy",MODE_PRIVATE).getBoolean("device_lock",false))
-                "افتح التطبيق لعرض الإشعار" else "من " + peer.name)
+            .setContentText(if(hideNotificationNames())"افتح التطبيق لعرض الإشعار" else "من " + peer.name)
             .setContentIntent(pending)
+            .setPublicVersion(NotificationCompat.Builder(this,CALL_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.sym_action_call).setContentTitle("HF_Caller")
+                .setContentText("إشعار مكالمة").build())
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -203,6 +212,10 @@ class ConnectionForegroundService : Service() {
         }
     }
 
+    private fun hideNotificationNames():Boolean = getSharedPreferences("hfcaller_privacy",MODE_PRIVATE).let {
+        it.getBoolean("device_lock",false) || it.getBoolean("private_notifications",false)
+    }
+
     private fun showMessageNotification(peer: Peer) {
         val manager = NotificationManagerCompat.from(this)
         if (!manager.areNotificationsEnabled()) return
@@ -215,7 +228,7 @@ class ConnectionForegroundService : Service() {
         val notification = NotificationCompat.Builder(this, MESSAGE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_action_chat)
             .setContentTitle("رسالة جديدة")
-            .setContentText("من " + peer.name)
+            .setContentText(if(hideNotificationNames())"افتح التطبيق لعرض الإشعار" else "من " + peer.name)
             .setContentIntent(pending)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

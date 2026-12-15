@@ -61,6 +61,12 @@ private const val SESSION_REFRESH_RETRY_MS = 60 * 1000L
 class MainActivity : ComponentActivity() {
     private lateinit var sessionStore: PhoneSessionStore
     private val privacyPreferences by lazy { getSharedPreferences("hfcaller_privacy",MODE_PRIVATE) }
+    private var backgroundReceiving by mutableStateOf(true)
+    private var privateNotifications by mutableStateOf(false)
+    private val privacyListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs,key ->
+        if(key=="receive_background")backgroundReceiving=prefs.getBoolean(key,true)
+        if(key=="private_notifications")privateNotifications=prefs.getBoolean(key,false)
+    }
     private var lockEnabled by mutableStateOf(false)
     private var unlocked by mutableStateOf(false)
     private var lockError by mutableStateOf("")
@@ -120,10 +126,10 @@ class MainActivity : ComponentActivity() {
 
     private fun ensureBackgroundService() {
         val number = getSharedPreferences("profile", MODE_PRIVATE).getString("number", null) ?: return
-        val verified = sessionStore.load()?.phoneNumber == number
+        val verified = sessionStore.load()?.takeIf { it.phoneNumber == number }
         val localDebug = BuildConfig.DEBUG && PhoneServiceClient.configured() == null
-        runtime.connection.setAccountEnabled(verified || localDebug)
-        if ((verified || localDebug) && !ConnectionForegroundService.isRunning) {
+        runtime.connection.setAccountEnabled(verified != null || localDebug, if(localDebug)null else verified?.expiresAtMillis)
+        if (runtime.connection.isAccountTrafficAllowed() && backgroundReceiving && !ConnectionForegroundService.isRunning) {
             runCatching {
                 ContextCompat.startForegroundService(
                     this,
@@ -137,13 +143,16 @@ class MainActivity : ComponentActivity() {
         runtime.connection.setVideoForeground(false)
         if(lockEnabled)unlocked=false
         isForeground = false
-        if (!ConnectionForegroundService.isRunning) runtime.connection.foreground = false
+        if (!backgroundReceiving || !ConnectionForegroundService.isRunning) runtime.connection.foreground = false
         super.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sessionStore = PhoneSessionStore(applicationContext)
+        backgroundReceiving=privacyPreferences.getBoolean("receive_background",true)
+        privateNotifications=privacyPreferences.getBoolean("private_notifications",false)
+        privacyPreferences.registerOnSharedPreferenceChangeListener(privacyListener)
         lockEnabled=privacyPreferences.getBoolean("device_lock",false)
         unlocked=!lockEnabled
         if(lockEnabled)window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -170,10 +179,12 @@ class MainActivity : ComponentActivity() {
                 runtime.connection.setVideoForeground(isForeground && (!lockEnabled || unlocked))
             }
 
-            LaunchedEffect(ownNumber, session?.accessToken,logoutBusy) {
-                val backgroundReceivingEnabled = !logoutBusy && ownNumber != null &&
-                    (session?.phoneNumber == ownNumber || (BuildConfig.DEBUG && serviceClient == null))
-                runtime.connection.setAccountEnabled(backgroundReceivingEnabled)
+            LaunchedEffect(ownNumber, session?.accessToken,session?.expiresAtMillis,logoutBusy,backgroundReceiving) {
+                val localDebug=BuildConfig.DEBUG && serviceClient==null
+                val verified=session?.takeIf{it.phoneNumber==ownNumber}
+                val enabled=!logoutBusy && ownNumber!=null && (localDebug || verified!=null)
+                runtime.connection.setAccountEnabled(enabled,if(localDebug)null else verified?.expiresAtMillis)
+                val backgroundReceivingEnabled=backgroundReceiving && runtime.connection.isAccountTrafficAllowed()
                 val serviceIntent = Intent(this@MainActivity, ConnectionForegroundService::class.java)
                 when (BackgroundServicePolicy.action(backgroundReceivingEnabled, ConnectionForegroundService.isRunning)) {
                     BackgroundServiceAction.START -> {
@@ -316,6 +327,14 @@ class MainActivity : ComponentActivity() {
                                     if(lockEnabled)TextButton(onClick={unlocked=false}){Text("قفل الآن")}
                                     if(currentSession!=null)TextButton(onClick={logoutConfirm=true}){Text("خروج")}
                                 }
+                                Row {
+                                    TextButton(onClick={privacyPreferences.edit().putBoolean("receive_background",!backgroundReceiving).apply()}) {
+                                        Text(if(backgroundReceiving)"إيقاف الاستقبال بالخلفية" else "تشغيل الاستقبال بالخلفية")
+                                    }
+                                    TextButton(onClick={privacyPreferences.edit().putBoolean("private_notifications",!privateNotifications).apply()}) {
+                                        Text(if(privateNotifications)"إخفاء أسماء الإشعارات: مفعّل" else "إخفاء أسماء الإشعارات: معطّل")
+                                    }
+                                }
                                 if(logoutConfirm && currentSession!=null) androidx.compose.material3.AlertDialog(
                                     onDismissRequest={logoutConfirm=false},title={Text("إنهاء الجلسة؟")},
                                     text={Text("سيُلغى نشر هذا الهاتف إن أمكن، وتُنهى الجلسة محلياً. تبقى المحادثات على الهاتف لحسابك نفسه. إذا تعذّر الاتصال قد تبقى جلسة الخدمة حتى تنتهي.")},
@@ -378,6 +397,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        privacyPreferences.unregisterOnSharedPreferenceChangeListener(privacyListener)
+        super.onDestroy()
     }
 
     @Composable

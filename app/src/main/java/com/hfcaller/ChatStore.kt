@@ -712,6 +712,11 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     }
 
     fun receive(pin: String, id: String, kind: Int, bytes: ByteArray) {
+        receiveInserted(pin,id,kind,bytes)
+    }
+
+    /** Exact retries and retained deletion witnesses ACK normally without another notification. */
+    fun receiveInserted(pin: String, id: String, kind: Int, bytes: ByteArray): Boolean {
         require(pin.matches(Regex("[0-9a-f]{64}")))
         require(UUID.fromString(id).toString()==id)
         requireValidPayload(kind, bytes)
@@ -733,7 +738,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             if(tombstone!=null) {
                 require(tombstone.first==kind && MessageDigest.isEqual(tombstone.second,digest(bytes)))
                 db.setTransactionSuccessful()
-                return
+                return false
             }
             val inserted = db.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_IGNORE)
             if (inserted == -1L) {
@@ -750,6 +755,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 db.execSQL("UPDATE conversation_state SET unread=min(unread+1,9999) WHERE peer=?",arrayOf(pin))
             }
             db.setTransactionSuccessful()
+            return inserted != -1L
         } finally {
             db.endTransaction()
         }
