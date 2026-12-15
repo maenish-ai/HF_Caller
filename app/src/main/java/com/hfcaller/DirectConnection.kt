@@ -344,7 +344,12 @@ internal class DirectConnection(
     fun send(peer: Peer) = send(peer, automatic = false)
 
     private fun send(peer: Peer, automatic: Boolean) {
-        if (closed || !accountEnabled || !sending.add(peer.pin)) return
+        if(closed)return
+        if(!accountEnabled) {
+            if(!automatic)status.value="الاتصال المباشر غير متاح حالياً. تبقى الرسائل المعلّقة محفوظة."
+            return
+        }
+        if(!sending.add(peer.pin))return
         scope.launch {
             try {
                 if (automatic && retryStates[peer.pin]?.canRetry(SystemClock.elapsedRealtime()) == false) return@launch
@@ -852,7 +857,7 @@ internal class DirectConnection(
                 }
                 val count = input.readInt()
                 require(count in 1..25)
-                var inserted=false
+                var notified=false
                 repeat(count) {
                     require(accountEnabled && store.canCommunicate(pin))
                     val id = UUID.fromString(input.readUTF()).toString()
@@ -862,12 +867,14 @@ internal class DirectConnection(
                     require(validPayloadSize(kind, size))
                     val bytes = ByteArray(size).apply { input.readFully(this) }
                     require(accountEnabled && store.canCommunicate(pin))
-                    if(store.receiveInserted(pin,id,kind,bytes))inserted=true
+                    val inserted=store.receiveInserted(pin,id,kind,bytes)
+                    if(inserted && !notified && accountEnabled){
+                        receivedMessages.tryEmit(peer);notified=true
+                    }
                     output.writeByte(ACCEPTED)
                     output.flush()
                     refresh()
                 }
-                if(inserted && accountEnabled)receivedMessages.tryEmit(peer)
             }
             TypingProtocol.OPERATION -> {
                 output.writeByte(TypingProtocol.VERSION);output.flush()

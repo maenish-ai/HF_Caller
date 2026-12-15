@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -117,8 +118,8 @@ class ConnectionForegroundService : Service() {
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle("HF_Caller")
             .setContentText(
-                if (activeCall) "مكالمة نشطة"
-                else "الاستقبال المباشر للمكالمات والرسائل يعمل"
+                if (activeCall) getString(R.string.notification_active_call)
+                else getString(R.string.notification_receiving)
             )
             .setContentIntent(openPending)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -134,7 +135,7 @@ class ConnectionForegroundService : Service() {
             )
             builder.addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                "إيقاف استقبال المكالمات",
+                getString(R.string.notification_stop_receiving),
                 stopPending
             )
         }
@@ -150,7 +151,7 @@ class ConnectionForegroundService : Service() {
     }
 
     private fun showIncomingCallNotification(peer: Peer?) {
-        if (peer == null) return
+        if (peer == null || !connection.isAccountTrafficAllowed()) return
         val manager = NotificationManagerCompat.from(this)
         if (!manager.areNotificationsEnabled()) return
         val openApp = Intent(this, MainActivity::class.java).apply {
@@ -161,12 +162,12 @@ class ConnectionForegroundService : Service() {
         )
         val notification = NotificationCompat.Builder(this, CALL_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_action_call)
-            .setContentTitle("مكالمة واردة")
-            .setContentText(if(hideNotificationNames())"افتح التطبيق لعرض الإشعار" else "من " + peer.name)
+            .setContentTitle(getString(R.string.notification_incoming_call))
+            .setContentText(if(hideNotificationNames())getString(R.string.notification_private) else getString(R.string.notification_from,peer.name))
             .setContentIntent(pending)
             .setPublicVersion(NotificationCompat.Builder(this,CALL_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.sym_action_call).setContentTitle("HF_Caller")
-                .setContentText("إشعار مكالمة").build())
+                .setContentText(getString(R.string.notification_public_call)).build())
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -184,28 +185,28 @@ class ConnectionForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "اتصال HF_Caller بالخلفية",
+                getString(R.string.channel_background),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "حالة الاتصال المباشر في الخلفية"
+                description = getString(R.string.channel_background_description)
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
             val callChannel = NotificationChannel(
                 CALL_CHANNEL_ID,
-                "مكالمات HF_Caller الواردة",
+                getString(R.string.channel_calls),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "تنبيهات المكالمات الواردة"
+                description = getString(R.string.channel_calls_description)
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(callChannel)
             val messageChannel = NotificationChannel(
                 MESSAGE_CHANNEL_ID,
-                "رسائل HF_Caller",
+                getString(R.string.channel_messages),
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "تنبيهات الرسائل الواردة"
+                description = getString(R.string.channel_messages_description)
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(messageChannel)
@@ -217,6 +218,7 @@ class ConnectionForegroundService : Service() {
     }
 
     private fun showMessageNotification(peer: Peer) {
+        if(!connection.isAccountTrafficAllowed())return
         val manager = NotificationManagerCompat.from(this)
         if (!manager.areNotificationsEnabled()) return
         val openApp = Intent(this, MainActivity::class.java).apply {
@@ -227,15 +229,15 @@ class ConnectionForegroundService : Service() {
         )
         val notification = NotificationCompat.Builder(this, MESSAGE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_action_chat)
-            .setContentTitle("رسالة جديدة")
-            .setContentText(if(hideNotificationNames())"افتح التطبيق لعرض الإشعار" else "من " + peer.name)
+            .setContentTitle(getString(R.string.notification_new_message))
+            .setContentText(if(hideNotificationNames())getString(R.string.notification_private) else getString(R.string.notification_from,peer.name))
             .setContentIntent(pending)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(NotificationCompat.Builder(this,MESSAGE_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.sym_action_chat).setContentTitle("HF_Caller")
-                .setContentText("إشعار جديد").build())
+                .setContentText(getString(R.string.notification_public_message)).build())
             .setGroup(MESSAGE_NOTIFICATION_GROUP)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
@@ -267,6 +269,7 @@ class ConnectionForegroundService : Service() {
         if (!MainActivity.isForeground) connection.foreground = false
         releaseWakeLock()
         NotificationManagerCompat.from(this).cancel(CALL_NOTIFICATION_ID)
+        if(!connection.isAccountTrafficAllowed())clearPeerNotifications(this)
         scope.cancel()
         super.onDestroy()
     }
@@ -277,6 +280,17 @@ class ConnectionForegroundService : Service() {
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        /** Remove previously posted peer labels when privacy is enabled or a session ends.
+         * Never cancel the receiver's required foreground service notification. */
+        internal fun clearPeerNotifications(context:Context) {
+            runCatching {
+                val manager=requireNotNull(context.getSystemService(NotificationManager::class.java))
+                manager.activeNotifications.filter {
+                    it.notification.channelId in setOf(CALL_CHANNEL_ID,MESSAGE_CHANNEL_ID)
+                }.forEach { manager.cancel(it.tag,it.id) }
+            }
+        }
 
         private const val CHANNEL_ID = "hfcaller_background"
         private const val CALL_CHANNEL_ID = "hfcaller_incoming_calls"

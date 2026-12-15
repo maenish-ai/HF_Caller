@@ -1,4 +1,24 @@
 <resources>
     <string name="app_name">HF_Caller</string>
     <color name="icon_background">#102037</color>
+    <string name="notification_active_call">مكالمة نشطة</string>
+    <string name="notification_receiving">الاستقبال المباشر للمكالمات والرسائل يعمل</string>
+    <string name="notification_stop_receiving">إيقاف الاستقبال بالخلفية</string>
+    <string name="notification_incoming_call">مكالمة واردة</string>
+    <string name="notification_new_message">رسالة جديدة</string>
+    <string name="notification_private">افتح التطبيق لعرض الإشعار</string>
+    <string name="notification_from">من %1$s</string>
+    <string name="notification_public_call">إشعار مكالمة</string>
+    <string name="notification_public_message">إشعار جديد</string>
+    <string name="channel_background">اتصال HF_Caller بالخلفية</string>
+    <string name="channel_background_description">حالة الاتصال المباشر في الخلفية</string>
+    <string name="channel_calls">مكالمات HF_Caller الواردة</string>
+    <string name="channel_calls_description">تنبيهات المكالمات الواردة</string>
+    <string name="channel_messages">رسائل HF_Caller</string>
+    <string name="channel_messages_description">تنبيهات الرسائل الواردة</string>
+    <string name="background_enable">تشغيل الاستقبال بالخلفية</string>
+    <string name="background_disable">إيقاف الاستقبال بالخلفية</string>
+    <string name="privacy_names_on">إخفاء أسماء الإشعارات: مفعّل</string>
+    <string name="privacy_names_off">إخفاء أسماء الإشعارات: معطّل</string>
+    <string name="account_expired">انتهت صلاحية جلسة الحساب. يبقى السجل المحلي متاحاً؛ يتوقف الاتصال المباشر حتى تجديد الجلسة.</string>
 </resources>

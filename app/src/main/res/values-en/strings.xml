@@ -1,0 +1,22 @@
+<resources>
+    <string name="notification_active_call">Active call</string>
+    <string name="notification_receiving">Direct call and message receiving is active</string>
+    <string name="notification_stop_receiving">Stop background receiving</string>
+    <string name="notification_incoming_call">Incoming call</string>
+    <string name="notification_new_message">New message</string>
+    <string name="notification_private">Open the app to view the notification</string>
+    <string name="notification_from">From %1$s</string>
+    <string name="notification_public_call">Call notification</string>
+    <string name="notification_public_message">New notification</string>
+    <string name="channel_background">HF_Caller background connection</string>
+    <string name="channel_background_description">Direct connection status in the background</string>
+    <string name="channel_calls">HF_Caller incoming calls</string>
+    <string name="channel_calls_description">Incoming call alerts</string>
+    <string name="channel_messages">HF_Caller messages</string>
+    <string name="channel_messages_description">Incoming message alerts</string>
+    <string name="background_enable">Enable background receiving</string>
+    <string name="background_disable">Disable background receiving</string>
+    <string name="privacy_names_on">Hide notification names: on</string>
+    <string name="privacy_names_off">Hide notification names: off</string>
+    <string name="account_expired">Your account session expired. Local history is still available; direct communication stops until the session is renewed.</string>
+</resources>

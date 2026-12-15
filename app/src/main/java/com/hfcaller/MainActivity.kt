@@ -66,6 +66,8 @@ class MainActivity : ComponentActivity() {
     private val privacyListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs,key ->
         if(key=="receive_background")backgroundReceiving=prefs.getBoolean(key,true)
         if(key=="private_notifications")privateNotifications=prefs.getBoolean(key,false)
+        if((key=="private_notifications" || key=="device_lock") && prefs.getBoolean(key,false))
+            ConnectionForegroundService.clearPeerNotifications(this@MainActivity)
     }
     private var lockEnabled by mutableStateOf(false)
     private var unlocked by mutableStateOf(false)
@@ -174,6 +176,9 @@ class MainActivity : ComponentActivity() {
             var logoutBusy by remember { mutableStateOf(false) }
             var logoutConfirm by remember { mutableStateOf(false) }
             var logoutStatus by remember { mutableStateOf("") }
+            var managedExpired by remember(session?.accessToken,session?.expiresAtMillis) {
+                mutableStateOf(session?.expiresAtMillis?.let{it<=System.currentTimeMillis()}==true)
+            }
             val accountScope=rememberCoroutineScope()
             LaunchedEffect(lockEnabled,unlocked) {
                 runtime.connection.setVideoForeground(isForeground && (!lockEnabled || unlocked))
@@ -202,6 +207,14 @@ class MainActivity : ComponentActivity() {
                     }
                     BackgroundServiceAction.KEEP -> Unit
                     BackgroundServiceAction.STOP -> stopService(serviceIntent)
+                }
+            }
+
+            LaunchedEffect(session?.accessToken,session?.expiresAtMillis,serviceClient,logoutBusy) {
+                if(session==null || serviceClient==null || logoutBusy)return@LaunchedEffect
+                while(true) {
+                    managedExpired=!runtime.connection.isAccountTrafficAllowed()
+                    delay(5_000)
                 }
             }
 
@@ -280,6 +293,7 @@ class MainActivity : ComponentActivity() {
                                 return@Column
                             }
                             if(logoutStatus.isNotBlank())Text(logoutStatus)
+                            if(managedExpired && !logoutBusy)Text(getString(R.string.account_expired),color=MaterialTheme.colorScheme.error)
                             if(logoutBusy) {
                                 Text("جارٍ إنهاء الجلسة…")
                                 return@Column
@@ -329,10 +343,10 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Row {
                                     TextButton(onClick={privacyPreferences.edit().putBoolean("receive_background",!backgroundReceiving).apply()}) {
-                                        Text(if(backgroundReceiving)"إيقاف الاستقبال بالخلفية" else "تشغيل الاستقبال بالخلفية")
+                                        Text(getString(if(backgroundReceiving)R.string.background_disable else R.string.background_enable))
                                     }
                                     TextButton(onClick={privacyPreferences.edit().putBoolean("private_notifications",!privateNotifications).apply()}) {
-                                        Text(if(privateNotifications)"إخفاء أسماء الإشعارات: مفعّل" else "إخفاء أسماء الإشعارات: معطّل")
+                                        Text(getString(if(privateNotifications)R.string.privacy_names_on else R.string.privacy_names_off))
                                     }
                                 }
                                 if(logoutConfirm && currentSession!=null) androidx.compose.material3.AlertDialog(
@@ -341,6 +355,7 @@ class MainActivity : ComponentActivity() {
                                     confirmButton={TextButton(onClick={
                                         logoutConfirm=false;logoutBusy=true
                                         runtime.connection.setAccountEnabled(false)
+                                        ConnectionForegroundService.clearPeerNotifications(this@MainActivity)
                                         stopService(Intent(this@MainActivity,ConnectionForegroundService::class.java))
                                         accountScope.launch {
                                             var revoked=false;var unpublished=false
