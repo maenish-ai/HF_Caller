@@ -30,7 +30,53 @@ internal data class MessageCursor(val id: String, val outgoing: Boolean, val tim
     constructor(message: Message) : this(message.id, message.outgoing, message.time)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 9) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 10) {
+    private val protection=LocalRecordCipher("chat:"+name)
+    override fun onConfigure(db:SQLiteDatabase){
+        super.onConfigure(db)
+        db.rawQuery("PRAGMA secure_delete=ON",null).use{check(it.moveToFirst() && it.getInt(0)==1)}
+    }
+    override fun onOpen(db:SQLiteDatabase){
+        super.onOpen(db)
+        val exists=db.rawQuery("""SELECT EXISTS(SELECT 1 FROM messages) OR EXISTS(SELECT 1 FROM drafts)
+            OR EXISTS(SELECT 1 FROM message_mutations)""",null).use{check(it.moveToFirst());it.getInt(0)!=0}
+        if(exists)protection.requireExistingKey()
+    }
+    private fun protectMessage(pin:String,outgoing:Boolean,id:String,kind:Int,bytes:ByteArray)=
+        protection.seal(bytes,"message",pin,outgoing.toString(),id,kind.toString())
+    private fun clearMessage(pin:String,outgoing:Boolean,id:String,kind:Int,bytes:ByteArray)=
+        protection.open(bytes,"message",pin,outgoing.toString(),id,kind.toString())
+    private fun protectMutation(pin:String,outgoing:Boolean,id:String,bytes:ByteArray)=
+        protection.seal(bytes,"mutation",pin,outgoing.toString(),id)
+    private fun clearMutation(pin:String,outgoing:Boolean,id:String,bytes:ByteArray)=
+        protection.open(bytes,"mutation",pin,outgoing.toString(),id)
+
+    private data class MigrationRow(val row:Long,val pin:String,val outgoing:Boolean,val id:String,val kind:Int,val bytes:ByteArray)
+    private fun migrateEncryptedContent(db:SQLiteDatabase){
+        // SQLiteOpenHelper wraps upgrade in a transaction. Bounded, stable row iteration.
+        for(table in listOf("messages","message_mutations","drafts")){
+            var last=Long.MIN_VALUE
+            val column=if(table=="messages")"bytes" else "body"
+            val select=when(table){
+                "messages"->"rowid,peer,outgoing,id,kind,bytes"
+                "message_mutations"->"rowid,peer,outgoing,id,0,body"
+                else->"rowid,peer,0,'',0,body"
+            }
+            while(true){
+                val row=db.rawQuery("SELECT $select FROM $table WHERE rowid>? ORDER BY rowid LIMIT 1",arrayOf(last.toString())).use{c->
+                    if(!c.moveToFirst())null else MigrationRow(c.getLong(0),c.getString(1),c.getInt(2)!=0,c.getString(3),c.getInt(4),
+                        if(table=="drafts")c.getString(5).toByteArray(Charsets.UTF_8)else c.getBlob(5))
+                }?:break
+                val encrypted=when(table){
+                    "messages"->protectMessage(row.pin,row.outgoing,row.id,row.kind,row.bytes)
+                    "message_mutations"->protectMutation(row.pin,row.outgoing,row.id,row.bytes)
+                    else->protection.seal(row.bytes,"draft",row.pin)
+                }
+                check(db.update(table,ContentValues().apply{put(column,encrypted)},"rowid=?",arrayOf(row.row.toString()))==1)
+                last=row.row
+            }
+        }
+    }
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE peers (number TEXT PRIMARY KEY, pin TEXT UNIQUE NOT NULL, invitation TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE messages (
@@ -121,6 +167,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         if (previous < 7) createMessageSignals(db)
         if (previous < 8) createHistoricalMessages(db)
         if (previous < 9) createRetention(db)
+        if (previous < 10) migrateEncryptedContent(db)
     }
 
     private fun createRetention(db:SQLiteDatabase){
@@ -386,7 +433,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     private fun mutation(db: SQLiteDatabase,pin: String,outgoing: Boolean,id: String): MutationRow? =
         db.rawQuery("SELECT revision,action,body,base_digest,frame_digest,pending FROM message_mutations WHERE peer=? AND outgoing=? AND id=?",
             arrayOf(pin,if(outgoing)"1" else "0",id)).use {
-            if(it.moveToFirst())MutationRow(it.getLong(0),it.getInt(1),it.getBlob(2),it.getBlob(3),it.getBlob(4),it.getInt(5)!=0)
+            if(it.moveToFirst())MutationRow(it.getLong(0),it.getInt(1),clearMutation(pin,outgoing,id,it.getBlob(2)),it.getBlob(3),it.getBlob(4),it.getInt(5)!=0)
             else null
         }
     private fun effective(db: SQLiteDatabase,pin:String,outgoing:Boolean,id:String,original:ByteArray):ByteArray =
@@ -399,7 +446,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         }
         check(db.insertWithOnConflict("message_mutations",null,ContentValues().apply {
             put("peer",pin);put("outgoing",if(outgoing)1 else 0);put("id",m.id)
-            put("revision",m.revision);put("action",m.action);put("body",if(retainBody)m.body else ByteArray(0))
+            put("revision",m.revision);put("action",m.action);put("body",protectMutation(pin,outgoing,m.id,if(retainBody)m.body else ByteArray(0)))
             put("base_digest",m.baseDigest);put("frame_digest",digest(frame));put("pending",if(pending)1 else 0)
         },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
     }
@@ -414,7 +461,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             val original=db.rawQuery("SELECT kind,bytes,delivered FROM messages WHERE peer=? AND outgoing=1 AND id=?",
                 arrayOf(message.peer,message.id)).use {
                 require(it.moveToFirst() && it.getInt(2)!=0)
-                it.getInt(0) to it.getBlob(1)
+                it.getInt(0) to clearMessage(message.peer,true,message.id,it.getInt(0),it.getBlob(1))
             }
             require(original.first==message.kind &&
                 effective(db,message.peer,true,message.id,original.second).contentEquals(message.bytes))
@@ -446,7 +493,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             require(old?.action!=MessageMutation.DELETE && packet.revision==(old?.revision?:0L)+1L)
             val original=db.rawQuery("SELECT kind,bytes,time FROM messages WHERE peer=? AND outgoing=0 AND id=?",
                 arrayOf(pin,packet.id)).use {
-                if(it.moveToFirst())Message(packet.id,pin,it.getInt(0),it.getBlob(1),false,true,it.getLong(2))
+                if(it.moveToFirst())Message(packet.id,pin,it.getInt(0),clearMessage(pin,false,packet.id,it.getInt(0),it.getBlob(1)),false,true,it.getLong(2))
                 else null
             }
             val tombstone=deleted(db,pin,false,packet.id)
@@ -471,7 +518,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 AND h.outgoing=1) ORDER BY rowid LIMIT 25""",arrayOf(pin)).use { cursor ->
             buildList {
                 while(cursor.moveToNext()) {
-                    val packet=MessageMutation(cursor.getString(0),cursor.getLong(1),cursor.getInt(2),cursor.getBlob(3),cursor.getBlob(4))
+                    val packet=MessageMutation(cursor.getString(0),cursor.getLong(1),cursor.getInt(2),cursor.getBlob(3),
+                        clearMutation(pin,true,cursor.getString(0),cursor.getBlob(4)))
                     val frame=MessageMutationCodec.encode(packet,localPin,pin)
                     require(MessageDigest.isEqual(digest(frame),cursor.getBlob(5)))
                     add(packet.id to frame)
@@ -506,7 +554,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             val args=arrayOf(message.peer,if(message.outgoing)"1" else "0",message.id)
             val existing=db.rawQuery("SELECT kind,bytes FROM messages WHERE peer=? AND outgoing=? AND id=?",args).use {
                 require(it.moveToFirst())
-                it.getInt(0) to it.getBlob(1)
+                it.getInt(0) to clearMessage(message.peer,message.outgoing,message.id,it.getInt(0),it.getBlob(1))
             }
             require(existing.first==message.kind && effective(db,message.peer,message.outgoing,message.id,existing.second).contentEquals(message.bytes))
             require(mutation(db,message.peer,message.outgoing,message.id)?.pending!=true) { "Wait for pending edit" }
@@ -526,7 +574,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             // Do not retain reactions/replies containing content after deleting the message.
             db.delete("message_signals","peer=? AND id=? AND "+(if(message.outgoing)"author!=?" else "author=?"),
                 arrayOf(message.peer,message.id,message.peer))
-            db.update("message_mutations",ContentValues().apply { put("body",ByteArray(0)) },
+            db.update("message_mutations",ContentValues().apply { put("body",protectMutation(message.peer,message.outgoing,message.id,ByteArray(0))) },
                 "peer=? AND outgoing=? AND id=?",args)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
@@ -539,7 +587,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         try {
             val args=arrayOf(message.peer,if(message.outgoing)"1" else "0",message.id)
             val original=db.rawQuery("SELECT kind,bytes FROM messages WHERE peer=? AND outgoing=? AND id=?",args).use {
-                require(it.moveToFirst());it.getInt(0) to it.getBlob(1)
+                require(it.moveToFirst());it.getInt(0) to clearMessage(message.peer,message.outgoing,message.id,it.getInt(0),it.getBlob(1))
             }
             val visible=effective(db,message.peer,message.outgoing,message.id,original.second)
             require(original.first==message.kind && visible.contentEquals(message.bytes))
@@ -569,7 +617,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
 
     fun draft(pin: String): String = readableDatabase.rawQuery(
         "SELECT body FROM drafts WHERE peer = ?", arrayOf(pin)
-    ).use { if (it.moveToFirst()) it.getString(0) else "" }
+    ).use { if (it.moveToFirst()) protection.open(it.getBlob(0),"draft",pin).toString(Charsets.UTF_8) else "" }
 
     fun saveDraft(pin: String, body: String) {
         require(pin.matches(Regex("[0-9a-f]{64}")))
@@ -580,7 +628,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         } else {
             db.insertWithOnConflict("drafts", null, ContentValues().apply {
                 put("peer", pin)
-                put("body", body)
+                put("body", protection.seal(body.toByteArray(Charsets.UTF_8),"draft",pin))
             }, SQLiteDatabase.CONFLICT_REPLACE).also { check(it != -1L) }
         }
     }
@@ -671,7 +719,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             put("id", id)
             put("peer", pin)
             put("kind", kind)
-            put("bytes", bytes)
+            put("bytes", protectMessage(pin,false,id,kind,bytes))
             put("outgoing", false)
             put("delivered", true)
             put("time", System.currentTimeMillis())
@@ -692,7 +740,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                     "SELECT kind, bytes FROM messages WHERE peer = ? AND outgoing = 0 AND id = ?",
                     arrayOf(pin, id)
                 ).use { cursor ->
-                    cursor.moveToFirst() && cursor.getInt(0) == kind && cursor.getBlob(1).contentEquals(bytes)
+                    cursor.moveToFirst() && cursor.getInt(0) == kind && clearMessage(pin,false,id,kind,cursor.getBlob(1)).contentEquals(bytes)
                 }
                 require(matchesStoredMessage) { "Conflicting payload for an existing message ID" }
             } else {
@@ -711,7 +759,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             put("id", message.id)
             put("peer", message.peer)
             put("kind", message.kind)
-            put("bytes", message.bytes)
+            put("bytes", protectMessage(message.peer,message.outgoing,message.id,message.kind,message.bytes))
             put("outgoing", message.outgoing)
             put("delivered", message.delivered)
             put("time", message.time)
@@ -752,16 +800,41 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             if (before.outgoing) "1" else "0", before.id)
     ).asReversed()
 
-    /** Literal, peer-scoped text search; no image decoding and no SQL wildcard interpretation. */
+    /** Literal search over decrypted text; never indexes plaintext in SQLite.
+     * Bound memory and return count; page newest-first until 50 matches or end.
+     */
     fun searchMessages(pin: String, term: String): List<Message> {
-        val needle = term.trim()
+        val needle=term.trim()
         require(needle.length in 1..200)
-        return query(
-            """WHERE peer = ? AND kind = 1 AND instr(lower(CAST(coalesce(
-                (SELECT body FROM message_mutations m WHERE m.peer=messages.peer AND m.outgoing=messages.outgoing
-                    AND m.id=messages.id AND m.action=1), bytes) AS TEXT)), lower(?)) > 0 ORDER BY time DESC, rowid DESC LIMIT 50""",
-            arrayOf(pin, needle)
-        ).asReversed()
+        val db=readableDatabase
+        db.beginTransaction()
+        try{
+            val matches=ArrayList<Message>(50)
+            var time=Long.MAX_VALUE
+            var row=Long.MAX_VALUE
+            while(matches.size<50){
+                var scanned=0
+                db.rawQuery("""SELECT rowid,id,kind,bytes,outgoing,delivered,time FROM messages
+                    WHERE peer=? AND kind=1 AND (time<? OR (time=? AND rowid<?))
+                    ORDER BY time DESC,rowid DESC LIMIT 64""",
+                    arrayOf(pin,time.toString(),time.toString(),row.toString())).use{c->
+                    while(matches.size<50 && c.moveToNext()){
+                        scanned++;row=c.getLong(0);time=c.getLong(6)
+                        val id=c.getString(1);val outgoing=c.getInt(4)!=0
+                        val change=mutation(db,pin,outgoing,id)
+                        val bytes=change?.takeIf{it.action==MessageMutation.EDIT}?.body
+                            ?:clearMessage(pin,outgoing,id,c.getInt(2),c.getBlob(3))
+                        if(bytes.toString(Charsets.UTF_8).contains(needle,ignoreCase=true)){
+                            matches.add(Message(id,pin,c.getInt(2),bytes,outgoing,c.getInt(5)!=0,time,
+                                change?.action==MessageMutation.EDIT,change?.pending==true,isHistorical(db,pin,outgoing,id)))
+                        }
+                    }
+                }
+                if(scanned<64)break
+            }
+            db.setTransactionSuccessful()
+            return matches.asReversed()
+        }finally{db.endTransaction()}
     }
 
     fun pendingPeerPins(): Set<String> = readableDatabase.rawQuery(
@@ -805,7 +878,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                     val id=c.getString(0);val pin=c.getString(1);val outgoing=c.getInt(4)!=0
                     output.writeByte(2);output.writeUTF(id);output.writeUTF(pin);output.writeByte(c.getInt(2))
                     output.writeBoolean(outgoing);output.writeBoolean(c.getInt(5)!=0);output.writeLong(c.getLong(6))
-                    val bytes=c.getBlob(3);output.writeInt(bytes.size);output.write(bytes)
+                    val bytes=clearMessage(pin,outgoing,id,c.getInt(2),c.getBlob(3));output.writeInt(bytes.size);output.write(bytes)
                     output.writeBoolean(isHistorical(db,pin,outgoing,id))
                 }
             }
@@ -817,7 +890,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 while(c.moveToNext()){
                     output.writeByte(4);output.writeUTF(c.getString(0));output.writeBoolean(c.getInt(1)!=0)
                     output.writeUTF(c.getString(2));output.writeLong(c.getLong(3));output.writeByte(c.getInt(4))
-                    val body=c.getBlob(5);output.writeInt(body.size);output.write(body)
+                    val body=clearMutation(c.getString(0),c.getInt(1)!=0,c.getString(2),c.getBlob(5));output.writeInt(body.size);output.write(body)
                     output.write(c.getBlob(6));output.write(c.getBlob(7));output.writeBoolean(c.getInt(8)!=0)
                 }
             }
@@ -857,7 +930,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                                 // An authenticated archive cannot delete an unrelated live message on a different identity.
                                 require(sameIdentity || original.historical)
                                 val originalBytes=db.rawQuery("SELECT bytes FROM messages WHERE peer=? AND outgoing=? AND id=?",
-                                    arrayOf(pin,if(outgoing)"1" else "0",id)).use{check(it.moveToFirst());it.getBlob(0)}
+                                    arrayOf(pin,if(outgoing)"1" else "0",id)).use{check(it.moveToFirst());clearMessage(pin,outgoing,id,kind,it.getBlob(0))}
                                 require(original.kind==kind&&MessageDigest.isEqual(digest(originalBytes),hash))
                                 deleteLocal(original)
                             }else{
@@ -887,7 +960,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                             if(archived)historical(db,pin,outgoing,id)
                         }else {
                             val existing=db.rawQuery("SELECT kind,bytes FROM messages WHERE peer=? AND id=? AND outgoing=?",
-                                arrayOf(pin,id,if(outgoing)"1" else "0")).use{check(it.moveToFirst());it.getInt(0) to it.getBlob(1)}
+                                arrayOf(pin,id,if(outgoing)"1" else "0")).use{check(it.moveToFirst());it.getInt(0) to clearMessage(pin,outgoing,id,it.getInt(0),it.getBlob(1))}
                             require(existing.first==kind&&existing.second.contentEquals(bytes))
                         }
                     }
@@ -906,7 +979,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                         if(exists){
                             require(sameIdentity||isHistorical(db,pin,outgoing,id))
                             val original=db.rawQuery("SELECT kind,bytes FROM messages WHERE peer=? AND id=? AND outgoing=?",
-                                arrayOf(pin,id,if(outgoing)"1" else "0")).use{check(it.moveToFirst());it.getInt(0) to it.getBlob(1)}
+                                arrayOf(pin,id,if(outgoing)"1" else "0")).use{check(it.moveToFirst());it.getInt(0) to clearMessage(pin,outgoing,id,it.getInt(0),it.getBlob(1))}
                             require(action==MessageMutation.EDIT && original.first==DirectConnection.TEXT &&
                                 MessageDigest.isEqual(base,digest(original.second)) && body.isNotEmpty())
                         }else require(MessageDigest.isEqual(base,requireNotNull(tomb).second))
@@ -931,7 +1004,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                             // Preserve only pending controls generated by this exact device, not a migrated identity.
                             check(db.insertWithOnConflict("message_mutations",null,ContentValues().apply{
                                 put("peer",pin);put("outgoing",if(outgoing)1 else 0);put("id",id)
-                                put("revision",revision);put("action",action);put("body",body);put("base_digest",base);put("frame_digest",frame)
+                                put("revision",revision);put("action",action);put("body",protectMutation(pin,outgoing,id,body));put("base_digest",base);put("frame_digest",frame)
                                 put("pending",if(sameIdentity&&outgoing&&pending&&!isHistorical(db,pin,outgoing,id))1 else 0)
                             },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
                         }else if(old.revision==revision)require(MessageDigest.isEqual(old.frame,frame))
@@ -963,7 +1036,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                     output.writeBoolean(cursor.getInt(4) != 0)
                     output.writeBoolean(cursor.getInt(5) != 0)
                     output.writeLong(cursor.getLong(6))
-                    val bytes = cursor.getBlob(3)
+                    val bytes = clearMessage(cursor.getString(1),cursor.getInt(4)!=0,cursor.getString(0),cursor.getInt(2),cursor.getBlob(3))
                     output.writeInt(bytes.size)
                     output.write(bytes)
                 }
@@ -1029,7 +1102,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 val outgoing=cursor.getInt(4)!=0
                 val change=mutation(readableDatabase,pin,outgoing,id)
                 add(Message(id,pin,cursor.getInt(2),
-                    change?.takeIf { it.action==MessageMutation.EDIT }?.body ?: cursor.getBlob(3),
+                    change?.takeIf { it.action==MessageMutation.EDIT }?.body ?: clearMessage(pin,outgoing,id,cursor.getInt(2),cursor.getBlob(3)),
                     outgoing,cursor.getInt(5)!=0,cursor.getLong(6),
                     change?.action==MessageMutation.EDIT,change?.pending==true,isHistorical(readableDatabase,pin,outgoing,id)))
             }

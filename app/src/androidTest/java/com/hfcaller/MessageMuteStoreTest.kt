@@ -45,6 +45,8 @@ class MessageMuteStoreTest {
                 store.saveDraft(peer.pin, "draft")
                 store.queue(peer, DirectConnection.TEXT, "old".toByteArray())
                 store.writableDatabase.execSQL("DROP TABLE muted_chats")
+                store.writableDatabase.execSQL("UPDATE messages SET bytes=?",arrayOf("old".toByteArray()))
+                store.writableDatabase.execSQL("UPDATE drafts SET body=?",arrayOf("draft"))
                 store.writableDatabase.version = 2
             }
             ChatStore(context, name).use { store ->
