@@ -331,6 +331,7 @@ internal fun CallerHome(
             refresh = connection::refresh,
             localPin=pin,
             sendSignals={connection.sendSignals(selected.pin)},
+            requestExpiry=connection::requestSharedExpiry,
             typing=connection.typingUntil,
             sendTyping={connection.sendTyping(selected.pin)},
             mutate = { message,action,text ->
@@ -507,6 +508,7 @@ internal fun CallerHome(
 private fun ChatScreen(
     peer: Peer, updates: Int, store: ChatStore, peers: List<Peer>,
     refresh: () -> Unit, localPin:String,sendSignals:()->Unit,
+    requestExpiry:suspend (Message,Int)->Boolean,
     typing:kotlinx.coroutines.flow.StateFlow<Map<String,Long>>,sendTyping:()->Unit,mutate: suspend (Message,Int,String)->Unit,
     forward: suspend (Message,String)->Unit, back: () -> Unit,
     updateAddress: () -> Unit, addImage: () -> Unit, addFile: () -> Unit,
@@ -546,6 +548,9 @@ private fun ChatScreen(
     var editingMessage by remember(peer.pin) { mutableStateOf<Message?>(null) }
     var editText by remember(peer.pin) { mutableStateOf("") }
     var deleteEverywhere by remember(peer.pin) { mutableStateOf<Message?>(null) }
+    var expiryMessage by remember(peer.pin){mutableStateOf<Message?>(null)}
+    var expiryBusy by remember(peer.pin){mutableStateOf(false)}
+    var expiryStatus by remember(peer.pin){mutableStateOf("")}
     var forwardMessage by remember(peer.pin) { mutableStateOf<Message?>(null) }
     var actionError by remember(peer.pin) { mutableStateOf("") }
     LaunchedEffect(peer.pin,updates) {
@@ -653,6 +658,8 @@ private fun ChatScreen(
         Text(if(typingOptIn)"إيقاف إظهار الكتابة للطرف الآخر" else "إظهار الكتابة للطرف الآخر")
     }
     TextButton(onClick={retentionDialog=true}){Text(if(retention==0)"الحذف المحلي التلقائي: متوقف" else "الحذف المحلي بعد $retention يوم")}
+    SharedExpiryConsentControl(peer.pin,store,updates,writable,refresh)
+    if(expiryStatus.isNotEmpty())Text(expiryStatus)
     if(retentionDialog)AlertDialog(onDismissRequest={retentionDialog=false},title={Text("مدة الاحتفاظ المحلي")},
         text={Column{
             Text("يُطبّق على الرسائل الجديدة فقط، بعد الاستلام أو التسليم. إيقافه يلغي الحذف المجدول. لا يحذف نسخ الطرف الآخر أو النسخ الاحتياطية السابقة، ويعمل حين يكون التطبيق نشطاً.")
@@ -808,6 +815,9 @@ private fun ChatScreen(
                         editingMessage=message;editText=message.bytes.toString(Charsets.UTF_8);selectedAction=null
                     }){Text("تعديل الرسالة")}
                     TextButton(onClick={deleteEverywhere=message;selectedAction=null}){Text("طلب الحذف لدى الطرفين")}
+                    TextButton(enabled=!expiryBusy,onClick={expiryMessage=message;selectedAction=null}){
+                        Text(context.getString(R.string.shared_expiry_request))
+                    }
                 }
                 TextButton(onClick={forwardMessage=message;selectedAction=null}) {Text("إعادة توجيه")}
                 TextButton(onClick={
@@ -823,6 +833,24 @@ private fun ChatScreen(
                 Text("الحذف المحلي لا يمحو نسخة الطرف الآخر أو النسخ الاحتياطية القديمة.")
             }
         },confirmButton={TextButton(onClick={selectedAction=null}){Text("إغلاق")}})
+    }
+    expiryMessage?.let{message->
+        androidx.compose.runtime.key(message.id){
+            SharedExpiryRequestDialog(onDismiss={expiryMessage=null},onRequest={days->
+                expiryMessage=null
+                if(!expiryBusy && writable){
+                    expiryBusy=true;expiryStatus=context.getString(R.string.shared_expiry_sending)
+                    scope.launch{
+                        try{
+                            expiryStatus=context.getString(if(requestExpiry(message,days))
+                                R.string.shared_expiry_accepted else R.string.shared_expiry_declined)
+                        }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+                        catch(_:Exception){expiryStatus=context.getString(R.string.shared_expiry_uncertain)}
+                        finally{expiryBusy=false}
+                    }
+                }
+            })
+        }
     }
     editingMessage?.let { message ->
         AlertDialog(onDismissRequest={editingMessage=null},title={Text("تعديل الرسالة")},text={
