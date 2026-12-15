@@ -52,6 +52,13 @@ CREATE TABLE IF NOT EXISTS membership_audit (
 );
 CREATE INDEX IF NOT EXISTS membership_audit_actor_event_time ON membership_audit(actor,event,recorded_at);
 CREATE INDEX IF NOT EXISTS invites_issuer_expiry ON invites(issuer,expires);
+CREATE INDEX IF NOT EXISTS members_state_id ON members(state,id);
+CREATE TRIGGER IF NOT EXISTS discard_invites_on_lost_privilege
+AFTER UPDATE OF state,role ON members
+WHEN NEW.state!='active' OR NEW.role NOT IN ('admin','moderator')
+BEGIN
+    DELETE FROM invites WHERE issuer=NEW.id AND consumed_by IS NULL;
+END;
 """
 
 
