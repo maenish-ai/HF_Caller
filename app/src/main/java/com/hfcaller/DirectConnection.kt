@@ -273,9 +273,8 @@ internal class DirectConnection(
                 }
             }finally{
                 available.value=false
-                listenerRunning.set(false)
             }
-        }
+        }.invokeOnCompletion { listenerRunning.set(false) }
     }
 
     /** Periodic retry is shared by the UI and the foreground receiver. */
@@ -315,8 +314,7 @@ internal class DirectConnection(
                 groupRound.order(groupIds).forEach{sendGroup(it,true)}
             }catch(cancelled:CancellationException){throw cancelled}
             catch(_:Exception){if(!closed)status.value="تعذّر فحص الرسائل المعلّقة. ستُعاد المحاولة."}
-            finally{retryScanning.set(false)}
-        }
+        }.invokeOnCompletion { retryScanning.set(false) }
     }
 
     fun sendTyping(pin:String){
