@@ -90,6 +90,58 @@ class GroupStoreTest {
         } finally { context.deleteDatabase(name) }
     }
 
+    @Test fun signedGapRecoveryPersistsAndRequiresNewAcceptance() {
+        val name="groups-recovery-${UUID.randomUUID()}"
+        try {
+            GroupStore(context,local,{it==pin || it==other},name).use{store->
+                store.offer(sign(roster(1)),pin);store.accept(store.get(id)!!.verified)
+                store.queueText(id,"old pending")
+                assertEquals(RosterResult.GAP,store.offer(sign(roster(4)),pin))
+                assertFalse(store.permitsTraffic(id,pin,1))
+                assertEquals(4L,store.recoveryCandidate(id)!!.verified.roster.revision)
+            }
+            GroupStore(context,local,{it==pin || it==other},name).use{store->
+                val old=store.recoveryCandidate(id)!!
+                assertEquals(RosterResult.GAP,store.offer(sign(roster(6)),pin))
+                assertTrue(runCatching{store.recoverGap(old)}.isFailure)
+                val reviewed=store.recoveryCandidate(id)!!
+                assertEquals(GroupLocalState.PENDING,store.recoverGap(reviewed))
+                assertFalse(store.permitsTraffic(id,pin,6))
+                assertNull(store.recoveryCandidate(id))
+                store.accept(store.get(id)!!.verified)
+                assertTrue(store.permitsTraffic(id,pin,6))
+                assertTrue(store.pendingText(id,pin).isEmpty())
+                assertEquals("old pending",store.history(id).single().body)
+                assertEquals(RosterResult.UNCHANGED,store.offer(sign(roster(6)),pin))
+            }
+        }finally{context.deleteDatabase(name)}
+    }
+
+    @Test fun recoveryCannotBypassConflictOrUnpairedOwnerAndCanRecordRemoval() {
+        val name="groups-recovery-removal-${UUID.randomUUID()}"
+        var paired=true
+        try{
+            GroupStore(context,local,{paired && it==pin},name).use{store->
+                store.offer(sign(roster(1)),pin);store.accept(store.get(id)!!.verified)
+                val removed=sign(roster(3,listOf(pin,other)))
+                assertEquals(RosterResult.GAP,store.offer(removed,pin))
+                val review=store.recoveryCandidate(id)!!
+                paired=false
+                assertNull(store.recoveryCandidate(id))
+                assertTrue(runCatching{store.recoverGap(review)}.isFailure)
+                paired=true
+                assertEquals(GroupLocalState.REMOVED,store.recoverGap(review))
+                assertFalse(store.permitsTraffic(id,pin,3))
+                assertEquals(RosterResult.GAP,store.offer(sign(roster(5)),pin))
+                val rejoin=store.recoveryCandidate(id)!!
+                assertEquals(RosterResult.CONFLICT,store.offer(sign(roster(5,title="Different")),pin))
+                assertNull(store.recoveryCandidate(id))
+                assertTrue(runCatching{store.recoverGap(rejoin)}.isFailure)
+                assertFalse(store.permitsTraffic(id,pin,5))
+            }
+        }finally{context.deleteDatabase(name)}
+    }
+
     @Test fun staleReviewCannotAcceptChangedOfferAndDeclinePersists() {
         val name = "groups-review-${UUID.randomUUID()}"
         try {

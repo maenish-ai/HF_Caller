@@ -15,6 +15,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+private data class GroupPanelSnapshot(val groups:List<StoredGroup>,val history:List<GroupHistoryText>,
+                                      val muted:Boolean,val recovery:GroupRecoveryOffer?)
+
 /** Explicit manual group creation/invitation. No implicit enrollment or cloud distribution. */
 @Composable
 internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<Peer>, updates: Int,
@@ -24,6 +27,8 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
     var selected by remember { mutableStateOf<String?>(null) }
     var history by remember(selected) { mutableStateOf(emptyList<GroupHistoryText>()) }
     var muted by remember(selected) { mutableStateOf(false) }
+    var candidate by remember(selected){mutableStateOf<GroupRecoveryOffer?>(null)}
+    var recoveryReview by remember(selected){mutableStateOf<GroupRecoveryOffer?>(null)}
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var version by remember { mutableStateOf(0) }
@@ -49,13 +54,15 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
     }
     LaunchedEffect(updates,version,selected) {
         try {
+            val id=selected
             val result = withContext(Dispatchers.IO) {
-                Triple(store.groups(), selected?.let(store::history) ?: emptyList(),
-                    selected?.let(store::isMuted) ?: false)
+                GroupPanelSnapshot(store.groups(),id?.let(store::history)?:emptyList(),
+                    id?.let(store::isMuted)?:false,id?.let(store::recoveryCandidate))
             }
-            localGroups = result.first
-            history = result.second
-            muted = result.third
+            localGroups = result.groups
+            history = result.history
+            muted = result.muted
+            candidate=result.recovery
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { status = "تعذّر تحميل المجموعات." }
     }
@@ -90,7 +97,14 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
         Text("الأعضاء: "+roster.memberPins.joinToString("، ") {
             if(it==identity.pin) "أنت" else peerNames[it] ?: "غير مرتبط"
         })
-        if (!ready) Text("العضوية معلّقة: يلزم تحديث موثوق أو مراجعة التعارض.")
+        if (!ready) {
+            Text(if(current.conflicted)"تعارض في العضوية الموقّعة؛ الاستعادة غير متاحة." else
+                "العضوية معلّقة بانتظار الإصدارات المفقودة.")
+            val offer=candidate
+            if(!current.conflicted && offer!=null) TextButton(enabled=!busy,onClick={recoveryReview=offer}){
+                Text("مراجعة تحديث العضوية المستلم")
+            }
+        }
         if (current.state == GroupLocalState.PENDING && ready) {
             Row {
                 Button(enabled=!busy,onClick={ action { withContext(Dispatchers.IO) { store.accept(current.verified) } } }) { Text("قبول الدعوة") }
@@ -147,6 +161,31 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                 TextButton(enabled=!busy,onClick={connection.retryPending();connection.sendGroup(roster.groupId)}) { Text("إعادة المحاولة") }
             }
         }
+    }
+    recoveryReview?.let{review->
+        val target=review.verified.roster
+        AlertDialog(onDismissRequest={if(!busy)recoveryReview=null},
+            title={Text("استعادة عضوية المجموعة؟")},
+            text={
+                Column{
+                    Text("تم التحقق من توقيع المالك. الانتقال من الإصدار ${review.fromRevision} إلى ${target.revision} يتجاوز إصدارات لم تصل إلى هذا الهاتف.")
+                    Text("اسم المجموعة: "+target.title)
+                    Text("المالك: "+(peerNames[target.ownerPin]?:target.ownerPin.take(12))+" · "+target.ownerPin.take(12))
+                    Text("الأعضاء في الإصدار المستلم: "+target.memberPins.joinToString("، "){
+                        if(it==identity.pin)"أنت" else peerNames[it]?:it.take(12)
+                    })
+                    Text(if(identity.pin in target.memberPins)"سيُطلب قبول العضوية من جديد؛ لن تُرسل رسائل الإصدارات القديمة." else
+                        "هذا الإصدار لا يتضمن هاتفك. ستُحفظ حالة الإزالة دون السماح بالاتصال.")
+                    Text("إذا لم تكن متأكداً، اترك المجموعة معلّقة واطلب التحديثات الناقصة من المالك.")
+                }
+            },
+            confirmButton={Button(enabled=!busy,onClick={
+                action{
+                    withContext(Dispatchers.IO){store.recoverGap(review)}
+                    recoveryReview=null;connection.refresh();connection.retryPending()
+                }
+            }){Text("اعتماد التحديث المستلم")}},
+            dismissButton={TextButton(enabled=!busy,onClick={recoveryReview=null}){Text("إبقاء التعليق")}})
     }
     if (create) AlertDialog(onDismissRequest={if(!busy)create=false},
         title={Text(if(editing==null) "إنشاء مجموعة خاصة" else "تعديل المجموعة")},

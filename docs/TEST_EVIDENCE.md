@@ -108,3 +108,5 @@
 - Actual local Kotlin/JVM compile/run: AccountTrafficGrant blob c5d08e63418933ad6fcdca84b94a1104b7341b2c passed 118 assertions (expiry boundaries, monotonic clock rollback, renewal, explicit offline, bounded lifetime). JUnit and Android integration source changed; no Android SDK/Gradle in local environment, GitHub direct network unavailable in container, no full Android CI or device acceptance.
 
 - GitHub read-back matched actual tested AccountTrafficGrant blob c5d08e63418933ad6fcdca84b94a1104b7341b2c. Added Android lost-key, duplicate receive/tombstone and paired TLS grant/foreground gate tests; source only, no execution.
+
+- Local actual Kotlin/JVM execution of GroupRecoveryPolicy blob 43353118932071f780aaa849692dbc3233378a6e: PASS 3586 generated boundary/boolean combinations, including no implicit activation. Android signed recovery/migration/UI regressions authored, not executed.

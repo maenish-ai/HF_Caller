@@ -13,7 +13,7 @@ internal data class GroupReceiveResult(val inserted: Boolean, val shouldNotify: 
 internal data class PendingRoster(val groupId: String, val recipient: String, val revision: Long, val frame: ByteArray)
 internal data class PendingGroupText(val messageId: String, val revision: Long, val frame: ByteArray)
 
-internal enum class GroupLocalState { PENDING, ACTIVE, REMOVED, DECLINED }
+internal data class GroupRecoveryOffer(val fromRevision: Long, val verified: VerifiedGroupRoster)
 internal enum class RosterResult { STORED, UNCHANGED, GAP, CONFLICT, STALE }
 
 internal data class StoredGroup(
@@ -33,7 +33,7 @@ internal class GroupStore(
     private val localPin: String,
     private val isPaired: (String) -> Boolean,
     name: String = "hfcaller_groups.db"
-) : SQLiteOpenHelper(context, name, null, 5) {
+) : SQLiteOpenHelper(context, name, null, 6) {
     private val protection=LocalRecordCipher("groups:"+name+":"+localPin)
     override fun onConfigure(db:SQLiteDatabase){
         super.onConfigure(db)
@@ -41,7 +41,8 @@ internal class GroupStore(
     }
     override fun onOpen(db:SQLiteDatabase){
         super.onOpen(db)
-        val exists=db.rawQuery("SELECT EXISTS(SELECT 1 FROM groups) OR EXISTS(SELECT 1 FROM group_text)",null)
+        val exists=db.rawQuery("""SELECT EXISTS(SELECT 1 FROM groups) OR EXISTS(SELECT 1 FROM group_text)
+            OR EXISTS(SELECT 1 FROM group_roster_outbox) OR EXISTS(SELECT 1 FROM group_roster_recovery)""",null)
             .use{check(it.moveToFirst());it.getInt(0)!=0}
         if(exists)protection.requireExistingKey()
     }
@@ -63,6 +64,13 @@ internal class GroupStore(
         createDeliveryTables(db)
         createMuteTable(db)
         createRosterOutbox(db)
+        createRecoveryTable(db)
+    }
+
+    private fun createRecoveryTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS group_roster_recovery (
+            group_id TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL, envelope BLOB NOT NULL
+        )""")
     }
 
     private fun createRosterOutbox(db: SQLiteDatabase) {
@@ -91,9 +99,10 @@ internal class GroupStore(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
-        require(previous in 1..4 && current==5)
+        require(previous in 1..5 && current==6)
         createMuteTable(db)
         createRosterOutbox(db)
+        createRecoveryTable(db)
         if(previous>=3)return // Existing ciphertext must not be encrypted a second time.
         if(previous==1)createDeliveryTables(db)
         var last=Long.MIN_VALUE
@@ -231,6 +240,7 @@ internal class GroupStore(
     private fun markConflict(db: SQLiteDatabase, id: String): RosterResult {
         check(db.update("groups", ContentValues().apply { put("conflicted", 1) },
             "id=?", arrayOf(id)) == 1)
+        db.delete("group_roster_recovery","group_id=?",arrayOf(id))
         return RosterResult.CONFLICT
     }
 
@@ -304,6 +314,13 @@ internal class GroupStore(
                 check(db.update("groups", ContentValues().apply {
                     put("required_revision", maxOf(previous.requiredRevision, roster.revision))
                 }, "id=?", arrayOf(roster.groupId)) == 1)
+                // Store only the highest witnessed remote revision, never an implicit acceptance.
+                if(owner!=localPin && roster.revision>=previous.requiredRevision) {
+                    check(db.insertWithOnConflict("group_roster_recovery",null,ContentValues().apply{
+                        put("group_id",roster.groupId);put("revision",roster.revision)
+                        put("envelope",protection.seal(envelope,"roster-recovery",roster.groupId,owner,roster.revision.toString()))
+                    },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
+                }
                 return@transaction RosterResult.GAP
             }
             if (!matchesWitness(db, roster)) return@transaction markConflict(db, roster.groupId)
@@ -317,8 +334,57 @@ internal class GroupStore(
             if(owner==localPin) enqueueRoster(db,roster,envelope,(old.memberPins+roster.memberPins).toSet())
             db.delete("roster_witnesses", "group_id=? AND revision<=?",
                 arrayOf(roster.groupId, roster.revision.toString()))
+            db.delete("group_roster_recovery","group_id=? AND revision<=?",
+                arrayOf(roster.groupId,roster.revision.toString()))
             RosterResult.STORED
         }
+    }
+
+    private data class RecoveryRow(val frame: ByteArray, val verified: VerifiedGroupRoster)
+
+    private fun recovery(db: SQLiteDatabase, current: StoredGroup): RecoveryRow? {
+        val old=current.verified.roster
+        if(!GroupRecoveryPolicy.canReview(old.revision,current.requiredRevision,current.requiredRevision,
+                current.conflicted,trusted(old.ownerPin),old.ownerPin==localPin))return null
+        return db.rawQuery("SELECT revision,envelope FROM group_roster_recovery WHERE group_id=?",
+            arrayOf(old.groupId)).use{cursor->
+            if(!cursor.moveToFirst())null else {
+                val revision=cursor.getLong(0)
+                require(revision==current.requiredRevision)
+                val frame=protection.open(cursor.getBlob(1),"roster-recovery",old.groupId,old.ownerPin,revision.toString())
+                val verified=GroupRosterCodec.verify(frame,old.ownerPin)
+                val roster=verified.roster
+                require(roster.groupId==old.groupId && roster.revision==revision)
+                val witness=db.rawQuery("SELECT digest FROM roster_witnesses WHERE group_id=? AND revision=?",
+                    arrayOf(old.groupId,revision.toString())).use{
+                    require(it.moveToFirst());it.getBlob(0)
+                }
+                require(MessageDigest.isEqual(witness,verified.rosterDigest()))
+                RecoveryRow(frame,verified)
+            }
+        }
+    }
+
+    /** For an explicit user review; old v5 gaps gain a candidate only after receiving the signed frame again. */
+    fun recoveryCandidate(id:String):GroupRecoveryOffer? = transaction{db->
+        require(validId(id))
+        val current=read(db,id)?:return@transaction null
+        recovery(db,current)?.let{GroupRecoveryOffer(current.verified.roster.revision,it.verified)}
+    }
+
+    /** Accept a reviewed checkpoint, not the membership invitation. The skipped history is
+     * never recreated or trusted, and all previous-revision queued text stays historical. */
+    fun recoverGap(reviewed:GroupRecoveryOffer):GroupLocalState = transaction{db->
+        val roster=reviewed.verified.roster
+        val current=requireNotNull(read(db,roster.groupId))
+        require(current.verified.roster.revision==reviewed.fromRevision)
+        val candidate=requireNotNull(recovery(db,current))
+        require(candidate.verified.samePayload(reviewed.verified))
+        val state=GroupRecoveryPolicy.afterReview(localPin in roster.memberPins)
+        store(db,candidate.frame,candidate.verified,state,roster.revision,false)
+        db.delete("roster_witnesses","group_id=? AND revision<=?",arrayOf(roster.groupId,roster.revision.toString()))
+        check(db.delete("group_roster_recovery","group_id=?",arrayOf(roster.groupId))==1)
+        state
     }
 
     /** Durable owner-only fan-out. Removed members receive their removal revision, never later
