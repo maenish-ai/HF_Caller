@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -278,7 +279,7 @@ class MainActivity : ComponentActivity() {
                 colorScheme = if(isSystemInDarkTheme()) darkColorScheme(primary=Color(0xFF77D8C7))
                     else lightColorScheme(primary=Color(0xFF06675C),background=Color(0xFFF7FAFA))
             ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                CompositionLocalProvider(LocalLayoutDirection provides (if(LocalConfiguration.current.locales[0].language=="en")LayoutDirection.Ltr else LayoutDirection.Rtl)) {
                     Scaffold { insets ->
                         Column(
                             modifier = Modifier.fillMaxSize().padding(insets).padding(24.dp),

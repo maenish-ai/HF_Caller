@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -33,31 +34,31 @@ internal fun GroupCallHistoryPanel(store:GroupStore,id:String,names:Map<String,S
         finally{loading=false}
     }
     Row{
-        TextButton(enabled=!busy,onClick=close){Text("رجوع")}
-        TextButton(enabled=!busy && rows.isNotEmpty(),onClick={confirm=true}){Text("مسح السجل")}
+        TextButton(enabled=!busy,onClick=close){Text(stringResource(R.string.ui_back))}
+        TextButton(enabled=!busy && rows.isNotEmpty(),onClick={confirm=true}){Text(stringResource(R.string.call_clear))}
     }
-    Text("سجل مكالمات المجموعة",style=MaterialTheme.typography.titleLarge)
-    if(failed)Text("تعذّر تحميل أو مسح السجل.",color=MaterialTheme.colorScheme.error)
-    if(loading)Text("جارٍ التحميل…")
-    else if(rows.isEmpty())Text("لا توجد مكالمات مسجّلة.")
+    Text(stringResource(R.string.group_call_history),style=MaterialTheme.typography.titleLarge)
+    if(failed)Text(stringResource(R.string.group_call_error),color=MaterialTheme.colorScheme.error)
+    if(loading)Text(stringResource(R.string.ui_loading))
+    else if(rows.isEmpty())Text(stringResource(R.string.call_empty))
     LazyColumn(Modifier.heightIn(max=360.dp)){
         items(rows,key={it.sessionId+":"+it.initiator}){record->
             Column{
-                Text(if(record.initiator==localPin)"أنت" else names[record.initiator]?:record.initiator.take(12))
-                Text((if(record.outgoing)"صادرة" else "واردة")+" · "+(if(record.kind==CallKind.VIDEO)"فيديو" else "صوتية")+" · "+
+                Text(if(record.initiator==localPin)stringResource(R.string.ui_you) else names[record.initiator]?:record.initiator.take(12))
+                Text(stringResource(if(record.outgoing)R.string.call_outgoing else R.string.call_incoming)+" · "+stringResource(if(record.kind==CallKind.VIDEO)R.string.call_video else R.string.call_audio)+" · "+
                     when(record.outcome){
-                        CallOutcome.ANSWERED->"تم الرد"
-                        CallOutcome.MISSED->"فائتة"
-                        CallOutcome.NOT_ACCEPTED->"لم تُقبل"
-                        CallOutcome.FAILED->"تعذّرت"
-                        CallOutcome.BUSY->"مشغول"
+                        CallOutcome.ANSWERED->stringResource(R.string.call_answered)
+                        CallOutcome.MISSED->stringResource(R.string.call_missed)
+                        CallOutcome.NOT_ACCEPTED->stringResource(R.string.call_rejected)
+                        CallOutcome.FAILED->stringResource(R.string.call_failed)
+                        CallOutcome.BUSY->stringResource(R.string.call_busy)
                     })
-                Text(DateFormat.getDateTimeInstance().format(Date(record.startedAt))+" · "+record.durationMs/1000+" ث")
+                Text(stringResource(R.string.call_datetime_duration,DateFormat.getDateTimeInstance().format(Date(record.startedAt)),record.durationMs/1000))
             }
         }
     }
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("مسح سجل مكالمات المجموعة؟")},
-        text={Text("يُحذف سجل هذه المجموعة من هذا الهاتف فقط، ولا تُحذف الرسائل أو العضوية.")},
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text(stringResource(R.string.group_call_clear_title))},
+        text={Text(stringResource(R.string.group_call_clear_body))},
         confirmButton={TextButton(onClick={
             confirm=false;busy=true
             scope.launch{
@@ -66,5 +67,5 @@ internal fun GroupCallHistoryPanel(store:GroupStore,id:String,names:Map<String,S
                 catch(_:Exception){failed=true}
                 finally{busy=false}
             }
-        }){Text("مسح")}},dismissButton={TextButton(onClick={confirm=false}){Text("إلغاء")}})
+        }){Text(stringResource(R.string.ui_clear))}},dismissButton={TextButton(onClick={confirm=false}){Text(stringResource(R.string.ui_cancel))}})
 }

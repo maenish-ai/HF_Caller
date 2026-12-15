@@ -330,3 +330,6 @@ Parent `37e2de208b809dd98d5b674aef411dca87371de7`. GroupStore v8 adds separate c
 
 ## Group conference state and audio-only framing regression fixes
 Parent `1ffbd4161155d0328a4ead192076dfdbb3b541c0`. Prevent camera-off control packets in audio-only group calls (receiver rejects them), synchronize link membership/remote preview and camera generation publication, clear local consent immediately on loss of all links, close stale camera opens and ignore stale failures. Duplicate concurrent invitations no longer record BUSY ahead of the real attempt. Source reviewed; Android group hardware/transport regression still not executed; no new passing count claimed. Main unchanged.
+
+## Localized call histories and English layout
+Parent `cc3aed84d60dd867d4cf40b597280301b6ec46ce`. Added 27 matching Arabic/English resources, migrated both call history panels including duration formatting, and selected LTR for English locale rather than forced RTL. Static resource key, placeholder and reference check passed 96 checks. Android resource compilation/layout not executed; other hard-coded screens remain. Main unchanged.
