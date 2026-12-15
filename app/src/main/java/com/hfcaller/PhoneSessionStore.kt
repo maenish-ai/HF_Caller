@@ -80,13 +80,27 @@ internal class PhoneSessionStore(context: Context, preferenceName: String = "hfc
                 packed.fill(0)
             }
         } catch (_: Exception) {
-            clear()
+            runCatching{clear()}
             null
         }
     }
 
+    /** A response to an old refresh can neither revive a logged-out session nor replace a newer one. */
+    fun saveIfCurrent(expected:PhoneSession,replacement:PhoneSession):Boolean=synchronized(keyLock){
+        require(expected.phoneNumber==replacement.phoneNumber)
+        if(load()!=expected)return@synchronized false
+        save(replacement)
+        true
+    }
+
+    fun clearIfCurrent(expected:PhoneSession):Boolean=synchronized(keyLock){
+        if(load()!=expected)return@synchronized false
+        clear()
+        true
+    }
+
     fun clear() = synchronized(keyLock) {
-        preferences.edit().remove(SESSION_KEY).apply()
+        check(preferences.edit().remove(SESSION_KEY).commit()){ "Session removal persistence failed" }
     }
 
     private fun key(create: Boolean): SecretKey {

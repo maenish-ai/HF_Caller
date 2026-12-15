@@ -35,6 +35,31 @@ class PhoneSessionStoreTest {
         assertNull(store.load())
     }
 
+    @Test fun staleRefreshCannotReplaceOrClearNewSessionOrReviveLogout(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="session-cas-${UUID.randomUUID()}"
+        val alias="hfcaller-test-${UUID.randomUUID()}"
+        val a=PhoneSessionStore(context,name,alias)
+        val b=PhoneSessionStore(context,name,alias)
+        val old=PhoneSession("+962791234567","access-token-old-1234567890",
+            "refresh-token-old-1234567890",System.currentTimeMillis()+60000)
+        val next=old.copy(accessToken="access-token-new-1234567890",
+            refreshToken="refresh-token-new-1234567890",expiresAtMillis=old.expiresAtMillis+60000)
+        try{
+            a.save(old)
+            assertTrue(b.saveIfCurrent(old,next))
+            assertFalse(a.saveIfCurrent(old,old))
+            assertFalse(a.clearIfCurrent(old))
+            assertEquals(next,a.load())
+            b.clear()
+            assertFalse(a.saveIfCurrent(next,old))
+            assertNull(a.load())
+        }finally{
+            context.getSharedPreferences(name,0).edit().clear().commit()
+            KeyStore.getInstance("AndroidKeyStore").apply{load(null);deleteEntry(alias)}
+        }
+    }
+
     @Test fun lostKeyDoesNotCreateReplacementDuringRead() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val name="session-test-${UUID.randomUUID()}"

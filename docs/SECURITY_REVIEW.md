@@ -40,3 +40,5 @@ Dedicated pinned mTLS operation; selected peer and one-use OS consent bound in p
 - Screen viewer observes atomic lease-bound frame snapshot; stale publishers cannot affect new accepted share. Large-file raw export verifies reviewed complete bytes before opening destination; no atomic provider replacement guarantee. Picker callback requires process-local outstanding selection. Android validation still pending.
 
 - Recheck exact pending original and current authorization immediately before writes, require canonical inbound UUID and linked identity inside original receive transaction; large-file commands recheck after negotiation and before durable receive. Bytes already in flight cannot be revoked; existing direct TLS unchanged.
+
+- Session refresh uses exact encrypted-session compare-and-set; stale failures cannot remove new sessions. Checked local logout persistence precedes network; remote revocation still depends on service reachability. Disk failure reported separately. Device/process-death tests pending.

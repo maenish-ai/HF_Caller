@@ -154,3 +154,5 @@
 - Actual isolated SQLite fixture: 11 assertions for archive schema, rollback, live row preservation and composite recipient-scoped delete. Actual JVM/coroutines ScreenShareRuntime `928e4eb9f9c56304ced62eb4fd815ea18786eb62`: PASS 2,000 assertions, 200 stale publisher races. Android UI/store acceptance pending.
 
 - Actual isolated SQLite test: 12 assertions passed for pendingOriginal SQL, not Android/Keystore. New PendingOriginalTest instrumentation authored only. Wire/API changes require consolidated build and regression.
+
+- PhoneSessionStoreTest stale success/error/logout CAS regression authored; Android Keystore/SharedPreferences tests not executed. No new passing count claimed.

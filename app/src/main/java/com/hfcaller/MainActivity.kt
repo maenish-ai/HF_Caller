@@ -250,18 +250,18 @@ class MainActivity : ComponentActivity() {
                     try {
                         val refreshed = client.refreshSession(latest.refreshToken, latest.phoneNumber)
                         if (refreshed.phoneNumber != latest.phoneNumber) {
-                            sessionStore.clear()
-                            session = null
+                            if(sessionStore.clearIfCurrent(latest))runtime.connection.setAccountEnabled(false)
+                            session=sessionStore.load()
                             break
                         }
-                        if(logoutBusy || sessionStore.load()?.refreshToken!=latest.refreshToken)break
-                        sessionStore.save(refreshed)
-                        session = refreshed
+                        if(logoutBusy)break
+                        session=if(sessionStore.saveIfCurrent(latest,refreshed))refreshed else sessionStore.load()
                         break
                     } catch (failure: PhoneServiceException) {
                         if (SessionRefreshPolicy.shouldRevokeSession(failure.httpStatus)) {
-                            sessionStore.clear()
-                            session = null
+                            if(runCatching{sessionStore.clearIfCurrent(latest)}.getOrDefault(false))
+                                runtime.connection.setAccountEnabled(false)
+                            session=sessionStore.load()
                             break
                         }
                         delay(SESSION_REFRESH_RETRY_MS)
@@ -357,6 +357,9 @@ class MainActivity : ComponentActivity() {
                                         runtime.connection.setAccountEnabled(false)
                                         ConnectionForegroundService.clearPeerNotifications(this@MainActivity)
                                         stopService(Intent(this@MainActivity,ConnectionForegroundService::class.java))
+                                        // Persist local logout before waiting for any network operation.
+                                        val localCleared=runCatching{sessionStore.clear();true}.getOrDefault(false)
+                                        session=null
                                         accountScope.launch {
                                             var revoked=false;var unpublished=false
                                             try {
@@ -375,9 +378,12 @@ class MainActivity : ComponentActivity() {
                                                     catch(_:Exception){}
                                                 }
                                             } finally {
-                                                sessionStore.clear();session=null;logoutBusy=false
-                                                logoutStatus=if(revoked && unpublished)"تم إنهاء الجلسة وإلغاء نشر الهاتف."
-                                                    else "تم الخروج محلياً؛ لم يُؤكّد إنهاء كل بيانات الجلسة والنشر على الخدمة."
+                                                logoutBusy=false
+                                                logoutStatus=when{
+                                                    !localCleared->"لم يتأكد حذف الجلسة من التخزين. أعد تسجيل الخروج بعد فتح التطبيق إن ظهرت الجلسة مجدداً."
+                                                    revoked && unpublished->"تم إنهاء الجلسة وإلغاء نشر الهاتف."
+                                                    else->"تم الخروج محلياً؛ لم يُؤكّد إنهاء كل بيانات الجلسة والنشر على الخدمة."
+                                                }
                                             }
                                         }
                                     }){Text("خروج")}},dismissButton={TextButton(onClick={logoutConfirm=false}){Text("إلغاء")}})
