@@ -145,8 +145,8 @@
     <string name="backup_busy">Preparing backup or waiting for authorization…</string>
     <string name="backup_restore_title">Restore encrypted backup</string>
     <string name="backup_title">Encrypted backup</string>
-    <string name="backup_restore_note">For Drive, choose the same account and backup type. Versions 4 and 5 do not automatically pair devices. Version 5 restores pending messages as history, not as outbound work. Older backups retain their previous behavior.</string>
-    <string name="backup_scope_note">Version 5 saves individual chats, edits, deletions and existing local expiry deadlines. Full backups include drafts, organization, mute/block/pin settings, call history and acknowledged replies, reactions and receipts. On a different identity, chats are restored as history with call history and existing deadlines only. Group and large-file stores are excluded; future send and expiry preferences are not activated.</string>
+    <string name="backup_restore_note">For Drive, choose the same account and backup type. Versions 4 through 6 do not automatically pair devices. Versions 5 and 6 restore pending messages as history, not as outbound work. Older backups retain their previous behavior.</string>
+    <string name="backup_scope_note">Segmented, encrypted version 6 saves individual chats, edits, deletions and existing local expiry deadlines. Full backups include drafts, organization, mute/block/pin settings, call history and acknowledged replies, reactions and receipts. On a different identity, chats are restored as history with call history and existing deadlines only. Group and large-file stores are excluded; future send and expiry preferences are not activated.</string>
     <string name="backup_messages">Messages</string>
     <string name="backup_images">Images</string>
     <string name="backup_full">All individual chats</string>

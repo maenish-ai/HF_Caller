@@ -10,7 +10,7 @@ internal class DriveBackup(private val accessToken: String) {
         java.io.ByteArrayInputStream(bytes).use{upload(mode,bytes.size.toLong(),it)}
 
     fun upload(mode:Int,length:Long,source:java.io.InputStream) {
-        require(mode in 1..3 && length in 48L..BackupCodec.MAX_ENCRYPTED_BYTES.toLong())
+        require(mode in 1..3 && length in 48L..ChatBackupEnvelope.MAX_ENCRYPTED_BYTES.toLong())
         val metadata = JSONObject().put("name", fileName(mode))
             .put("parents", org.json.JSONArray().put("appDataFolder"))
             .toString().toByteArray(Charsets.UTF_8)
@@ -52,7 +52,7 @@ internal class DriveBackup(private val accessToken: String) {
         request("/drive/v3/files/${encode(id)}?alt=media", "GET") { connection ->
             check(connection.responseCode == 200)
             val length = connection.contentLengthLong
-            require(length == -1L || length in 48L..BackupCodec.MAX_ENCRYPTED_BYTES.toLong())
+            require(length == -1L || length in 48L..ChatBackupEnvelope.MAX_ENCRYPTED_BYTES.toLong())
             connection.inputStream.use(consume)
         }
     }

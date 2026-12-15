@@ -88,11 +88,11 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
         }
         runBackup(ticket,stage){secret->
             val driveBackup=DriveBackup(token)
-            if(ticket.restoring)driveBackup.restore(ticket.category){BackupCodec.readVersioned(it,secret){version,data->
+            if(ticket.restoring)driveBackup.restore(ticket.category){ChatBackupEnvelope.restore(it,secret){version,data->
                 when(version){5->store.restoreBackupV5(data,localPin);4->store.restoreBackupV4(data,localPin);3->store.restoreBackupV3(data,localPin);else->store.restoreBackup(data)}
             }}
-            else BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{output->
-                BackupCodec.writeStaged(output,secret,5){store.writeBackupV5(it,ticket.category,localPin)}
+            else BackupExport.staged(context.cacheDir,ChatBackupEnvelope.MAX_ENCRYPTED_BYTES.toLong(),{output->
+                ChatBackupEnvelope.write(output,secret){store.writeBackupV5(it,ticket.category,localPin)}
             }){length,input->driveBackup.upload(ticket.category,length,input)}
         }
     }
@@ -135,8 +135,8 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
         val ticket=guard.current(BackupStage.SAVE)?:return@rememberLauncherForActivityResult
         if(uri==null)cancelRequest(ticket)
         else runBackup(ticket,BackupStage.SAVE){secret->
-            BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{output->
-                BackupCodec.writeStaged(output,secret,5){store.writeBackupV5(it,ticket.category,localPin)}
+            BackupExport.staged(context.cacheDir,ChatBackupEnvelope.MAX_ENCRYPTED_BYTES.toLong(),{output->
+                ChatBackupEnvelope.write(output,secret){store.writeBackupV5(it,ticket.category,localPin)}
             }){length,input->
                 requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{output->
                     check(input.copyTo(output)==length)
@@ -149,7 +149,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
         if(uri==null)cancelRequest(ticket)
         else runBackup(ticket,BackupStage.LOAD){secret->
             requireNotNull(context.contentResolver.openInputStream(uri)).use{
-                BackupCodec.readVersioned(it,secret){version,data->
+                ChatBackupEnvelope.restore(it,secret){version,data->
                     when(version){5->store.restoreBackupV5(data,localPin);4->store.restoreBackupV4(data,localPin);3->store.restoreBackupV3(data,localPin);else->store.restoreBackup(data)}
                 }
             }
