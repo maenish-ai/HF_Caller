@@ -61,6 +61,8 @@ internal object LargeFileWire {
         require(MessageDigest.isEqual(expected, ExactTransferInput.read(input,32,32)))
         if (state == FileReceiveState.ACCEPTED || state == FileReceiveState.COMPLETE) {
             sender.remoteAccepted(recipient,id,expected)
+        } else if (state == FileReceiveState.CANCELLED) {
+            sender.remoteCancelled(recipient,id,expected)
         }
         return state
     }
@@ -72,15 +74,17 @@ internal object LargeFileWire {
         require(allowed())
         validId(id)
         val (index,frame) = sender.nextChunk(recipient,id) ?: return false
-        require(allowed())
-        output.writeByte(CHUNK)
-        output.writeUTF(id)
-        writeFrame(output,frame,LargeFileCodec.MAX_FRAME)
-        output.flush()
-        val expected = digest(frame)
-        readAck(input,expected)
-        sender.acknowledge(recipient,id,index,expected)
-        return true
+        try {
+            require(allowed())
+            output.writeByte(CHUNK)
+            output.writeUTF(id)
+            writeFrame(output,frame,LargeFileCodec.MAX_FRAME)
+            output.flush()
+            val expected = digest(frame)
+            readAck(input,expected)
+            sender.acknowledge(recipient,id,index,expected)
+            return true
+        } finally { frame.fill(0) }
     }
 
     /** Completion is distinct from acknowledging the last part. */
