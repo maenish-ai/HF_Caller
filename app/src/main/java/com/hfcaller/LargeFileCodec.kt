@@ -55,14 +55,14 @@ internal object LargeFileCodec {
               senderPin: String, recipientPin: String): LargeFileManifest {
         val count = chunkCount(size)
         val whole = MessageDigest.getInstance("SHA-256")
-        val data = DataInputStream(input)
         val hashes = List(count) { i ->
-            val bytes = ByteArray(chunkLength(size, i))
-            data.readFully(bytes)
-            whole.update(bytes)
-            hexOf(hash(bytes))
+            val bytes = ExactTransferInput.read(input, chunkLength(size, i), CHUNK_SIZE)
+            try {
+                whole.update(bytes)
+                hexOf(hash(bytes))
+            } finally { bytes.fill(0) }
         }
-        require(data.read() == -1) { "Source length changed" }
+        ExactTransferInput.requireEnd(input)
         return LargeFileManifest(UUID.randomUUID().toString(), senderPin, recipientPin,
             AttachmentCodec.safeName(name), AttachmentCodec.safeMime(mime), size,
             hexOf(whole.digest()), hashes).also(::validate)
