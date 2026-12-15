@@ -88,3 +88,12 @@ class AccountApiTests(unittest.TestCase):
     def test_no_plaintext_phone_in_membership_database(self):
         self.assertEqual(self.confirm("+12025550100").status, 200)
         self.assertNotIn(b"+12025550100", (Path(self.tmp.name) / "local.sqlite").read_bytes())
+
+    def test_logout_after_rotation_and_repeated_logout(self):
+        first = self.store.issue_verified("+12025550100")
+        current = self.store.refresh(first.refresh_token)
+        self.assertEqual(self.post("session/logout", {}, "Bearer " + first.access_token).status, 403)
+        self.assertEqual(self.store.authenticate(current.access_token), self.admin)
+        auth = "Bearer " + current.access_token
+        self.assertEqual(self.post("session/logout", {}, auth).status, 204)
+        self.assertEqual(self.post("session/logout", {}, auth).status, 403)
