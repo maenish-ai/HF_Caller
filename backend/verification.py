@@ -26,7 +26,7 @@ class CodeProvider(Protocol):
 
 @dataclass(frozen=True)
 class ChallengeReceipt:
-    challenge_id: str
+    challenge_id: str = field(repr=False)
     expires_in_seconds: int = 300
     resend_after_seconds: int = 60
 
@@ -89,6 +89,8 @@ class VerificationCoordinator:
         if not isinstance(phone, str) or not re.fullmatch(r"\+[1-9][0-9]{7,14}", phone):
             raise VerificationError("Verification unavailable")
         try:
+            if not isinstance(trusted_client_ip, str) or "%" in trusted_client_ip:
+                raise ValueError("Invalid transport address")
             address = ipaddress.ip_address(trusted_client_ip)
             # Prevent IPv4-mapped IPv6 addresses from bypassing an IPv4 budget.
             if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
@@ -98,8 +100,8 @@ class VerificationCoordinator:
             raise VerificationError("Verification unavailable") from None
         phone_key = self._key(b"phone-rate-v1", phone)
         ip_key = self._key(b"ip-rate-v1", ip)
-        now = self._clock()
         with self._lock:
+            now = self._clock()
             self._prune(now)
             phone_events = self._phone_events.get(phone_key, [])
             ip_events = self._ip_events.get(ip_key, [])
@@ -136,8 +138,8 @@ class VerificationCoordinator:
                 display_name: str | None = None) -> VerificationOutcome:
         if not isinstance(challenge_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge_id):
             raise VerificationError("Verification unavailable")
-        now = self._clock()
         with self._lock:
+            now = self._clock()
             self._prune(now)
             challenge = self._challenges.get(challenge_id)
             if challenge is None or not challenge.ready:
