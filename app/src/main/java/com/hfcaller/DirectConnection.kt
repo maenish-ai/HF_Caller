@@ -171,7 +171,8 @@ internal class DirectConnection(
     fun call(peer: Peer) {
         scope.launch {
             try {
-                withPeer(peer) { socket ->
+                val current = store.peers().firstOrNull { it.pin == peer.pin } ?: return@launch
+                withPeer(current) { socket ->
                     if (!claim(socket)) return@withPeer
                     try {
                         socket.soTimeout = RING_TIMEOUT + 5_000
