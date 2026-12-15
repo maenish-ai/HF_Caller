@@ -148,3 +148,5 @@
 - Actual local Kotlin/JVM BackupRequestGuard `5f56f74a56d77aede6680c176c5f2375b9469cee`: 442 assertions passed. UI ticket wiring authored; Android activity recreation/Drive authorization tests not executed.
 
 - Actual standalone Kotlin/JVM HFLA integration: 665 assertions passed with 96 MiB JVM heap; 1 byte, 65537 bytes, 8 MiB+1, 32 MiB; password/tamper/truncation/trailing and failed-stage tests. New codec `bb66a81f6a9fa2d76be646aa50e64b4bff81b4df`; exact dependencies in DEVELOPMENT_STATUS. Android not run.
+
+- HFLA codec exact read-back matched tested `bb66a81f6a9fa2d76be646aa50e64b4bff81b4df`. LargeFileArchiveStoreTest authored for v2→v3, migration across identity, encrypted storage, rollback, duplicate/conflict and explicit export/delete. Android instrumentation not executed.

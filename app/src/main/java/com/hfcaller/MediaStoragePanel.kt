@@ -26,15 +26,20 @@ private fun mib(value:Long)=String.format(java.util.Locale.ROOT,"%.2f MiB",value
 internal fun StorageOverviewPanel(store:ChatStore,files:LargeFileRuntime,updates:Int,close:()->Unit){
     var usage by remember{mutableStateOf<Triple<LocalStorageUsage,Long,Long>?>(null)}
     var failed by remember{mutableStateOf(false)}
-    LaunchedEffect(updates){
+    var archives by remember{mutableStateOf(false)}
+    var archiveBytes by remember{mutableStateOf(0L)}
+    LaunchedEffect(updates,archives){
         try{
             usage=withContext(Dispatchers.IO){Triple(store.storageUsage(),files.send.storedPayloadBytes(),files.receive.storedPayloadBytes())}
+            archiveBytes=withContext(Dispatchers.IO){files.receive.archivedPayloadBytes()}
             failed=false
         }catch(cancelled:CancellationException){throw cancelled}
         catch(_:Exception){failed=true}
     }
+    if(archives){LargeFileArchivePanel(files.receive,null){archives=false};return}
     TextButton(onClick=close){Text("رجوع")}
     Text("إدارة التخزين",style=MaterialTheme.typography.titleLarge)
+    TextButton(onClick={archives=true}){Text("أرشيف الملفات الكبيرة المشفّر")}
     if(failed)Text("تعذّر حساب المساحة.")
     else usage?.let{(chat,sent,received)->
         Text("عدد الرسائل: ${chat.count}")
@@ -43,6 +48,7 @@ internal fun StorageOverviewPanel(store:ChatStore,files:LargeFileRuntime,updates
         Text("منه محتوى بانتظار التسليم: "+mib(chat.queuedBytes))
         Text("أجزاء الملفات الكبيرة الصادرة: "+mib(sent))
         Text("أجزاء الملفات الكبيرة الواردة: "+mib(received))
+        Text("الملفات المستعادة من الأرشيف: "+mib(archiveBytes))
     }?:Text("جارٍ حساب المساحة…")
     Text("الأرقام أحجام المحتوى المنطقي وليست مساحة ملفات قاعدة البيانات الفعلية. احذف وسائط محادثة من معرضها أو ألغِ ملفاً كبيراً من شاشة النقل. لا تُمسّ الرسائل المعلّقة تلقائياً.")
 }

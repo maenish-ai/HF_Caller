@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.OutputStream
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -17,7 +18,7 @@ internal data class FileReceiveProgress(val manifest: LargeFileManifest, val sta
 internal class LargeFileReceiveStore(
     context: Context, private val localPin: String, private val isPaired: (String) -> Boolean,
     name: String = "hfcaller_large_files.db"
-) : SQLiteOpenHelper(context, name, null, 2) {
+) : SQLiteOpenHelper(context, name, null, 3) {
     private val protection=LocalRecordCipher("large-receive:"+name+":"+localPin)
 
     override fun onConfigure(db:SQLiteDatabase){
@@ -26,7 +27,7 @@ internal class LargeFileReceiveStore(
     }
     override fun onOpen(db:SQLiteDatabase){
         super.onOpen(db)
-        val exists=db.rawQuery("SELECT EXISTS(SELECT 1 FROM transfers) OR EXISTS(SELECT 1 FROM chunks)",null)
+        val exists=db.rawQuery("SELECT EXISTS(SELECT 1 FROM transfers) OR EXISTS(SELECT 1 FROM chunks) OR EXISTS(SELECT 1 FROM file_archives) OR EXISTS(SELECT 1 FROM file_archive_parts)",null)
             .use{check(it.moveToFirst());it.getInt(0)!=0}
         if(exists)protection.requireExistingKey()
     }
@@ -43,10 +44,22 @@ internal class LargeFileReceiveStore(
             sender TEXT NOT NULL, transfer_id TEXT NOT NULL, part INTEGER NOT NULL,
             bytes BLOB NOT NULL, PRIMARY KEY(sender,transfer_id,part)
         )""")
+        createArchiveTables(db)
+    }
+
+    private fun createArchiveTables(db:SQLiteDatabase){
+        db.execSQL("""CREATE TABLE IF NOT EXISTS file_archives(
+            sender TEXT NOT NULL,recipient TEXT NOT NULL,transfer_id TEXT NOT NULL,
+            manifest BLOB NOT NULL,size INTEGER NOT NULL,PRIMARY KEY(sender,recipient,transfer_id))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS file_archive_parts(
+            sender TEXT NOT NULL,recipient TEXT NOT NULL,transfer_id TEXT NOT NULL,part INTEGER NOT NULL,
+            bytes BLOB NOT NULL,PRIMARY KEY(sender,recipient,transfer_id,part))""")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
-        require(previous==1 && current==2)
+        require(previous in 1..2 && current==3)
+        createArchiveTables(db)
+        if(previous==2)return
         // SQLiteOpenHelper wraps the upgrade in a transaction. Never mark a partial migration complete.
         var manifestRow=Long.MIN_VALUE
         while(true){
@@ -205,10 +218,12 @@ internal class LargeFileReceiveStore(
                 require(it.moveToFirst()); partBytes(m.senderPin,m.transferId,index,it.getBlob(0))
             }
             // Reverify every stored part without assembling the whole file in memory.
-            LargeFileCodec.encodeChunk(m, index, bytes, m.senderPin)
-            whole.update(bytes)
-            size += bytes.size
-            output?.write(bytes)
+            try{
+                LargeFileCodec.encodeChunk(m, index, bytes, m.senderPin).fill(0)
+                whole.update(bytes)
+                size += bytes.size
+                output?.write(bytes)
+            }finally{bytes.fill(0)}
         }
         val hash = whole.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
         require(size == m.size && hash == m.wholeHash) { "Whole-file integrity mismatch" }
@@ -248,10 +263,104 @@ internal class LargeFileReceiveStore(
         setState(db,sender,id,FileReceiveState.CANCELLED)
     }
 
+    /** Import/export only completed files. Archived records never participate in direct transfer. */
+    fun writeLiveArchive(reviewed:LargeFileManifest,password:CharArray,output:OutputStream)=transaction{db->
+        val entry=requireNotNull(read(db,reviewed.senderPin,reviewed.transferId))
+        require(entry.state==FileReceiveState.COMPLETE && entry.manifest==reviewed)
+        LargeFileArchiveCodec.write(output,password,entry.manifest){index->
+            db.rawQuery("SELECT bytes FROM chunks WHERE sender=? AND transfer_id=? AND part=?",
+                key(reviewed.senderPin,reviewed.transferId)+index.toString()).use{
+                require(it.moveToFirst());partBytes(reviewed.senderPin,reviewed.transferId,index,it.getBlob(0))
+            }
+        }
+    }
+
+    private fun archiveKey(m:LargeFileManifest)=arrayOf(m.senderPin,m.recipientPin,m.transferId)
+    private fun archiveFields(m:LargeFileManifest)=ContentValues().apply{
+        put("sender",m.senderPin);put("recipient",m.recipientPin);put("transfer_id",m.transferId)
+    }
+    private fun archiveManifest(sender:String,recipient:String,id:String,packed:ByteArray,size:Long):LargeFileManifest {
+        val raw=protection.open(packed,"archive-manifest",sender,recipient,id)
+        return try{LargeFileCodec.decodeManifest(raw,sender,recipient).also{require(it.transferId==id && it.size==size)}}
+        finally{raw.fill(0)}
+    }
+    private fun readArchive(db:SQLiteDatabase,m:LargeFileManifest):LargeFileManifest? =
+        db.rawQuery("SELECT manifest,size FROM file_archives WHERE sender=? AND recipient=? AND transfer_id=?",archiveKey(m)).use{
+            if(!it.moveToFirst())null else archiveManifest(m.senderPin,m.recipientPin,m.transferId,it.getBlob(0),it.getLong(1))
+        }
+    private fun archivePart(db:SQLiteDatabase,m:LargeFileManifest,index:Int):ByteArray? =
+        db.rawQuery("SELECT bytes FROM file_archive_parts WHERE sender=? AND recipient=? AND transfer_id=? AND part=?",
+            archiveKey(m)+index.toString()).use{
+            if(!it.moveToFirst())null else protection.open(it.getBlob(0),"archive-part",m.senderPin,m.recipientPin,m.transferId,index.toString())
+        }
+    fun archives():List<LargeFileManifest> = transaction{db->
+        db.rawQuery("SELECT sender,recipient,transfer_id,manifest,size FROM file_archives ORDER BY rowid DESC",null).use{c->
+            buildList{while(c.moveToNext())add(archiveManifest(c.getString(0),c.getString(1),c.getString(2),c.getBlob(3),c.getLong(4)))}
+        }
+    }
+    fun restoreArchive(input:InputStream,password:CharArray)=transaction{db->
+        LargeFileArchiveCodec.read(input,password,{m->
+            val existing=readArchive(db,m)
+            if(existing!=null)require(existing==m){"Conflicting archived file"}
+            else{
+                val usage=db.rawQuery("SELECT coalesce(sum(size),0),count(*) FROM file_archives",null).use{
+                    check(it.moveToFirst());it.getLong(0) to it.getInt(1)
+                }
+                require(usage.second<MAX_ARCHIVE_RECORDS && m.size<=MAX_ARCHIVE_BYTES-usage.first)
+                val raw=LargeFileCodec.encodeManifest(m)
+                try{check(db.insertOrThrow("file_archives",null,archiveFields(m).apply{
+                    put("manifest",protection.seal(raw,"archive-manifest",m.senderPin,m.recipientPin,m.transferId));put("size",m.size)
+                })!=-1L)}finally{raw.fill(0)}
+            }
+        },{m,index,bytes->
+            val previous=archivePart(db,m,index)
+            if(previous!=null){try{require(previous.contentEquals(bytes))}finally{previous.fill(0)}}
+            else check(db.insertOrThrow("file_archive_parts",null,archiveFields(m).apply{
+                put("part",index)
+                put("bytes",protection.seal(bytes,"archive-part",m.senderPin,m.recipientPin,m.transferId,index.toString()))
+            })!=-1L)
+        })
+    }
+    fun writeArchivedFile(reviewed:LargeFileManifest,password:CharArray,output:OutputStream)=transaction{db->
+        require(readArchive(db,reviewed)==reviewed)
+        LargeFileArchiveCodec.write(output,password,reviewed){index->requireNotNull(archivePart(db,reviewed,index))}
+    }
+    private fun scanArchive(db:SQLiteDatabase,m:LargeFileManifest,output:OutputStream?=null){
+        val count=db.rawQuery("SELECT count(*) FROM file_archive_parts WHERE sender=? AND recipient=? AND transfer_id=?",archiveKey(m)).use{
+            check(it.moveToFirst());it.getInt(0)
+        }
+        require(count==m.chunkHashes.size)
+        val whole=MessageDigest.getInstance("SHA-256")
+        var size=0L
+        for(index in m.chunkHashes.indices){
+            val bytes=requireNotNull(archivePart(db,m,index))
+            try{
+                LargeFileCodec.encodeChunk(m,index,bytes,m.senderPin).fill(0)
+                whole.update(bytes);size+=bytes.size;output?.write(bytes)
+            }finally{bytes.fill(0)}
+        }
+        require(size==m.size && whole.digest().joinToString(""){"%02x".format(it.toInt() and 255)}==m.wholeHash)
+    }
+    /** Verify before opening a user-selected destination; provider write errors may still be partial. */
+    fun exportArchivedFile(reviewed:LargeFileManifest,open:()->OutputStream)=transaction{db->
+        require(readArchive(db,reviewed)==reviewed)
+        scanArchive(db,reviewed)
+        open().use{scanArchive(db,reviewed,it)}
+    }
+    fun deleteArchive(reviewed:LargeFileManifest)=transaction{db->
+        require(readArchive(db,reviewed)==reviewed)
+        db.delete("file_archive_parts","sender=? AND recipient=? AND transfer_id=?",archiveKey(reviewed))
+        check(db.delete("file_archives","sender=? AND recipient=? AND transfer_id=?",archiveKey(reviewed))==1)
+    }
+    fun archivedPayloadBytes():Long=readableDatabase.rawQuery(
+        "SELECT coalesce(sum(size),0) FROM file_archives",null).use{check(it.moveToFirst());it.getLong(0)}
+
     fun storedPayloadBytes():Long=readableDatabase.rawQuery(
         "SELECT coalesce(sum(length(bytes)-29),0) FROM chunks",null).use{check(it.moveToFirst());it.getLong(0)}
 
     companion object {
+        const val MAX_ARCHIVE_RECORDS=128
+        const val MAX_ARCHIVE_BYTES=64L*1024*1024
         const val MAX_RECORDS = 128
         const val MAX_ACTIVE = 8
         const val MAX_PER_SENDER = 4

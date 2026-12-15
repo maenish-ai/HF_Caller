@@ -29,6 +29,7 @@ internal fun LargeFilePanel(peer:Peer, runtime:LargeFileRuntime, connection:Dire
     var version by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("") }
     var export by remember { mutableStateOf<LargeFileManifest?>(null) }
+    var archive by remember { mutableStateOf<LargeFileManifest?>(null) }
 
     fun action(block:suspend ()->Unit) {
         if(busy)return
@@ -74,6 +75,10 @@ internal fun LargeFilePanel(peer:Peer, runtime:LargeFileRuntime, connection:Dire
             sent=result.first;received=result.second
         } catch(cancelled:CancellationException){throw cancelled}
         catch(_:Exception){status="تعذّر تحميل الملفات."}
+    }
+    archive?.let{manifest->
+        LargeFileArchivePanel(runtime.receive,manifest){archive=null;version++}
+        return
     }
     Row {
         TextButton(enabled=!busy,onClick=close){Text("رجوع")}
@@ -130,6 +135,9 @@ internal fun LargeFilePanel(peer:Peer, runtime:LargeFileRuntime, connection:Dire
                     if(item.state==FileReceiveState.COMPLETE)TextButton(enabled=!busy && export==null,onClick={
                         export=m;exporter.launch(m.name)
                     }){Text("حفظ الملف")}
+                    if(item.state==FileReceiveState.COMPLETE)TextButton(enabled=!busy && export==null,onClick={archive=m}){
+                        Text("نسخة مشفّرة")
+                    }
                     if(item.state!=FileReceiveState.CANCELLED)TextButton(enabled=!busy,onClick={
                         action{withContext(Dispatchers.IO){runtime.receive.cancel(peer.pin,m.transferId)}}
                     }){Text("إلغاء/حذف")}

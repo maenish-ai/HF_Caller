@@ -59,3 +59,5 @@ A successful build is not equivalent to product acceptance. Do not promote any p
 - Dedicated direct screen sharing (HFC1 op13) source implemented with Android MediaProjection consent and recipient review. Pure framing/consent/runtime tests passed; synthetic paired TLS instrumentation authored only. Actual Android capture, permission, resize, screen lock/off, notification stop, decline, revocation, legacy interoperability and two-device tests remain pending.
 
 - Local encrypted per-group history export/import, source-scoped read-only archives and explicit deletion source added. Codec and integrated encryption passed standalone JVM tests. Android migration, key loss, archive conflict rollback and SAF UI still need execution. No membership reactivation, combined Drive/group or large-file backup acceptance claimed.
+
+- Local completed received-file HFLA export/import up to 32 MiB implemented in development source, isolated historical storage, no transfer replay. JVM codec passed; actual Android migration, provider, memory and device testing remain pending. Outgoing payloads already discarded at completion cannot be recovered; combined Drive backup remains pending.
