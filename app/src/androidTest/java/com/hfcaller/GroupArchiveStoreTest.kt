@@ -18,13 +18,15 @@ class GroupArchiveStoreTest {
         val cipher=LocalRecordCipher("groups:"+name+":"+local)
         val h=GroupArchiveHeader(source,UUID.randomUUID().toString(),owner,2,"private group")
         val m=GroupArchiveMessage(owner,UUID.randomUUID().toString(),1,100,"secret group text")
-        fun bytes(header:GroupArchiveHeader=h,message:GroupArchiveMessage=m)=ByteArrayOutputStream().also{out->
-            DataOutputStream(out).use{GroupArchiveCodec.write(it,header,sequenceOf(message))}
+        val call=GroupArchiveCall(UUID.randomUUID().toString(),source,true,"VIDEO","ANSWERED",100,25)
+        fun bytes(header:GroupArchiveHeader=h,message:GroupArchiveMessage=m,record:GroupArchiveCall=call)=ByteArrayOutputStream().also{out->
+            DataOutputStream(out).use{GroupArchiveCodec.write(it,header,sequenceOf(message),sequenceOf(record))}
         }.toByteArray()
         fun read(store:GroupStore,raw:ByteArray){DataInputStream(ByteArrayInputStream(raw)).use{store.restoreArchive(it)}}
         try{
             GroupStore(context,local,{true},name).use{store->
-                // Recreate v6 schema; v7 migration must create only the archive tables.
+                // Recreate the pre-archive schema and migrate directly to v9.
+                store.writableDatabase.execSQL("DROP TABLE group_archive_calls")
                 store.writableDatabase.execSQL("DROP TABLE group_archive_text")
                 store.writableDatabase.execSQL("DROP TABLE group_archives")
                 store.writableDatabase.version=6
@@ -33,6 +35,10 @@ class GroupArchiveStoreTest {
                 repeat(2){read(store,bytes())}
                 assertEquals(listOf(h),store.archives())
                 assertEquals(listOf(m),store.archivedHistory(h))
+                assertEquals(listOf(call),store.archivedCalls(h))
+                assertTrue(store.groupCallHistory(h.groupId).isEmpty())
+                assertTrue(runCatching{read(store,bytes(record=call.copy(durationMs=26)))}.isFailure)
+                assertEquals(listOf(call),store.archivedCalls(h))
                 assertTrue(store.groups().isEmpty())
                 assertTrue(store.pendingGroupIds().isEmpty())
                 assertTrue(store.pendingRosterTargets().isEmpty())
@@ -49,7 +55,10 @@ class GroupArchiveStoreTest {
                 val out=ByteArrayOutputStream().also{buffer->DataOutputStream(buffer).use{store.writeArchivedGroup(it,newer)}}.toByteArray()
                 read(store,out)
                 assertEquals(listOf(m),store.archivedHistory(newer))
+                assertEquals(listOf(call),store.archivedCalls(newer))
                 store.deleteArchive(newer);assertTrue(store.archives().isEmpty())
+                val callCount=store.readableDatabase.rawQuery("SELECT count(*) FROM group_archive_calls",null).use{check(it.moveToFirst());it.getInt(0)}
+                assertEquals(0,callCount)
             }
         }finally{
             context.deleteDatabase(name)

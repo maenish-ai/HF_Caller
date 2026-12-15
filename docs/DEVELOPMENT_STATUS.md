@@ -357,3 +357,6 @@ Parent `50e829952c6ee794d136701495a91c2986fc6b78`. Android default-network callb
 
 ## HFGA v2 group call history codec
 Parent `e718b3d721a0f801bc9820ad9e805e1d9d977582`. Version 2 extends the authenticated group archive with bounded, canonical historical call records, validates direction against source identity, outcome, duration, order and record cap. Reads v1 archives unchanged. Actual local Kotlin/JVM codec test with legacy source: 626 assertions passed, blob `3510879d49921aa1f1f57e7a0c0d40accbbadcfe`. Store and UI integration pending in next batch. No Android test. Main unchanged.
+
+## Source-scoped group archive call storage
+Parent `c38718e525adfe3278098783d50195123abf6e0f`. GroupStore v9 creates an isolated archived-call table, binds encrypted kind/outcome/duration to source, group, session, initiator and indexed start time; full archive exports include local call records. Restore transaction rejects conflicting duplicates and enforces per-archive/global caps; re-export preserves original source and deletion removes its associated call records. Instrumentation regression authored, not executed; Android build pending. Main unchanged.
