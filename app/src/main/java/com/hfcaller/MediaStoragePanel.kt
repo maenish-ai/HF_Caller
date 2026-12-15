@@ -24,6 +24,7 @@ private fun mib(value:Long)=String.format(java.util.Locale.ROOT,"%.2f MiB",value
 
 @Composable
 internal fun StorageOverviewPanel(store:ChatStore,files:LargeFileRuntime,updates:Int,close:()->Unit){
+    val context=LocalContext.current
     var usage by remember{mutableStateOf<Triple<LocalStorageUsage,Long,Long>?>(null)}
     var failed by remember{mutableStateOf(false)}
     var archives by remember{mutableStateOf(false)}
@@ -37,20 +38,20 @@ internal fun StorageOverviewPanel(store:ChatStore,files:LargeFileRuntime,updates
         catch(_:Exception){failed=true}
     }
     if(archives){LargeFileArchivePanel(files.receive,null){archives=false};return}
-    TextButton(onClick=close){Text("رجوع")}
-    Text("إدارة التخزين",style=MaterialTheme.typography.titleLarge)
-    TextButton(onClick={archives=true}){Text("أرشيف الملفات الكبيرة المشفّر")}
-    if(failed)Text("تعذّر حساب المساحة.")
+    TextButton(onClick=close){Text(context.getString(R.string.ui_back))}
+    Text(context.getString(R.string.storage_title),style=MaterialTheme.typography.titleLarge)
+    TextButton(onClick={archives=true}){Text(context.getString(R.string.storage_archive))}
+    if(failed)Text(context.getString(R.string.storage_error))
     else usage?.let{(chat,sent,received)->
-        Text("عدد الرسائل: ${chat.count}")
-        Text("محتوى الرسائل: "+mib(chat.bytes))
-        Text("منه صور وملفات صغيرة: "+mib(chat.mediaBytes))
-        Text("منه محتوى بانتظار التسليم: "+mib(chat.queuedBytes))
-        Text("أجزاء الملفات الكبيرة الصادرة: "+mib(sent))
-        Text("أجزاء الملفات الكبيرة الواردة: "+mib(received))
-        Text("الملفات المستعادة من الأرشيف: "+mib(archiveBytes))
-    }?:Text("جارٍ حساب المساحة…")
-    Text("الأرقام أحجام المحتوى المنطقي وليست مساحة ملفات قاعدة البيانات الفعلية. احذف وسائط محادثة من معرضها أو ألغِ ملفاً كبيراً من شاشة النقل. لا تُمسّ الرسائل المعلّقة تلقائياً.")
+        Text(context.getString(R.string.storage_count,chat.count))
+        Text(context.getString(R.string.storage_messages,mib(chat.bytes)))
+        Text(context.getString(R.string.storage_media,mib(chat.mediaBytes)))
+        Text(context.getString(R.string.storage_queue,mib(chat.queuedBytes)))
+        Text(context.getString(R.string.storage_sent,mib(sent)))
+        Text(context.getString(R.string.storage_received,mib(received)))
+        Text(context.getString(R.string.storage_restored,mib(archiveBytes)))
+    }?:Text(context.getString(R.string.storage_loading))
+    Text(context.getString(R.string.storage_note))
 }
 
 @Composable
@@ -70,7 +71,7 @@ internal fun MediaGalleryPanel(peer:Peer,store:ChatStore,updates:Int,refresh:()-
         scope.launch{
             try{block();error=""}
             catch(cancelled:CancellationException){throw cancelled}
-            catch(_:Exception){error="تعذّرت العملية. تحقق من وجود الملف ومساحة التخزين."}
+            catch(_:Exception){error=context.getString(R.string.media_action_error)}
             finally{busy=false}
         }
     }
@@ -88,18 +89,18 @@ internal fun MediaGalleryPanel(peer:Peer,store:ChatStore,updates:Int,refresh:()-
         loading=true
         try{rows=withContext(Dispatchers.IO){store.mediaPage(peer.pin,pages.lastOrNull())};error=""}
         catch(cancelled:CancellationException){throw cancelled}
-        catch(_:Exception){rows=emptyList();error="تعذّر تحميل الوسائط."}
+        catch(_:Exception){rows=emptyList();error=context.getString(R.string.media_load_error)}
         finally{loading=false}
     }
-    TextButton(enabled=!busy,onClick=close){Text("رجوع")}
-    Text("وسائط · "+peer.name,style=MaterialTheme.typography.titleLarge)
+    TextButton(enabled=!busy,onClick=close){Text(context.getString(R.string.ui_back))}
+    Text(context.getString(R.string.media_title,peer.name),style=MaterialTheme.typography.titleLarge)
     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
     Row{
-        TextButton(enabled=!loading && !busy && rows.size==8,onClick={pages=pages+MessageCursor(rows.last())}){Text("أقدم")}
-        TextButton(enabled=!loading && !busy && pages.isNotEmpty(),onClick={pages=pages.dropLast(1)}){Text("أحدث")}
+        TextButton(enabled=!loading && !busy && rows.size==8,onClick={pages=pages+MessageCursor(rows.last())}){Text(context.getString(R.string.ui_older))}
+        TextButton(enabled=!loading && !busy && pages.isNotEmpty(),onClick={pages=pages.dropLast(1)}){Text(context.getString(R.string.ui_newer))}
     }
-    if(loading)Text("جارٍ التحميل…")
-    else if(rows.isEmpty())Text("لا توجد وسائط في هذه الصفحة.")
+    if(loading)Text(context.getString(R.string.ui_loading))
+    else if(rows.isEmpty())Text(context.getString(R.string.media_empty))
     LazyColumn(Modifier.heightIn(max=480.dp)){
         items(if(loading)emptyList()else rows,key={"${it.outgoing}-${it.id}"}){message->
             Column{
@@ -108,26 +109,26 @@ internal fun MediaGalleryPanel(peer:Peer,store:ChatStore,updates:Int,refresh:()-
                 LaunchedEffect(message){
                     if(message.kind==DirectConnection.IMAGE)preview=withContext(Dispatchers.Default){safeBitmap(message.bytes)}
                 }
-                preview?.let{Image(it.asImageBitmap(),"صورة المحادثة",Modifier.heightIn(max=140.dp))}
-                Text((attachment?.name?:if(message.kind==DirectConnection.IMAGE)"صورة" else "ملف غير صالح")+" · "+mib(message.bytes.size.toLong()))
-                if(!message.delivered)Text("بانتظار التسليم")
+                preview?.let{Image(it.asImageBitmap(),context.getString(R.string.media_image_description),Modifier.heightIn(max=140.dp))}
+                Text((attachment?.name?:if(message.kind==DirectConnection.IMAGE)context.getString(R.string.media_image) else context.getString(R.string.media_invalid_file))+" · "+mib(message.bytes.size.toLong()))
+                if(!message.delivered)Text(context.getString(R.string.media_pending))
                 Row{
                     TextButton(enabled=!busy&&exporting==null,onClick={
                         exporting=message
                         try{export.launch(attachment?.name?:if(message.kind==DirectConnection.IMAGE)"image.jpg" else "attachment.bin")}
-                        catch(_:Exception){exporting=null;error="تعذّر فتح الحفظ."}
-                    }){Text("حفظ نسخة")}
-                    TextButton(enabled=!busy && message.delivered,onClick={remove=message}){Text("حذف محلي")}
+                        catch(_:Exception){exporting=null;error=context.getString(R.string.file_save_picker_error)}
+                    }){Text(context.getString(R.string.media_save_copy))}
+                    TextButton(enabled=!busy && message.delivered,onClick={remove=message}){Text(context.getString(R.string.media_delete_local))}
                 }
             }
         }
     }
     remove?.let{message->
-        AlertDialog(onDismissRequest={remove=null},title={Text("حذف الوسائط من هذا الهاتف؟")},
-            text={Text("لا تُحذف نسخة الطرف الآخر أو الملفات المصدّرة أو النسخ الاحتياطية القديمة.")},
+        AlertDialog(onDismissRequest={remove=null},title={Text(context.getString(R.string.media_delete_title))},
+            text={Text(context.getString(R.string.media_delete_note))},
             confirmButton={TextButton(onClick={
                 remove=null
                 action{withContext(Dispatchers.IO){store.deleteDeliveredMedia(message)};pages=emptyList();refresh()}
-            }){Text("حذف")}},dismissButton={TextButton(onClick={remove=null}){Text("إلغاء")}})
+            }){Text(context.getString(R.string.ui_delete))}},dismissButton={TextButton(onClick={remove=null}){Text(context.getString(R.string.ui_cancel))}})
     }
 }

@@ -48,9 +48,9 @@ internal fun LargeFileArchivePanel(store:LargeFileReceiveStore,live:LargeFileMan
         scope.launch{
             try{
                 withContext(Dispatchers.IO){block(secret)}
-                if(guard.current(BackupStage.RUNNING)===ticket){refresh++;status="تمت العملية بنجاح."}
+                if(guard.current(BackupStage.RUNNING)===ticket){refresh++;status=context.getString(R.string.archive_success)}
             }catch(cancelled:CancellationException){throw cancelled}
-            catch(_:Exception){if(guard.current(BackupStage.RUNNING)===ticket)status="تعذّرت العملية. تحقق من العبارة وسلامة الملف والمساحة."}
+            catch(_:Exception){if(guard.current(BackupStage.RUNNING)===ticket)status=context.getString(R.string.archive_file_error)}
             finally{secret.fill('\u0000');if(guard.finish(ticket))busy=false}
         }
     }
@@ -76,60 +76,60 @@ internal fun LargeFileArchivePanel(store:LargeFileReceiveStore,live:LargeFileMan
         if(file!=null && uri!=null)scope.launch{
             try{
                 withContext(Dispatchers.IO){store.exportArchivedFile(file){requireNotNull(context.contentResolver.openOutputStream(uri,"wt"))}}
-                status="تم حفظ الملف غير المشفّر في المكان المختار."
+                status=context.getString(R.string.archive_plain_saved)
             }catch(cancelled:CancellationException){throw cancelled}
-            catch(_:Exception){status="تعذّر حفظ الملف."}
+            catch(_:Exception){status=context.getString(R.string.file_save_error)}
             finally{busy=false}
         }else if(file!=null)busy=false
     }
     LaunchedEffect(refresh){
         if(live==null)try{rows=withContext(Dispatchers.IO){store.archives()}}
         catch(cancelled:CancellationException){throw cancelled}
-        catch(_:Exception){status="تعذّر تحميل الأرشيف."}
+        catch(_:Exception){status=context.getString(R.string.archive_error)}
     }
-    TextButton(enabled=!busy,onClick=close){Text("رجوع")}
-    Text("أرشيف الملفات الكبيرة",style=MaterialTheme.typography.titleLarge)
-    Text("ملف مشفّر منفصل حتى 32 MiB؛ لا تُعاد صلاحيات الربط أو النقل. الملفات المستعادة محفوظة محلياً للقراءة فقط.")
+    TextButton(enabled=!busy,onClick=close){Text(context.getString(R.string.ui_back))}
+    Text(context.getString(R.string.archive_files_title),style=MaterialTheme.typography.titleLarge)
+    Text(context.getString(R.string.archive_files_note))
     if(status.isNotBlank())Text(status)
     if(live!=null){
         Text(live.name)
-        TextButton(enabled=!busy,onClick={restoring=false;clearSecret();dialog=true}){Text("تصدير نسخة مشفّرة")}
+        TextButton(enabled=!busy,onClick={restoring=false;clearSecret();dialog=true}){Text(context.getString(R.string.archive_encrypted_export))}
     }else{
-        TextButton(enabled=!busy,onClick={restoring=true;clearSecret();dialog=true}){Text("استيراد ملف مشفّر")}
+        TextButton(enabled=!busy,onClick={restoring=true;clearSecret();dialog=true}){Text(context.getString(R.string.archive_import))}
         LazyColumn(Modifier.heightIn(max=380.dp)){
             items(rows,key={it.senderPin+":"+it.recipientPin+":"+it.transferId}){file->
                 Column{
                     Text(file.name+" · "+file.size+" B")
-                    Text("المصدر "+file.senderPin.take(12),style=MaterialTheme.typography.labelSmall)
+                    Text(context.getString(R.string.archive_file_source,file.senderPin.take(12)),style=MaterialTheme.typography.labelSmall)
                     Row{
-                        TextButton(enabled=!busy,onClick={selected=file;restoring=false;clearSecret();dialog=true}){Text("نسخة مشفّرة")}
+                        TextButton(enabled=!busy,onClick={selected=file;restoring=false;clearSecret();dialog=true}){Text(context.getString(R.string.archive_copy))}
                         TextButton(enabled=!busy,onClick={
                             plain=file;busy=true
-                            try{export.launch(file.name)}catch(_:Exception){plain=null;busy=false;status="تعذّر فتح الحفظ."}
-                        }){Text("حفظ الملف")}
-                        TextButton(enabled=!busy,onClick={remove=file}){Text("حذف")}
+                            try{export.launch(file.name)}catch(_:Exception){plain=null;busy=false;status=context.getString(R.string.file_save_picker_error)}
+                        }){Text(context.getString(R.string.file_save_action))}
+                        TextButton(enabled=!busy,onClick={remove=file}){Text(context.getString(R.string.ui_delete))}
                     }
                 }
             }
         }
     }
-    remove?.let{file->AlertDialog(onDismissRequest={remove=null},title={Text("حذف الملف المستعاد؟")},
-        text={Text("يحذف الأرشيف المحلي فقط، ولا يحذف الملف الأصلي أو نسخه المصدّرة.")},
+    remove?.let{file->AlertDialog(onDismissRequest={remove=null},title={Text(context.getString(R.string.archive_file_delete_title))},
+        text={Text(context.getString(R.string.archive_file_delete_note))},
         confirmButton={Button(onClick={
             remove=null;busy=true
             scope.launch{
-                try{withContext(Dispatchers.IO){store.deleteArchive(file)};refresh++;status="تم حذف الملف المستعاد."}
+                try{withContext(Dispatchers.IO){store.deleteArchive(file)};refresh++;status=context.getString(R.string.archive_file_deleted)}
                 catch(cancelled:CancellationException){throw cancelled}
-                catch(_:Exception){status="تعذّر الحذف."}
+                catch(_:Exception){status=context.getString(R.string.ui_delete_error)}
                 finally{busy=false}
             }
-        }){Text("حذف")}},dismissButton={TextButton(onClick={remove=null}){Text("إلغاء")}})}
+        }){Text(context.getString(R.string.ui_delete))}},dismissButton={TextButton(onClick={remove=null}){Text(context.getString(R.string.ui_cancel))}})}
     if(dialog)AlertDialog(onDismissRequest={if(!busy){dialog=false;clearSecret()}},
-        title={Text(if(restoring)"استيراد ملف مشفّر" else "تصدير ملف مشفّر")},
+        title={Text(if(restoring)context.getString(R.string.archive_import) else context.getString(R.string.archive_export))},
         text={Column{
-            Text("احفظ عبارة الاسترداد في مكان آمن. 12 حرفاً على الأقل.")
-            OutlinedTextField(password,{password=it.take(128)},enabled=!busy,label={Text("عبارة الاسترداد")},singleLine=true,visualTransformation=PasswordVisualTransformation())
-            if(!restoring)OutlinedTextField(repeatPassword,{repeatPassword=it.take(128)},enabled=!busy,label={Text("تأكيد العبارة")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+            Text(context.getString(R.string.archive_phrase_short))
+            OutlinedTextField(password,{password=it.take(128)},enabled=!busy,label={Text(context.getString(R.string.backup_phrase))},singleLine=true,visualTransformation=PasswordVisualTransformation())
+            if(!restoring)OutlinedTextField(repeatPassword,{repeatPassword=it.take(128)},enabled=!busy,label={Text(context.getString(R.string.archive_confirm_phrase))},singleLine=true,visualTransformation=PasswordVisualTransformation())
         }},
         confirmButton={Button(enabled=!busy&&BackupRequestGuard.validSecret(restoring,password,repeatPassword),onClick={
             val stage=if(restoring)BackupStage.LOAD else BackupStage.SAVE
@@ -137,8 +137,8 @@ internal fun LargeFileArchivePanel(store:LargeFileReceiveStore,live:LargeFileMan
             if(ticket!=null){
                 busy=true
                 try{if(restoring)load.launch(arrayOf("*/*"))else save.launch("HF_Caller-file-${System.currentTimeMillis()}.hfla")}
-                catch(_:Exception){cancel(ticket);status="تعذّر فتح اختيار الملف."}
+                catch(_:Exception){cancel(ticket);status=context.getString(R.string.file_picker_error)}
             }
-        }){Text("اختيار ملف")}},
-        dismissButton={TextButton(enabled=!busy,onClick={dialog=false;clearSecret()}){Text("إلغاء")}})
+        }){Text(context.getString(R.string.file_choose))}},
+        dismissButton={TextButton(enabled=!busy,onClick={dialog=false;clearSecret()}){Text(context.getString(R.string.ui_cancel))}})
 }

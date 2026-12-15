@@ -174,3 +174,5 @@
 - Actual standalone Kotlin/JVM AccountProfilePolicy avatar update `744252ba7c563dd4e1dda60cfb3b2dab5b2ac90f`: 95 assertions passed; 16 static bilingual resource checks. Android UI/full backend integration not run.
 
 - Static source/resource verification: 122 checks for 61 new bilingual pairs. No Android tests executed in this batch.
+
+- Static archive/storage/transfer source and resource verification: 302 checks over 90 new pairs; Android aapt/Compose not run.

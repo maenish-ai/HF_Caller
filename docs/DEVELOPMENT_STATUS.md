@@ -348,3 +348,6 @@ Parent `2e98983e484db3e2e597b9939f3a697dbaa5d921`. Android profile model validat
 
 ## Localized account privacy, publication and individual backups
 Parent `66043fe331d241898af40f8e5f6bb6a1dbd94a86`. 61 new Arabic/English resource pairs; localized profile, publication and backup dialogs and results; publication failure no longer displays arbitrary exception text. Static resource/reference/placeholder checks passed 122. Android compilation and UI not run. Main unchanged.
+
+## Localized archive, storage, gallery and transfer panels
+Parent `9172a992c4cd5e2869de2b210dd7a666891937d8`. 90 new Arabic/English resource pairs for four panels including formatted transfer counts and storage usage. Static reference and placeholder verification passed 302 checks. No Android compilation or UI tests executed. Main unchanged.

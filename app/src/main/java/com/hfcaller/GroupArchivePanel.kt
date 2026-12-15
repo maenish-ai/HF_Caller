@@ -47,7 +47,7 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
     fun runFile(ticket:BackupRequestGuard.Ticket,stage:BackupStage,operation:suspend(CharArray)->Unit,onSuccess:()->Unit){
         if(guard.current(stage)!==ticket)return
         if(!BackupRequestGuard.validSecret(ticket.restoring,password,repeatPassword)){
-            cancelRequest(ticket,"أُلغيت العملية لأن عبارة الاسترداد لم تعد متاحة.");return
+            cancelRequest(ticket,context.getString(R.string.backup_secret_lost));return
         }
         if(!guard.advance(ticket,stage,BackupStage.RUNNING))return
         val secret=password.toCharArray();clearPassword();dialog=false;busy=true
@@ -56,7 +56,7 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
                 withContext(Dispatchers.IO){operation(secret)}
                 if(guard.current(BackupStage.RUNNING)===ticket)onSuccess()
             }catch(cancelled:CancellationException){throw cancelled}
-            catch(_:Exception){if(guard.current(BackupStage.RUNNING)===ticket)status="تعذّرت العملية. تحقق من عبارة الاسترداد وصلاحية الملف والمساحة."}
+            catch(_:Exception){if(guard.current(BackupStage.RUNNING)===ticket)status=context.getString(R.string.archive_group_save_error)}
             finally{secret.fill('\u0000');if(guard.finish(ticket))busy=false}
         }
     }
@@ -75,7 +75,7 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
                     check(input.copyTo(output)==length)
                 }
             }
-        },{status="تم حفظ سجل المجموعة المشفّر."})
+        },{status=context.getString(R.string.archive_group_saved)})
     }
     val open=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         val ticket=guard.current(BackupStage.LOAD)?:return@rememberLauncherForActivityResult
@@ -86,7 +86,7 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
                     require(version==5);store.restoreArchive(data)
                 }
             }
-        },{selected=null;refresh++;status="تم استعادة السجل للقراءة فقط."})
+        },{selected=null;refresh++;status=context.getString(R.string.archive_group_restored)})
     }
     LaunchedEffect(refresh,selected,page){
         if(liveGroupId==null){
@@ -96,21 +96,21 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
                 if(archive==null)headers=withContext(Dispatchers.IO){store.archives()}
                 else messages=withContext(Dispatchers.IO){store.archivedHistory(archive,page)}
             }catch(cancelled:CancellationException){throw cancelled}
-            catch(_:Exception){messages=emptyList();status="تعذّر تحميل الأرشيف."}
+            catch(_:Exception){messages=emptyList();status=context.getString(R.string.archive_error)}
             finally{loading=false}
         }
     }
     val archive=selected
-    TextButton(enabled=!busy,onClick={if(archive!=null)selected=null else close()}){Text("رجوع")}
-    Text("أرشيف المجموعات",style=MaterialTheme.typography.titleLarge)
-    Text("ملف مشفّر منفصل لسجل مجموعة واحدة. الاستعادة لا تعيد العضوية أو الدعوات أو طابور الإرسال.")
+    TextButton(enabled=!busy,onClick={if(archive!=null)selected=null else close()}){Text(context.getString(R.string.ui_back))}
+    Text(context.getString(R.string.archive_group_title),style=MaterialTheme.typography.titleLarge)
+    Text(context.getString(R.string.archive_group_note))
     if(status.isNotBlank())Text(status)
     if(liveGroupId!=null || archive!=null){
-        TextButton(enabled=!busy,onClick={restoring=false;clearPassword();dialog=true}){Text("تصدير ملف مشفّر")}
+        TextButton(enabled=!busy,onClick={restoring=false;clearPassword();dialog=true}){Text(context.getString(R.string.archive_export))}
     }
     if(liveGroupId==null && archive==null){
-        TextButton(enabled=!busy,onClick={restoring=true;clearPassword();dialog=true}){Text("استيراد سجل مشفّر")}
-        if(!loading && headers.isEmpty())Text("لا توجد سجلات مستعادة.")
+        TextButton(enabled=!busy,onClick={restoring=true;clearPassword();dialog=true}){Text(context.getString(R.string.archive_group_import))}
+        if(!loading && headers.isEmpty())Text(context.getString(R.string.archive_group_empty))
         LazyColumn(Modifier.heightIn(max=360.dp)){
             items(headers,key={it.source+":"+it.groupId}){h->
                 TextButton(enabled=!busy,onClick={selected=h}){Text(h.title+" · "+h.source.take(12))}
@@ -119,8 +119,8 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
     }
     if(archive!=null){
         Text(archive.title,style=MaterialTheme.typography.titleMedium)
-        Text("للقراءة فقط · المصدر "+archive.source.take(16),style=MaterialTheme.typography.labelSmall)
-        if(loading)Text("جارٍ تحميل السجل…")
+        Text(context.getString(R.string.archive_group_source,archive.source.take(16)),style=MaterialTheme.typography.labelSmall)
+        if(loading)Text(context.getString(R.string.archive_loading))
         LazyColumn(Modifier.heightIn(max=360.dp)){
             items(messages,key={it.sender+":"+it.id}){m->
                 Column{
@@ -130,38 +130,38 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
             }
         }
         Row{
-            TextButton(enabled=!loading&&!busy&&page>0,onClick={page--}){Text("أحدث")}
-            TextButton(enabled=!loading&&!busy&&page<5&&messages.size==50,onClick={page++}){Text("أقدم")}
-            TextButton(enabled=!busy,onClick={deleting=true}){Text("حذف الأرشيف")}
+            TextButton(enabled=!loading&&!busy&&page>0,onClick={page--}){Text(context.getString(R.string.ui_newer))}
+            TextButton(enabled=!loading&&!busy&&page<5&&messages.size==50,onClick={page++}){Text(context.getString(R.string.ui_older))}
+            TextButton(enabled=!busy,onClick={deleting=true}){Text(context.getString(R.string.archive_delete))}
         }
     }
     if(deleting && archive!=null)AlertDialog(onDismissRequest={deleting=false},
-        title={Text("حذف السجل المستعاد؟")},text={Text("يحذف هذا الأرشيف المحلي فقط، وليس المجموعة الأصلية أو ملفات النسخ الموجودة.")},
+        title={Text(context.getString(R.string.archive_group_delete_title))},text={Text(context.getString(R.string.archive_group_delete_note))},
         confirmButton={Button(enabled=!busy,onClick={
             deleting=false;busy=true
             scope.launch{
-                try{withContext(Dispatchers.IO){store.deleteArchive(archive)};selected=null;refresh++;status="تم حذف الأرشيف."}
+                try{withContext(Dispatchers.IO){store.deleteArchive(archive)};selected=null;refresh++;status=context.getString(R.string.archive_deleted)}
                 catch(cancelled:CancellationException){throw cancelled}
-                catch(_:Exception){status="تعذّر حذف الأرشيف."}
+                catch(_:Exception){status=context.getString(R.string.archive_delete_error)}
                 finally{busy=false}
             }
-        }){Text("حذف")}},dismissButton={TextButton(onClick={deleting=false}){Text("إلغاء")}})
+        }){Text(context.getString(R.string.ui_delete))}},dismissButton={TextButton(onClick={deleting=false}){Text(context.getString(R.string.ui_cancel))}})
     if(dialog)AlertDialog(onDismissRequest={if(!busy){dialog=false;clearPassword()}},
-        title={Text(if(restoring)"استعادة سجل مجموعة" else "تصدير سجل مجموعة")},
+        title={Text(if(restoring)context.getString(R.string.archive_group_restore_title) else context.getString(R.string.archive_group_export_title))},
         text={Column{
-            Text("احفظ عبارة الاسترداد في مكان آمن. لا يمكن استعادتها من التطبيق. 12 حرفاً على الأقل.")
-            OutlinedTextField(password,{password=it.take(128)},enabled=!busy,label={Text("عبارة الاسترداد")},
+            Text(context.getString(R.string.archive_phrase_note))
+            OutlinedTextField(password,{password=it.take(128)},enabled=!busy,label={Text(context.getString(R.string.backup_phrase))},
                 singleLine=true,visualTransformation=PasswordVisualTransformation())
             if(!restoring)OutlinedTextField(repeatPassword,{repeatPassword=it.take(128)},enabled=!busy,
-                label={Text("تأكيد العبارة")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+                label={Text(context.getString(R.string.archive_confirm_phrase))},singleLine=true,visualTransformation=PasswordVisualTransformation())
         }},confirmButton={Button(enabled=!busy&&BackupRequestGuard.validSecret(restoring,password,repeatPassword),onClick={
             val stage=if(restoring)BackupStage.LOAD else BackupStage.SAVE
             val ticket=guard.begin(restoring,3,stage,password,repeatPassword)
             if(ticket!=null){
                 busy=true;status=""
                 try{if(ticket.restoring)open.launch(arrayOf("*/*"))else save.launch("HF_Caller-group-${System.currentTimeMillis()}.hfga")}
-                catch(_:Exception){cancelRequest(ticket,"تعذّر فتح اختيار الملف.")}
+                catch(_:Exception){cancelRequest(ticket,context.getString(R.string.file_picker_error))}
             }
-        }){Text(if(restoring)"اختيار ملف" else "حفظ ملف")}},
-        dismissButton={TextButton(enabled=!busy,onClick={dialog=false;clearPassword()}){Text("إلغاء")}})
+        }){Text(if(restoring)context.getString(R.string.file_choose) else context.getString(R.string.file_save))}},
+        dismissButton={TextButton(enabled=!busy,onClick={dialog=false;clearPassword()}){Text(context.getString(R.string.ui_cancel))}})
 }

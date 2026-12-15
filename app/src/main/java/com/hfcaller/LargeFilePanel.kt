@@ -38,7 +38,7 @@ internal fun LargeFilePanel(peer:Peer, runtime:LargeFileRuntime, connection:Dire
         scope.launch {
             try { block();version++;status="" }
             catch(cancelled:CancellationException){throw cancelled}
-            catch(_:Exception){status="تعذّرت العملية. تحقق من الربط وحجم الملف والمساحة."}
+            catch(_:Exception){status=context.getString(R.string.transfer_action_error)}
             finally {busy=false}
         }
     }
@@ -76,77 +76,77 @@ internal fun LargeFilePanel(peer:Peer, runtime:LargeFileRuntime, connection:Dire
             val result=withContext(Dispatchers.IO){runtime.send.list(peer.pin) to runtime.receive.list(peer.pin)}
             sent=result.first;received=result.second
         } catch(cancelled:CancellationException){throw cancelled}
-        catch(_:Exception){status="تعذّر تحميل الملفات."}
+        catch(_:Exception){status=context.getString(R.string.transfer_load_error)}
     }
     archive?.let{manifest->
         LargeFileArchivePanel(runtime.receive,manifest){archive=null;version++}
         return
     }
     Row {
-        TextButton(enabled=!busy && !picking && export==null,onClick=close){Text("رجوع")}
+        TextButton(enabled=!busy && !picking && export==null,onClick=close){Text(context.getString(R.string.ui_back))}
         TextButton(enabled=!busy && !picking && export==null,onClick={
             picking=true
-            try{picker.launch("*/*")}catch(_:Exception){picking=false;status="تعذّر فتح اختيار الملف."}
-        }){Text("اختيار ملف")}
+            try{picker.launch("*/*")}catch(_:Exception){picking=false;status=context.getString(R.string.file_picker_error)}
+        }){Text(context.getString(R.string.file_choose))}
     }
-    Text("ملفات كبيرة · ${peer.name}",style=MaterialTheme.typography.titleLarge)
-    Text("حتى 32 MiB. اختر ملفاً ثم اضغط عرض/استئناف. يجب قبول الملف في شاشة المستلم أولاً.")
+    Text(context.getString(R.string.transfer_title,peer.name),style=MaterialTheme.typography.titleLarge)
+    Text(context.getString(R.string.transfer_note))
     if(status.isNotBlank())Text(status,color=MaterialTheme.colorScheme.error)
     LazyColumn(Modifier.heightIn(max=440.dp)) {
-        item {Text("المرسلة",style=MaterialTheme.typography.titleMedium)}
+        item {Text(context.getString(R.string.transfer_sent),style=MaterialTheme.typography.titleMedium)}
         items(sent,key={"s:"+it.manifest.transferId}){item->
             val m=item.manifest
             val active=runtime.active(peer.pin,m.transferId)
             Column {
                 Text(m.name+" · "+m.size+" B")
-                Text("الأجزاء المؤكدة: ${item.acknowledged.size}/${m.chunkHashes.size}")
+                Text(context.getString(R.string.transfer_acked_count,item.acknowledged.size,m.chunkHashes.size))
                 Text(when(item.state){
-                    FileSendState.STAGED->"بانتظار العرض أو القبول"
-                    FileSendState.REMOTE_ACCEPTED->"جاهز للاستئناف"
-                    FileSendState.CHUNKS_ACKED->"بانتظار التحقق النهائي"
-                    FileSendState.COMPLETE->"مكتمل"
-                    FileSendState.CANCELLED->if(item.remoteCancelConfirmed) "ملغى · أكّد المستلم" else "ملغى محلياً · الإلغاء البعيد غير مؤكد"
+                    FileSendState.STAGED->context.getString(R.string.transfer_wait_offer)
+                    FileSendState.REMOTE_ACCEPTED->context.getString(R.string.transfer_resume_ready)
+                    FileSendState.CHUNKS_ACKED->context.getString(R.string.transfer_verify_wait)
+                    FileSendState.COMPLETE->context.getString(R.string.transfer_complete)
+                    FileSendState.CANCELLED->if(item.remoteCancelConfirmed) context.getString(R.string.transfer_cancel_confirmed) else context.getString(R.string.transfer_cancel_unconfirmed)
                 })
                 if(item.state!=FileSendState.COMPLETE && item.state!=FileSendState.CANCELLED)Row {
-                    if(active)TextButton(onClick={runtime.requestPause(peer.pin,m.transferId);version++}){Text("إيقاف مؤقت")}
-                    else TextButton(enabled=!busy,onClick={connection.sendLargeFile(peer.pin,m.transferId);version++}){Text("عرض/استئناف")}
+                    if(active)TextButton(onClick={runtime.requestPause(peer.pin,m.transferId);version++}){Text(context.getString(R.string.transfer_pause))}
+                    else TextButton(enabled=!busy,onClick={connection.sendLargeFile(peer.pin,m.transferId);version++}){Text(context.getString(R.string.transfer_offer_resume))}
                     TextButton(enabled=!busy && !active,onClick={
                         action{withContext(Dispatchers.IO){runtime.send.cancel(peer.pin,m.transferId)}}
-                    }){Text("إلغاء محلي")}
+                    }){Text(context.getString(R.string.transfer_cancel_local))}
                 }
                 if(item.state==FileSendState.CANCELLED && !item.remoteCancelConfirmed) {
                     TextButton(enabled=!busy && !active,onClick={connection.cancelRemoteLargeFile(peer.pin,m.transferId);version++}) {
-                        Text("إبلاغ المستلم بالإلغاء / إعادة المحاولة")
+                        Text(context.getString(R.string.transfer_cancel_retry))
                     }
                 }
             }
         }
-        item {Text("الواردة",style=MaterialTheme.typography.titleMedium)}
+        item {Text(context.getString(R.string.transfer_received),style=MaterialTheme.typography.titleMedium)}
         items(received,key={"r:"+it.manifest.transferId}){item->
             val m=item.manifest
             Column {
                 Text(m.name+" · "+m.size+" B")
-                Text("الأجزاء المحفوظة: ${item.received.size}/${m.chunkHashes.size}")
+                Text(context.getString(R.string.transfer_received_count,item.received.size,m.chunkHashes.size))
                 Text(when(item.state){
-                    FileReceiveState.OFFERED->"بانتظار موافقتك"
-                    FileReceiveState.ACCEPTED->"تم القبول"
-                    FileReceiveState.COMPLETE->"مكتمل ومتحقق"
-                    FileReceiveState.CANCELLED->"ملغى"
+                    FileReceiveState.OFFERED->context.getString(R.string.transfer_wait_accept)
+                    FileReceiveState.ACCEPTED->context.getString(R.string.transfer_accepted)
+                    FileReceiveState.COMPLETE->context.getString(R.string.transfer_verified)
+                    FileReceiveState.CANCELLED->context.getString(R.string.transfer_cancelled)
                 })
                 Row {
                     if(item.state==FileReceiveState.OFFERED)Button(enabled=!busy,onClick={
                         action{withContext(Dispatchers.IO){runtime.receive.accept(m)}}
-                    }){Text("قبول")}
+                    }){Text(context.getString(R.string.transfer_accept))}
                     if(item.state==FileReceiveState.COMPLETE)TextButton(enabled=!busy && !picking && export==null,onClick={
                         export=m
-                        try{exporter.launch(m.name)}catch(_:Exception){export=null;status="تعذّر فتح الحفظ."}
-                    }){Text("حفظ الملف")}
+                        try{exporter.launch(m.name)}catch(_:Exception){export=null;status=context.getString(R.string.file_save_picker_error)}
+                    }){Text(context.getString(R.string.file_save_action))}
                     if(item.state==FileReceiveState.COMPLETE)TextButton(enabled=!busy && !picking && export==null,onClick={archive=m}){
-                        Text("نسخة مشفّرة")
+                        Text(context.getString(R.string.archive_copy))
                     }
                     if(item.state!=FileReceiveState.CANCELLED)TextButton(enabled=!busy,onClick={
                         action{withContext(Dispatchers.IO){runtime.receive.cancel(peer.pin,m.transferId)}}
-                    }){Text("إلغاء/حذف")}
+                    }){Text(context.getString(R.string.transfer_delete))}
                 }
             }
         }
