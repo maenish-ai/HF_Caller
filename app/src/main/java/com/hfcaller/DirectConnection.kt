@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.Closeable
@@ -35,6 +36,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLSocket
 
 internal class DirectConnection(
@@ -48,23 +50,28 @@ internal class DirectConnection(
 ) : Closeable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sockets = ConcurrentHashMap.newKeySet<SSLSocket>()
-    private val sending = ConcurrentHashMap.newKeySet<String>()
+    private val sending = RetryWorkGate<String>(3)
+    private val retryScanning=AtomicBoolean(false)
+    private val listenerRunning=AtomicBoolean(false)
+    private val messageRound=RetryRound<String>()
+    private val signalRound=RetryRound<String>()
+    private val mutationRound=RetryRound<String>()
+    private val groupRound=RetryRound<String>()
+    private val rosterRound=RetryRound<String>()
     private val retryStates = ConcurrentHashMap<String, DeliveryRetryState>()
     private val connectionSlots = Semaphore(8)
     private val typingSending=ConcurrentHashMap.newKeySet<String>()
     private val typingLast=ConcurrentHashMap<String,Long>()
     private val typingSlots=Semaphore(2)
     val typingUntil=MutableStateFlow<Map<String,Long>>(emptyMap())
-    private val signalSending=ConcurrentHashMap.newKeySet<String>()
+    private val signalSending=RetryWorkGate<String>(2)
     private val signalRetry=ConcurrentHashMap<String,DeliveryRetryState>()
-    private val mutationSending = ConcurrentHashMap.newKeySet<String>()
+    private val mutationSending = RetryWorkGate<String>(2)
     private val mutationRetry = ConcurrentHashMap<String,DeliveryRetryState>()
-    private val groupSending = ConcurrentHashMap.newKeySet<String>()
+    private val groupSending = RetryWorkGate<String>(2)
     private val groupRetry=ConcurrentHashMap<Pair<String,String>,DeliveryRetryState>()
-    private val groupSlots = Semaphore(2)
-    private val rosterSending=ConcurrentHashMap.newKeySet<Pair<String,String>>()
+    private val rosterSending=RetryWorkGate<Pair<String,String>>(2)
     private val rosterRetry=ConcurrentHashMap<Pair<String,String>,DeliveryRetryState>()
-    private val rosterSlots=Semaphore(2)
     private val lock = Any()
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var closed = false
@@ -199,70 +206,97 @@ internal class DirectConnection(
 
     data class IncomingCall(val peer: Peer, val answer: CompletableDeferred<Boolean>,val video:Boolean=false)
 
+    /** One process-local listener. Retry transient bind/accept failures, never bypass TLS trust. */
     fun start() {
+        if(closed || !listenerRunning.compareAndSet(false,true))return
         scope.launch {
-            val context = identity.context { pin -> accountEnabled && store.canCommunicate(pin) }
+            var failures=0
             try {
-                context.serverSocketFactory.createServerSocket().use { server ->
-                    synchronized(lock) {
-                        if (closed) return@launch
-                        server.reuseAddress = true
-                        server.bind(InetSocketAddress(port))
-                        listener = server
-                    }
-                    available.value = true
-                    while (!closed) {
-                        val socket = server.accept() as SSLSocket
-                        synchronized(lock) {
-                            if (closed || !accountEnabled || !connectionSlots.tryAcquire()) socket.close()
-                            else {
-                                sockets.add(socket)
-                                scope.launch {
-                                    try {
-                                        socket.use(::receive)
-                                    } catch (_: Exception) {
-                                        // Invalid or disconnected peers cannot stop the listener.
-                                    } finally {
-                                        sockets.remove(socket)
-                                        connectionSlots.release()
+                while(isActive && !closed) {
+                    try {
+                        val context=identity.context{pin->accountEnabled && store.canCommunicate(pin)}
+                        context.serverSocketFactory.createServerSocket().use{server->
+                            synchronized(lock) {
+                                if(closed)return@launch
+                                server.reuseAddress=true
+                                server.bind(InetSocketAddress(port))
+                                listener=server
+                            }
+                            failures=0
+                            available.value=true
+                            try {
+                                while(isActive && !closed) {
+                                    val socket=server.accept() as SSLSocket
+                                    synchronized(lock) {
+                                        if(closed || !accountEnabled || !connectionSlots.tryAcquire())socket.close()
+                                        else {
+                                            sockets.add(socket)
+                                            scope.launch {
+                                                try{socket.use(::receive)}
+                                                catch(cancelled:CancellationException){throw cancelled}
+                                                catch(_:Exception){}
+                                                finally{sockets.remove(socket);connectionSlots.release()}
+                                            }
+                                        }
                                     }
                                 }
+                            }finally{
+                                synchronized(lock){if(listener===server)listener=null}
+                                available.value=false
                             }
                         }
+                    }catch(cancelled:CancellationException){throw cancelled}
+                    catch(_:Exception){available.value=false}
+                    if(!closed && isActive) {
+                        failures=(failures+1).coerceAtMost(6)
+                        delay(ListenerRetryPolicy.delayMillis(failures))
                     }
                 }
-            } catch (_: IOException) {
-                if (!closed) available.value = false
+            }finally{
+                available.value=false
+                listenerRunning.set(false)
             }
         }
     }
 
     /** Periodic retry is shared by the UI and the foreground receiver. */
     fun retryPending() {
-        if (closed || !accountEnabled) return
+        if(closed || !retryScanning.compareAndSet(false,true))return
         scope.launch {
-            val peers = store.peers()
-            val linkedPins = peers.mapTo(hashSetOf()) { it.pin }
-            typingLast.keys.retainAll(linkedPins)
-            val now=SystemClock.elapsedRealtime()
-            typingUntil.update{entries->entries.filter{it.key in linkedPins && it.value>now}}
-            val expired=runCatching{store.expireDue()}.getOrDefault(0)
-            if(expired>0)refresh()
-            retryStates.keys.retainAll(linkedPins)
-            val pendingPins = store.pendingPeerPins()
-            peers.filter { it.pin in pendingPins && store.canCommunicate(it.pin) }.forEach { send(it, automatic = true) }
-            mutationRetry.keys.retainAll(linkedPins)
-            signalRetry.keys.retainAll(linkedPins)
-            val signals=store.pendingSignalPins()
-            peers.filter{it.pin in signals && store.canCommunicate(it.pin)}.forEach{sendSignals(it.pin,true)}
-            val mutations=store.pendingMutationPins()
-            peers.filter { it.pin in mutations && store.canCommunicate(it.pin) }.forEach { sendMutations(it.pin,true) }
-            val rosterTargets=runCatching{groups?.pendingRosterTargets().orEmpty()}.getOrDefault(emptySet())
-            rosterRetry.keys.retainAll(rosterTargets.filterTo(hashSetOf()){it.second in linkedPins})
-            rosterTargets.filter{it.second in linkedPins && store.canCommunicate(it.second)}.forEach{sendRosters(it.first,it.second,true)}
-            val groupIds=runCatching{groups?.pendingGroupIds().orEmpty()}.getOrDefault(emptySet())
-            groupRetry.keys.removeAll{it.first !in groupIds || it.second !in linkedPins}
-            groupIds.forEach{sendGroup(it,true)}
+            try {
+                // Local retention must not depend on access to the network.
+                val expired=runCatching{store.expireDue()}.getOrDefault(0)
+                if(expired>0)refresh()
+                if(closed || !accountEnabled)return@launch
+                val peers=store.peers().associateBy{it.pin}
+                val linkedPins=peers.keys
+                val now=SystemClock.elapsedRealtime()
+                typingLast.keys.retainAll(linkedPins)
+                typingUntil.update{entries->entries.filter{it.key in linkedPins && it.value>now}}
+                retryStates.keys.retainAll(linkedPins)
+                val pendingPins=store.pendingPeerPins()
+                messageRound.order(pendingPins.filter{it in linkedPins && store.canCommunicate(it)}).forEach{
+                    send(requireNotNull(peers[it]),automatic=true)
+                }
+                mutationRetry.keys.retainAll(linkedPins)
+                signalRetry.keys.retainAll(linkedPins)
+                val signals=store.pendingSignalPins()
+                signalRound.order(signals.filter{it in linkedPins && store.canCommunicate(it)}).forEach{sendSignals(it,true)}
+                val mutations=store.pendingMutationPins()
+                mutationRound.order(mutations.filter{it in linkedPins && store.canCommunicate(it)}).forEach{sendMutations(it,true)}
+                val rosterTargets=runCatching{groups?.pendingRosterTargets().orEmpty()}.getOrDefault(emptySet())
+                rosterRetry.keys.retainAll(rosterTargets.filterTo(hashSetOf()){it.second in linkedPins})
+                val eligible=rosterTargets.filter{it.second in linkedPins && store.canCommunicate(it.second)}
+                    .associateBy{it.first+":"+it.second}
+                rosterRound.order(eligible.keys).forEach{key->
+                    val target=requireNotNull(eligible[key]);sendRosters(target.first,target.second,true)
+                }
+                val groupIds=runCatching{groups?.pendingGroupIds().orEmpty()}.getOrDefault(emptySet())
+                groupRetry.keys.removeAll{it.first !in groupIds || it.second !in linkedPins}
+                groupRound.order(groupIds).forEach{sendGroup(it,true)}
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){if(!closed)status.value="تعذّر فحص الرسائل المعلّقة. ستُعاد المحاولة."}
+            finally{retryScanning.set(false)}
         }
     }
 
@@ -290,7 +324,7 @@ internal class DirectConnection(
     }
 
     fun sendSignals(pin:String,automatic:Boolean=false){
-        if(closed || !accountEnabled || !signalSending.add(pin))return
+        if(closed || !accountEnabled || (automatic && signalRetry[pin]?.canRetry(SystemClock.elapsedRealtime())==false) || !signalSending.tryStart(pin))return
         scope.launch {
             try{
                 if(automatic && signalRetry[pin]?.canRetry(SystemClock.elapsedRealtime())==false)return@launch
@@ -309,17 +343,17 @@ internal class DirectConnection(
                 }
             }catch(cancelled:CancellationException){throw cancelled}
             catch(_:Exception){if(!closed)signalRetry[pin]=(signalRetry[pin]?:DeliveryRetryState()).failed(SystemClock.elapsedRealtime())}
-            finally{signalSending.remove(pin)}
+            finally{signalSending.finish(pin)}
         }
     }
 
     fun sendMutations(pin:String,automatic:Boolean=false) {
-        if(closed || !mutationSending.add(pin))return
+        if(closed || !accountEnabled || (automatic && mutationRetry[pin]?.canRetry(SystemClock.elapsedRealtime())==false) || !mutationSending.tryStart(pin))return
         scope.launch {
             try {
                 if(automatic && mutationRetry[pin]?.canRetry(SystemClock.elapsedRealtime())==false)return@launch
                 for(attempt in 0 until 25) {
-                    if(closed || !store.canCommunicate(pin) || store.pendingMutations(pin,identity.pin).isEmpty())break
+                    if(closed || !accountEnabled || !store.canCommunicate(pin) || store.pendingMutations(pin,identity.pin).isEmpty())break
                     val peer=store.peers().firstOrNull{it.pin==pin}?:break
                     val sent=withPeer(peer){socket->
                         val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
@@ -337,7 +371,7 @@ internal class DirectConnection(
                     mutationRetry[pin]=(mutationRetry[pin]?:DeliveryRetryState()).failed(SystemClock.elapsedRealtime())
                     status.value="تعديل أو حذف الرسالة بانتظار دعم الهاتف الآخر واتصاله."
                 }
-            } finally{mutationSending.remove(pin);refresh()}
+            } finally{mutationSending.finish(pin);refresh()}
         }
     }
 
@@ -349,17 +383,19 @@ internal class DirectConnection(
             if(!automatic)status.value="الاتصال المباشر غير متاح حالياً. تبقى الرسائل المعلّقة محفوظة."
             return
         }
-        if(!sending.add(peer.pin))return
+        if(automatic && retryStates[peer.pin]?.canRetry(SystemClock.elapsedRealtime())==false)return
+        if(!sending.tryStart(peer.pin))return
         scope.launch {
             try {
                 if (automatic && retryStates[peer.pin]?.canRetry(SystemClock.elapsedRealtime()) == false) return@launch
-                while (!closed && accountEnabled) {
+                for(batch in 0 until 4) {
+                    if(closed || !accountEnabled)break
                     // Do not reuse a stale endpoint or send queued data to an unlinked identity.
                     val current = store.peers().firstOrNull { it.pin == peer.pin } ?: break
                     // Legacy text/images must never be blocked by a file awaiting an upgraded peer.
-                    val legacy = store.pending(peer.pin, attachmentOnly = false)
+                    val legacy = store.pending(peer.pin, attachmentOnly = false, limit=5)
                     val extended = legacy.isEmpty()
-                    val pending = if (extended) store.pending(peer.pin, attachmentOnly = true) else legacy
+                    val pending = if (extended) store.pending(peer.pin, attachmentOnly = true, limit=5) else legacy
                     if (pending.isEmpty()) {
                         retryStates.remove(peer.pin)
                         break
@@ -400,7 +436,7 @@ internal class DirectConnection(
                     status.value = "بقيت الرسائل معلّقة. تأكد من عنوان الهاتف الآخر وأن التطبيق مفتوح."
                 }
             } finally {
-                sending.remove(peer.pin)
+                sending.finish(peer.pin)
             }
         }
     }
@@ -411,8 +447,7 @@ internal class DirectConnection(
         val key=groupId to pin
         if(closed || !accountEnabled || !store.canCommunicate(pin))return
         if(automatic && rosterRetry[key]?.canRetry(SystemClock.elapsedRealtime())==false)return
-        if(!rosterSending.add(key))return
-        if(!rosterSlots.tryAcquire()){rosterSending.remove(key);return}
+        if(!rosterSending.tryStart(key))return
         scope.launch {
             try {
                 repeat(16) {
@@ -433,15 +468,14 @@ internal class DirectConnection(
             catch(_:Exception){if(!closed && accountEnabled){
                 rosterRetry[key]=(rosterRetry[key]?:DeliveryRetryState()).failed(SystemClock.elapsedRealtime())
                 if(!automatic)status.value="بقيت تحديثات عضوية معلّقة."
-            }}finally{rosterSending.remove(key);rosterSlots.release();refresh()}
+            }}finally{rosterSending.finish(key);refresh()}
         }
     }
 
     /** Explicit retry/send action; at most one batch per group and two concurrent batches. */
     fun sendGroup(id: String,automatic:Boolean=false) {
         val groupStore = groups ?: return
-        if (closed || !accountEnabled || !groupSending.add(id)) return
-        if (!groupSlots.tryAcquire()) { groupSending.remove(id); return }
+        if (closed || !accountEnabled || !groupSending.tryStart(id)) return
         scope.launch {
             try {
                 val group = groupStore.get(id) ?: return@launch
@@ -482,8 +516,7 @@ internal class DirectConnection(
                     }
                 }
             } finally {
-                groupSending.remove(id)
-                groupSlots.release()
+                groupSending.finish(id)
                 refresh()
             }
         }

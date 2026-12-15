@@ -885,7 +885,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
     }
 
-    fun pending(pin: String, attachmentOnly: Boolean? = null): List<Message> {
+    fun pending(pin: String, attachmentOnly: Boolean? = null, limit: Int = 25): List<Message> {
+        require(limit in 1..25)
         if(preferences(pin).blocked) return emptyList()
         val kind = when (attachmentOnly) {
             true -> "AND kind = 3"
@@ -893,7 +894,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             null -> ""
         }
         return query(
-            "WHERE peer = ? AND outgoing = 1 AND delivered = 0 $kind AND NOT EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=messages.peer AND h.id=messages.id AND h.outgoing=messages.outgoing) ORDER BY time, rowid LIMIT 25",
+            "WHERE peer = ? AND outgoing = 1 AND delivered = 0 $kind AND NOT EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=messages.peer AND h.id=messages.id AND h.outgoing=messages.outgoing) ORDER BY time, rowid LIMIT $limit",
             arrayOf(pin)
         )
     }

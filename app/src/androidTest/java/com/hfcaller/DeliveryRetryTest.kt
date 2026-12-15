@@ -81,6 +81,26 @@ class DeliveryRetryTest {
         }
     }
 
+    @Test fun listenerRecoversAfterOccupiedPortWithoutSecondStart() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="listener-retry-${UUID.randomUUID()}"
+        try {
+            ChatStore(context,name).use{store->
+                ServerSocket(0).use{reserved->
+                    DirectConnection(PeerIdentity(name),store,reserved.localPort).use{listener->
+                        listener.start();listener.start()
+                        eventually{listener.available.value==false}
+                        reserved.close()
+                        eventually{listener.available.value==true}
+                    }
+                }
+            }
+        }finally{
+            context.deleteDatabase(name)
+            KeyStore.getInstance("AndroidKeyStore").apply{load(null);deleteEntry(name)}
+        }
+    }
+
     private fun eventually(condition: () -> Boolean) {
         repeat(200) {
             if (condition()) return
