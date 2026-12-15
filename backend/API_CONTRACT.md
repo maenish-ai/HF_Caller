@@ -55,7 +55,7 @@ Request:
 
     { "refreshToken": "opaque-rotating-refresh-token", "phoneNumber": "+962791234567" }
 
-Return the same session response shape. Match the supplied previously verified phone number against the session member's keyed phone digest before rotation; never accept it as a new identity. This avoids reversible phone storage. Rotate refresh tokens and reject replayed or revoked tokens. POST /v1/session/logout with a valid bearer and empty JSON object revokes that session (204).
+Return the same session response shape. Match the supplied previously verified phone number against the session member's keyed phone digest before rotation; never accept it as a new identity. This avoids reversible phone storage. Rotate refresh tokens and reject replayed or revoked tokens. POST /v1/session/logout with a valid bearer and empty JSON object revokes that exact still-active session atomically (204). An expired, revoked or rotated access token is rejected; a stale logout never revokes a newer session.
 
 ### 4. Discover one or a small number of accounts
 
@@ -102,7 +102,7 @@ Request: { "publicKeySpki": "base64url-unpadded-DER-SPKI", "signature": "base64u
 
 Response: { "deviceId": "sha256-hex-of-SPKI", "registered": true }
 
-The signed message is UTF-8 `HF_Caller device registration v1` followed by one zero byte, 32-byte SHA-256 of canonical DER SPKI, and 32-byte random nonce. Use ECDSA P-256 with SHA-256; signature is standard DER. The challenge is single-use, expires, and is bound to authenticated session and member. The client must validate the prefix and own fingerprint before signing with its existing Android Keystore identity. Never send a private key. Register before publishing; no automatic endpoint publication.
+The signed message is UTF-8 `HF_Caller device registration v1` followed by one zero byte, 32-byte SHA-256 of canonical DER SPKI, and 32-byte random nonce. Use ECDSA P-256 with SHA-256; signature is standard DER. The challenge is single-use, expires, and is bound to authenticated session and member. Rotation or revocation of that session invalidates any outstanding proof; the client must start a fresh challenge. The client must validate the prefix and own fingerprint before signing with its existing Android Keystore identity. Never send a private key. Register before publishing; no automatic endpoint publication.
 
 ### 5. Publish the current device
 
@@ -180,3 +180,6 @@ POST /v1/admin/me with an empty JSON object returns only the active authenticate
 - `POST /v1/devices/list` bearer + empty JSON object: 200 `{"devices":[{"deviceId":"<64 lowercase hex>","published":true,"expiresInSeconds":3600}]}`, at most five, own account only, no endpoint/SPKI disclosure.
 - `POST /v1/devices/remove` bearer + exact `{"deviceId":"<pin>"}`: 204 idempotent owner-scoped revocation; a removed registered pin cannot be re-registered, and its directory publication is removed. Existing separately paired direct peers are unaffected until local unlink/block; device removal does not revoke all account sessions. Recovery and operator review of permanent revocation cap remain required.
 - Invitation issuance uses one transactional policy for both local and API callers: 20/hour, 100/day, 20 active unconsumed per issuer. Registration challenge starts are limited to 30/hour and 100/day per active member; existing challenge cap applies. No distributed or edge/IP rate-limit claim. Local/mock service only.
+
+### Invitation privilege changes
+Unused invitations issued by a moderator are permanently invalidated when that issuer loses invitation privilege, is suspended or is revoked. Reinstatement or later promotion does not reactivate those tokens. Consumed invitation records remain for history. This policy applies to future privilege transitions on the existing database as well as newly created databases.
