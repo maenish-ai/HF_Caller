@@ -93,6 +93,30 @@ class MembershipTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT length(phone_key) FROM members").fetchall(), [(32,), (32,)])
         self.assertFalse(self.store.can_access("unknown"))
 
+    def test_invitations_do_not_reactivate_after_privilege_loss(self):
+        moderator = self.pending()
+        self.store.approve(self.admin, moderator)
+        self.store.set_role(self.admin, moderator, "moderator")
+        consumed = self.store.issue_invite(moderator)
+        self.store.redeem_invite("+12025550102", "Member", consumed)
+        outstanding = self.store.issue_invite(moderator)
+        self.store.set_role(self.admin, moderator, "member")
+        self.store.set_role(self.admin, moderator, "moderator")
+        with self.assertRaises(MembershipError):
+            self.store.redeem_invite("+12025550103", "Member", outstanding)
+        next_invite = self.store.issue_invite(moderator)
+        self.store.suspend(self.admin, moderator)
+        self.store.reinstate(self.admin, moderator)
+        with self.assertRaises(MembershipError):
+            self.store.redeem_invite("+12025550103", "Member", next_invite)
+        with self.assertRaises(MembershipError):
+            self.store.redeem_invite("+12025550103", "Member", consumed)
+        with self.store._tx() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM invites WHERE issuer=? AND consumed_by IS NOT NULL",
+                                       (moderator,)).fetchone()[0], 1)
+        fresh = self.store.issue_invite(moderator)
+        self.assertTrue(self.store.redeem_invite("+12025550103", "Member", fresh))
+
 
 if __name__ == "__main__":
     unittest.main()
