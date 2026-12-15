@@ -105,9 +105,11 @@ class VerificationCoordinator:
             self._prune(now)
             phone_events = self._phone_events.get(phone_key, [])
             ip_events = self._ip_events.get(ip_key, [])
+            prior_ids = [cid for cid, challenge in self._challenges.items()
+                         if challenge.phone == phone]
             if (len(phone_events) >= self.PHONE_LIMIT or len(ip_events) >= self.IP_LIMIT
                     or (phone_events and now - phone_events[-1] < self.RESEND)
-                    or len(self._challenges) >= self._capacity
+                    or (not prior_ids and len(self._challenges) >= self._capacity)
                     or (phone_key not in self._phone_events and len(self._phone_events) >= self._capacity)
                     or (ip_key not in self._ip_events and len(self._ip_events) >= self._capacity)):
                 raise VerificationError("Verification unavailable")
@@ -115,9 +117,8 @@ class VerificationCoordinator:
             code = f"{secrets.randbelow(1_000_000):06d}"
             challenge = _Challenge(phone, self._key(b"code-v1", challenge_id + ":" + code), now + self.TTL)
             # Invalidate a previous challenge for this number, including concurrent delivery.
-            for old_id in list(self._challenges):
-                if self._challenges[old_id].phone == phone:
-                    del self._challenges[old_id]
+            for old_id in prior_ids:
+                del self._challenges[old_id]
             self._challenges[challenge_id] = challenge
             self._phone_events[phone_key] = phone_events + [now]
             self._ip_events[ip_key] = ip_events + [now]
