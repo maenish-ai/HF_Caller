@@ -219,7 +219,10 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     fun pendingSignals(pin:String,localPin:String):List<ByteArray>{
         if(!canCommunicate(pin))return emptyList()
         return readableDatabase.rawQuery("""SELECT id,author,kind,revision,value FROM message_signals
-            WHERE peer=? AND actor=? AND pending=1 AND (kind!=2 OR EXISTS(
+            WHERE peer=? AND actor=? AND pending=1 AND NOT EXISTS(
+                SELECT 1 FROM historical_messages h WHERE h.peer=message_signals.peer AND h.id=message_signals.id
+                AND h.outgoing=CASE WHEN message_signals.author=message_signals.actor THEN 1 ELSE 0 END
+            ) AND (kind!=2 OR EXISTS(
             SELECT 1 FROM read_receipt_opt_in WHERE peer=?))
             AND EXISTS(SELECT 1 FROM messages m WHERE m.peer=message_signals.peer AND m.id=message_signals.id
                 AND m.outgoing=CASE WHEN message_signals.author=? THEN 1 ELSE 0 END AND m.delivered=1)
@@ -403,7 +406,9 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     fun pendingMutations(pin:String,localPin:String):List<Pair<String,ByteArray>> {
         if(!canCommunicate(pin)) return emptyList()
         return readableDatabase.rawQuery("""SELECT id,revision,action,base_digest,body,frame_digest FROM message_mutations
-            WHERE peer=? AND outgoing=1 AND pending=1 ORDER BY rowid LIMIT 25""",arrayOf(pin)).use { cursor ->
+            WHERE peer=? AND outgoing=1 AND pending=1 AND NOT EXISTS(
+                SELECT 1 FROM historical_messages h WHERE h.peer=message_mutations.peer AND h.id=message_mutations.id
+                AND h.outgoing=1) ORDER BY rowid LIMIT 25""",arrayOf(pin)).use { cursor ->
             buildList {
                 while(cursor.moveToNext()) {
                     val packet=MessageMutation(cursor.getString(0),cursor.getLong(1),cursor.getInt(2),cursor.getBlob(3),cursor.getBlob(4))
@@ -732,8 +737,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             db.rawQuery("""SELECT m.peer,m.outgoing,m.id,m.revision,m.action,m.body,m.base_digest,m.frame_digest,m.pending
                 FROM message_mutations m WHERE EXISTS(SELECT 1 FROM messages t WHERE t.peer=m.peer AND t.id=m.id
                     AND t.outgoing=m.outgoing AND (t.kind=? OR CAST(? AS INTEGER)=3))
-                OR EXISTS(SELECT 1 FROM deleted_messages t WHERE t.peer=m.peer AND t.id=m.id AND t.outgoing=m.outgoing
-                    AND m.outgoing=1 AND m.pending=1)""",
+                OR EXISTS(SELECT 1 FROM deleted_messages t WHERE t.peer=m.peer AND t.id=m.id AND t.outgoing=m.outgoing)""",
                 arrayOf(mode.toString(),mode.toString())).use{c->
                 while(c.moveToNext()){
                     output.writeByte(4);output.writeUTF(c.getString(0));output.writeBoolean(c.getInt(1)!=0)
@@ -832,14 +836,19 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                                 MessageDigest.isEqual(base,digest(original.second)) && body.isNotEmpty())
                         }else require(MessageDigest.isEqual(base,requireNotNull(tomb).second))
                         val packet=MessageMutation(id,revision,action,base,body)
+                        if(!sameIdentity && !exists && !outgoing && action==MessageMutation.DELETE){
+                            // Preserve the authenticated deletion witness, not an old identity's wire ACK state.
+                            continue
+                        }
                         if(exists&&isHistorical(db,pin,outgoing,id)){
                             require(action==MessageMutation.EDIT)
                             val text=body.toString(Charsets.UTF_8)
                             require(text.isNotBlank()&&text.toByteArray(Charsets.UTF_8).contentEquals(body))
-                        }else if(exists||action==MessageMutation.DELETE){
+                        }else if(exists||pending){
                             val canonical=MessageMutationCodec.encode(packet,if(outgoing)source else pin,if(outgoing)pin else source)
                             require(MessageDigest.isEqual(frame,digest(canonical)))
-                        }else require(action==MessageMutation.EDIT&&body.isEmpty())
+                        }else require(body.isEmpty())
+                        require(!pending || outgoing && (exists || action==MessageMutation.DELETE))
                         val old=mutation(db,pin,outgoing,id)
                         if(old==null||revision>old.revision){
                             if(old?.pending==true)error("Existing local mutation pending")

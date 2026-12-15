@@ -744,7 +744,7 @@ private fun ChatScreen(
                         store.queueSignal(message,localPin,MessageSignalCodec.REACTION,"")
                     }}){Text("إزالة تفاعلي")}
                 }
-                if(writable)TextButton(onClick={replyTo=message;selectedAction=null}){Text("رد على الرسالة")}
+                if(writable && !message.historical)TextButton(onClick={replyTo=message;selectedAction=null}){Text("رد على الرسالة")}
                 if(message.outgoing && message.delivered && !message.historical && !message.mutationPending && writable) {
                     if(message.kind==DirectConnection.TEXT)TextButton(onClick={
                         editingMessage=message;editText=message.bytes.toString(Charsets.UTF_8);selectedAction=null
