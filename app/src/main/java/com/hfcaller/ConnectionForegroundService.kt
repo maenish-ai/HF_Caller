@@ -74,7 +74,7 @@ class ConnectionForegroundService : Service() {
                     if (!MainActivity.isForeground) {
                         val muted = try {
                             withContext(Dispatchers.IO) {
-                                (application as HfCallerApplication).store.isMessageMuted(peer.pin)
+                                (application as HfCallerApplication).store.let { !it.canCommunicate(peer.pin) || it.isMessageMuted(peer.pin) }
                             }
                         } catch (cancelled: CancellationException) {
                             throw cancelled

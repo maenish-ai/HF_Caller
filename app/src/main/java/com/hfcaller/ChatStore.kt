@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
+import java.security.MessageDigest
 
 internal const val MAX_IMAGE = 700_000
 internal const val MAX_TEXT = 16_384
@@ -19,11 +20,14 @@ internal data class Message(
     val time: Long
 )
 
+internal data class ChatPreferences(val pinned: Boolean = false, val archived: Boolean = false,
+                                    val blocked: Boolean = false, val unread: Int = 0)
+
 internal data class MessageCursor(val id: String, val outgoing: Boolean, val time: Long) {
     constructor(message: Message) : this(message.id, message.outgoing, message.time)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 3) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE peers (number TEXT PRIMARY KEY, pin TEXT UNIQUE NOT NULL, invitation TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE messages (
@@ -33,6 +37,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         db.execSQL("CREATE INDEX messages_peer_time ON messages(peer, time)")
         createDrafts(db)
         createChatPreferences(db)
+        createConversationState(db)
     }
 
     private fun createDrafts(db: SQLiteDatabase) {
@@ -43,9 +48,117 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         db.execSQL("CREATE TABLE IF NOT EXISTS muted_chats (peer TEXT PRIMARY KEY NOT NULL)")
     }
 
+    private fun createConversationState(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS conversation_state (
+            peer TEXT PRIMARY KEY NOT NULL, pinned INTEGER NOT NULL DEFAULT 0,
+            archived INTEGER NOT NULL DEFAULT 0, blocked INTEGER NOT NULL DEFAULT 0,
+            unread INTEGER NOT NULL DEFAULT 0
+        )""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS deleted_messages (
+            peer TEXT NOT NULL, outgoing INTEGER NOT NULL, id TEXT NOT NULL,
+            kind INTEGER NOT NULL, digest BLOB NOT NULL,
+            PRIMARY KEY(peer,outgoing,id)
+        )""")
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
         if (previous < 2) createDrafts(db)
         if (previous < 3) createChatPreferences(db)
+        if (previous < 4) createConversationState(db)
+    }
+
+    private fun validPin(pin: String) = pin.matches(Regex("[0-9a-f]{64}"))
+    private fun ensureConversation(db: SQLiteDatabase, pin: String) {
+        require(validPin(pin))
+        db.insertWithOnConflict("conversation_state", null, ContentValues().apply { put("peer",pin) },
+            SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    fun preferences(pin: String): ChatPreferences {
+        require(validPin(pin))
+        return readableDatabase.rawQuery("SELECT pinned,archived,blocked,unread FROM conversation_state WHERE peer=?",
+            arrayOf(pin)).use {
+            if (it.moveToFirst()) ChatPreferences(it.getInt(0)!=0,it.getInt(1)!=0,it.getInt(2)!=0,it.getInt(3))
+            else ChatPreferences()
+        }
+    }
+
+    private fun changePreference(pin: String, column: String, value: Boolean) {
+        require(column in setOf("pinned","archived","blocked"))
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            ensureConversation(db,pin)
+            check(db.update("conversation_state",ContentValues().apply { put(column,if(value) 1 else 0) },
+                "peer=?",arrayOf(pin))==1)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun setPinned(pin: String,value: Boolean) = changePreference(pin,"pinned",value)
+    fun setArchived(pin: String,value: Boolean) = changePreference(pin,"archived",value)
+    fun setBlocked(pin: String,value: Boolean) = changePreference(pin,"blocked",value)
+    fun markRead(pin: String) {
+        require(validPin(pin))
+        writableDatabase.update("conversation_state",ContentValues().apply { put("unread",0) },
+            "peer=?",arrayOf(pin))
+    }
+
+    /** Pairing is retained for explicit unblocking; blocked identities cannot authenticate new traffic. */
+    fun canCommunicate(pin: String): Boolean {
+        require(validPin(pin))
+        return readableDatabase.rawQuery("""SELECT 1 FROM peers p LEFT JOIN conversation_state s
+            ON p.pin=s.peer WHERE p.pin=? AND coalesce(s.blocked,0)=0""",arrayOf(pin)).use { it.moveToFirst() }
+    }
+
+    private fun deleted(db: SQLiteDatabase,pin: String,outgoing: Boolean,id: String): Pair<Int,ByteArray>? =
+        db.rawQuery("SELECT kind,digest FROM deleted_messages WHERE peer=? AND outgoing=? AND id=?",
+            arrayOf(pin,if(outgoing)"1" else "0",id)).use {
+            if(it.moveToFirst()) it.getInt(0) to it.getBlob(1) else null
+        }
+
+    private fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
+
+    /** Local deletion removes the payload but retains a bounded replay tombstone.
+     * No claim that a remote peer erased its copy or an existing backup was modified.
+     */
+    fun deleteLocal(message: Message) {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            val args=arrayOf(message.peer,if(message.outgoing)"1" else "0",message.id)
+            val existing=db.rawQuery("SELECT kind,bytes FROM messages WHERE peer=? AND outgoing=? AND id=?",args).use {
+                require(it.moveToFirst())
+                it.getInt(0) to it.getBlob(1)
+            }
+            require(existing.first==message.kind && existing.second.contentEquals(message.bytes))
+            val count=db.rawQuery("SELECT count(*) FROM deleted_messages",null).use {
+                check(it.moveToFirst());it.getInt(0)
+            }
+            require(count<10000) { "Local deletion record limit reached" }
+            check(db.insertOrThrow("deleted_messages",null,ContentValues().apply {
+                put("peer",message.peer);put("outgoing",if(message.outgoing)1 else 0);put("id",message.id)
+                put("kind",existing.first);put("digest",digest(existing.second))
+            })!=-1L)
+            check(db.delete("messages","peer=? AND outgoing=? AND id=?",args)==1)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    /** Forwarding is a new explicitly addressed message, not impersonation of the original sender. */
+    fun forwardLocal(message: Message,targetPin: String): Peer {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            val args=arrayOf(message.peer,if(message.outgoing)"1" else "0",message.id)
+            val original=db.rawQuery("SELECT kind,bytes FROM messages WHERE peer=? AND outgoing=? AND id=?",args).use {
+                require(it.moveToFirst());it.getInt(0) to it.getBlob(1)
+            }
+            require(original.first==message.kind && original.second.contentEquals(message.bytes))
+            val target=queueForLinkedPin(targetPin,original.first,original.second)
+            db.setTransactionSuccessful()
+            return target
+        } finally { db.endTransaction() }
     }
 
     fun isMessageMuted(pin: String): Boolean {
@@ -90,7 +203,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         val db = writableDatabase
         db.beginTransaction()
         try {
-            queue(peer, 1, body.toByteArray(Charsets.UTF_8))
+            queueForLinkedPin(peer.pin, 1, body.toByteArray(Charsets.UTF_8))
             db.delete("drafts", "peer = ?", arrayOf(peer.pin))
             db.setTransactionSuccessful()
         } finally {
@@ -133,6 +246,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         val db = writableDatabase
         db.beginTransaction()
         try {
+            require(canCommunicate(pin))
             val peer = requireNotNull(peers().firstOrNull { it.pin == pin })
             queue(peer, kind, bytes)
             db.setTransactionSuccessful()
@@ -141,6 +255,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     }
 
     fun queue(peer: Peer, kind: Int, bytes: ByteArray) {
+        require(!preferences(peer.pin).blocked)
         requireValidPayload(kind, bytes)
         insert(Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis()), strict = true)
     }
@@ -160,6 +275,13 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         val db = writableDatabase
         db.beginTransaction()
         try {
+            require(!preferences(pin).blocked)
+            val tombstone=deleted(db,pin,false,id)
+            if(tombstone!=null) {
+                require(tombstone.first==kind && MessageDigest.isEqual(tombstone.second,digest(bytes)))
+                db.setTransactionSuccessful()
+                return
+            }
             val inserted = db.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_IGNORE)
             if (inserted == -1L) {
                 val matchesStoredMessage = db.rawQuery(
@@ -169,6 +291,9 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                     cursor.moveToFirst() && cursor.getInt(0) == kind && cursor.getBlob(1).contentEquals(bytes)
                 }
                 require(matchesStoredMessage) { "Conflicting payload for an existing message ID" }
+            } else {
+                ensureConversation(db,pin)
+                db.execSQL("UPDATE conversation_state SET unread=min(unread+1,9999) WHERE peer=?",arrayOf(pin))
             }
             db.setTransactionSuccessful()
         } finally {
@@ -231,6 +356,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     }
 
     fun pending(pin: String, attachmentOnly: Boolean? = null): List<Message> {
+        if(preferences(pin).blocked) return emptyList()
         val kind = when (attachmentOnly) {
             true -> "AND kind = 3"
             false -> "AND kind IN (1, 2)"
@@ -305,7 +431,9 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                         require(validPayloadSize(kind, size))
                         val bytes = ByteArray(size).apply { input.readFully(this) }
                         requireValidPayload(kind, bytes)
-                        insert(Message(id, peer, kind, bytes, outgoing, delivered, time))
+                        if(deleted(db,peer,outgoing,id)==null) {
+                            insert(Message(id, peer, kind, bytes, outgoing, delivered, time))
+                        }
                     }
                     else -> error("Unknown record")
                 }

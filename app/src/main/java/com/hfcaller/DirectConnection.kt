@@ -67,7 +67,7 @@ internal class DirectConnection(
 
     fun start() {
         scope.launch {
-            val context = identity.context { pin -> store.peers().any { it.pin == pin } }
+            val context = identity.context { pin -> store.canCommunicate(pin) }
             try {
                 context.serverSocketFactory.createServerSocket().use { server ->
                     synchronized(lock) {
@@ -111,7 +111,7 @@ internal class DirectConnection(
             val linkedPins = peers.mapTo(hashSetOf()) { it.pin }
             retryStates.keys.retainAll(linkedPins)
             val pendingPins = store.pendingPeerPins()
-            peers.filter { it.pin in pendingPins }.forEach { send(it, automatic = true) }
+            peers.filter { it.pin in pendingPins && store.canCommunicate(it.pin) }.forEach { send(it, automatic = true) }
         }
     }
 
@@ -146,6 +146,7 @@ internal class DirectConnection(
                         output.writeInt(pending.size)
                         output.flush()
                         for (message in pending) {
+                            require(store.canCommunicate(current.pin))
                             output.writeUTF(message.id)
                             output.writeByte(message.kind)
                             output.writeInt(message.bytes.size)
@@ -196,7 +197,7 @@ internal class DirectConnection(
                                 output.flush()
                                 GroupWire.send(input,output,id, {
                                     // Recheck current pairing and roster after negotiation.
-                                    if (store.peers().none { it.pin == recipient }) null
+                                    if (!store.canCommunicate(recipient)) null
                                     else groupStore.pendingText(id,recipient).firstOrNull()
                                 }) { pending,digest ->
                                     groupStore.acknowledgeText(id,pending.messageId,pending.revision,digest,recipient)
@@ -226,7 +227,7 @@ internal class DirectConnection(
                     val peer = store.peers().firstOrNull { it.pin==recipient } ?: error("Peer unlinked")
                     var result: T? = null
                     withPeer(peer) { socket ->
-                        require(store.peers().any { it.pin==recipient })
+                        require(store.canCommunicate(recipient))
                         check(!runtime.paused(recipient,id))
                         val input=DataInputStream(socket.inputStream)
                         val output=DataOutputStream(socket.outputStream)
@@ -305,7 +306,8 @@ internal class DirectConnection(
     }
 
     private fun connect(peer: Peer): SSLSocket {
-        val factory = identity.context { it == peer.pin }.socketFactory
+        require(store.canCommunicate(peer.pin))
+        val factory = identity.context { it == peer.pin && store.canCommunicate(it) }.socketFactory
         val socket = factory.createSocket() as SSLSocket
         synchronized(lock) {
             if (closed) {
@@ -337,6 +339,7 @@ internal class DirectConnection(
         socket.startHandshake()
         val certificate = socket.session.peerCertificates.first() as java.security.cert.X509Certificate
         val pin = PeerIdentity.fingerprint(certificate)
+        if(!store.canCommunicate(pin)) return
         val peer = store.peers().firstOrNull { it.pin == pin } ?: return
         val input = DataInputStream(socket.inputStream)
         val output = DataOutputStream(socket.outputStream)
@@ -356,6 +359,7 @@ internal class DirectConnection(
                     require(if (operation == TRANSFER_FILES) kind == FILE else kind == TEXT || kind == IMAGE)
                     require(validPayloadSize(kind, size))
                     val bytes = ByteArray(size).apply { input.readFully(this) }
+                    require(store.canCommunicate(pin))
                     store.receive(pin, id, kind, bytes)
                     output.writeByte(ACCEPTED)
                     output.flush()
@@ -366,14 +370,14 @@ internal class DirectConnection(
             GroupWire.OPERATION -> {
                 val groupStore = groups ?: return
                 GroupWire.receive(input,output) { id,frame ->
-                    require(store.peers().any { it.pin == pin })
+                    require(store.canCommunicate(pin))
                     groupStore.receiveText(id,frame,pin)
                 }
                 refresh()
             }
             LargeFileWire.OPERATION -> {
                 val runtime=files ?: return
-                require(store.peers().any { it.pin==pin })
+                require(store.canCommunicate(pin))
                 LargeFileWire.receive(input,output,runtime.receive,pin)
                 refresh()
             }
@@ -388,9 +392,10 @@ internal class DirectConnection(
                 try {
                     val accepted = runBlocking { withTimeoutOrNull(RING_TIMEOUT.toLong()) { request.answer.await() } } == true
                     incoming.compareAndSet(request, null)
-                    output.writeByte(if (accepted && foreground) ACCEPTED else REJECTED)
+                    val permitted=accepted && foreground && store.canCommunicate(pin)
+                    output.writeByte(if (permitted) ACCEPTED else REJECTED)
                     output.flush()
-                    if (accepted && foreground) {
+                    if (permitted) {
                         callActive.value = true
                         status.value = "مكالمة مع ${peer.name}"
                         audio(socket)
@@ -428,6 +433,9 @@ internal class DirectConnection(
 
     @SuppressLint("MissingPermission")
     private fun audio(socket: SSLSocket) {
+        val certificate=socket.session.peerCertificates.first() as java.security.cert.X509Certificate
+        val remotePin=PeerIdentity.fingerprint(certificate)
+        require(store.canCommunicate(remotePin))
         val rate = 16_000
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val inputBuffer = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, encoding)
@@ -450,7 +458,7 @@ internal class DirectConnection(
                 val writer = scope.launch {
                     val bytes = ByteArray(640)
                     try {
-                        while (!socket.isClosed) {
+                        while (!socket.isClosed && store.canCommunicate(remotePin)) {
                             val count = recorder.read(bytes, 0, bytes.size)
                             if (count <= 0) break
                             PcmMutePolicy.apply(bytes, count, muted.value)
@@ -463,7 +471,7 @@ internal class DirectConnection(
                 }
                 try {
                     val bytes = ByteArray(640)
-                    while (!socket.isClosed) {
+                    while (!socket.isClosed && store.canCommunicate(remotePin)) {
                         input.readFully(bytes)
                         if (speaker.write(bytes, 0, bytes.size) < 0) break
                     }
