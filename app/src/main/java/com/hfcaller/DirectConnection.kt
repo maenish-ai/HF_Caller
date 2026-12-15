@@ -770,7 +770,7 @@ internal class DirectConnection(
                 GroupWire.receive(input,output) { id,frame ->
                     require(store.canCommunicate(pin))
                     require(accountEnabled)
-                    if(groupStore.receiveText(id,frame,pin))receivedMessages.tryEmit(peer)
+                    if(groupStore.receiveTextResult(id,frame,pin).shouldNotify)receivedMessages.tryEmit(peer)
                 }
                 refresh()
             }

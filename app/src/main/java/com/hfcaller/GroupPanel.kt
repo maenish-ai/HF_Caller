@@ -23,6 +23,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
     var localGroups by remember { mutableStateOf(emptyList<StoredGroup>()) }
     var selected by remember { mutableStateOf<String?>(null) }
     var history by remember(selected) { mutableStateOf(emptyList<GroupHistoryText>()) }
+    var muted by remember(selected) { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var version by remember { mutableStateOf(0) }
@@ -49,10 +50,12 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
     LaunchedEffect(updates,version,selected) {
         try {
             val result = withContext(Dispatchers.IO) {
-                store.groups() to (selected?.let(store::history) ?: emptyList())
+                Triple(store.groups(), selected?.let(store::history) ?: emptyList(),
+                    selected?.let(store::isMuted) ?: false)
             }
             localGroups = result.first
             history = result.second
+            muted = result.third
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { status = "تعذّر تحميل المجموعات." }
     }
@@ -95,6 +98,13 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
             }
         }
         if (current.state == GroupLocalState.ACTIVE && ready) {
+            TextButton(enabled=!busy,onClick={
+                val next = !muted
+                action {
+                    withContext(Dispatchers.IO) { store.setMuted(roster.groupId, next) }
+                    muted = next
+                }
+            }) { Text(if(muted) "إلغاء كتم الإشعارات" else "كتم إشعارات المجموعة") }
             if(roster.memberPins.size in 2..GroupCallProtocol.MAX_PARTICIPANTS){
                 Row {
                     TextButton(onClick={call(current.verified,false)}){Text("اتصال جماعي")}

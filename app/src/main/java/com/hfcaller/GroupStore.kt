@@ -9,6 +9,7 @@ import java.security.MessageDigest
 
 internal data class GroupHistoryText(val sender: String, val id: String, val body: String, val time: Long,
                                      val delivered: Int, val recipients: Int)
+internal data class GroupReceiveResult(val inserted: Boolean, val shouldNotify: Boolean)
 internal data class PendingGroupText(val messageId: String, val revision: Long, val frame: ByteArray)
 
 internal enum class GroupLocalState { PENDING, ACTIVE, REMOVED, DECLINED }
@@ -31,7 +32,7 @@ internal class GroupStore(
     private val localPin: String,
     private val isPaired: (String) -> Boolean,
     name: String = "hfcaller_groups.db"
-) : SQLiteOpenHelper(context, name, null, 3) {
+) : SQLiteOpenHelper(context, name, null, 4) {
     private val protection=LocalRecordCipher("groups:"+name+":"+localPin)
     override fun onConfigure(db:SQLiteDatabase){
         super.onConfigure(db)
@@ -59,6 +60,11 @@ internal class GroupStore(
             PRIMARY KEY(group_id,revision)
         )""")
         createDeliveryTables(db)
+        createMuteTable(db)
+    }
+
+    private fun createMuteTable(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS group_mute (group_id TEXT PRIMARY KEY NOT NULL)")
     }
 
     private fun createDeliveryTables(db: SQLiteDatabase) {
@@ -76,7 +82,9 @@ internal class GroupStore(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
-        require(previous in 1..2 && current==3)
+        require(previous in 1..3 && current==4)
+        createMuteTable(db)
+        if(previous==3)return // Existing ciphertext must not be encrypted a second time.
         if(previous==1)createDeliveryTables(db)
         var last=Long.MIN_VALUE
         while(true){
@@ -129,6 +137,25 @@ internal class GroupStore(
             buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
         }
         ids.map { requireNotNull(read(db, it)) }
+    }
+
+    private fun muted(db: SQLiteDatabase, id: String): Boolean =
+        db.rawQuery("SELECT 1 FROM group_mute WHERE group_id=?", arrayOf(id)).use { it.moveToFirst() }
+
+    fun isMuted(id: String): Boolean {
+        require(validId(id))
+        return muted(readableDatabase, id)
+    }
+
+    /** Local preference only: never changes membership, delivery, or call permissions. */
+    fun setMuted(id: String, value: Boolean) = transaction { db ->
+        require(validId(id))
+        requireNotNull(read(db, id))
+        if (value) {
+            db.insertWithOnConflict("group_mute", null, ContentValues().apply { put("group_id", id) }, SQLiteDatabase.CONFLICT_IGNORE)
+            check(muted(db, id))
+        } else db.delete("group_mute", "group_id=?", arrayOf(id))
+        Unit
     }
 
     /** Only an explicitly selected locally owned current roster may be shared. */
@@ -373,7 +400,11 @@ internal class GroupStore(
     /** A successful return permits a transport ACK only for this authenticated channel.
      * Duplicate exact current-revision packets are idempotent; conflicting IDs are rejected.
      */
-    fun receiveText(id: String, frame: ByteArray, authenticatedSenderPin: String): Boolean {
+    fun receiveText(id: String, frame: ByteArray, authenticatedSenderPin: String): Boolean =
+        receiveTextResult(id, frame, authenticatedSenderPin).inserted
+
+    /** Notification decision shares the successful insertion transaction; mute never prevents ACK. */
+    fun receiveTextResult(id: String, frame: ByteArray, authenticatedSenderPin: String): GroupReceiveResult {
         require(frame.size in 1..GroupPacketCodec.MAX_PACKET)
         val input = frame.copyOf()
         return transaction { db ->
@@ -381,7 +412,8 @@ internal class GroupStore(
             require(permits(current, authenticatedSenderPin, current.verified.roster.revision))
             val packet = GroupPacketCodec.decode(input, current.verified, authenticatedSenderPin, localPin)
             require(packet.groupId == id)
-            insertText(db, packet, current.verified.rosterDigest())
+            val inserted = insertText(db, packet, current.verified.rosterDigest())
+            GroupReceiveResult(inserted, inserted && !muted(db, id))
         }
     }
 

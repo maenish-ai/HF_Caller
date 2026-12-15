@@ -88,6 +88,53 @@ class GroupDeliveryTest {
         } finally { context.deleteDatabase(name) }
     }
 
+    @Test fun mutePersistsAcrossReopenAndRosterChangeWithoutSuppressingDelivery() {
+        val name = "group-mute-${UUID.randomUUID()}"
+        try {
+            val envelope = sign(1)
+            val verified = GroupRosterCodec.verify(envelope, pin)
+            fun frame(text: String): ByteArray = GroupPacketCodec.encode(
+                GroupTextPacket(id, 1, pin, first, UUID.randomUUID().toString(), text), verified, pin)
+            val silent = frame("silent")
+            GroupStore(context, first, { it == pin || it == second }, name).use { store ->
+                store.offer(envelope, pin)
+                store.accept(store.get(id)!!.verified)
+                assertFalse(store.isMuted(id))
+                store.setMuted(id, true)
+                store.setMuted(id, true)
+                assertEquals(GroupReceiveResult(true, false), store.receiveTextResult(id, silent, pin))
+                assertEquals(GroupReceiveResult(false, false), store.receiveTextResult(id, silent, pin))
+                assertEquals("silent", store.history(id).single().body)
+            }
+            GroupStore(context, first, { it == pin || it == second }, name).use { store ->
+                assertTrue(store.isMuted(id))
+                store.setMuted(id, false)
+                assertEquals(GroupReceiveResult(true, true), store.receiveTextResult(id, frame("audible"), pin))
+                store.setMuted(id, true)
+                store.offer(sign(2), pin)
+                assertTrue(store.isMuted(id))
+                assertEquals(2, store.history(id).size)
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test fun schemaV3UpgradeDoesNotReencryptExistingRosterOrText() {
+        val name = "group-mute-upgrade-${UUID.randomUUID()}"
+        try {
+            GroupStore(context, pin, { it == first || it == second }, name).use { store ->
+                store.createOwned(sign(1))
+                store.queueText(id, "encrypted history")
+                store.writableDatabase.execSQL("DROP TABLE group_mute")
+                store.writableDatabase.version = 3
+            }
+            GroupStore(context, pin, { it == first || it == second }, name).use { store ->
+                assertFalse(store.isMuted(id))
+                assertEquals("encrypted history", store.history(id).single().body)
+                assertEquals(1L, store.get(id)!!.verified.roster.revision)
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
     @Test fun allRecipientsMustBePairedAndSchemaV1UpgradeKeepsRoster() {
         val name = "group-upgrade-${UUID.randomUUID()}"
         try {
@@ -97,6 +144,7 @@ class GroupDeliveryTest {
                 store.writableDatabase.execSQL("UPDATE groups SET envelope=?",arrayOf(store.ownedInvitation(id)))
                 store.writableDatabase.execSQL("DROP TABLE group_delivery")
                 store.writableDatabase.execSQL("DROP TABLE group_text")
+                store.writableDatabase.execSQL("DROP TABLE group_mute")
                 store.writableDatabase.version = 1
             }
             GroupStore(context, pin, { it == first || it == second }, name).use { store ->

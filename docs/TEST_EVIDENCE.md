@@ -89,3 +89,4 @@
 - Intermediate PRs #37–#43 were closed without merging after verifying all heads were ancestors of canonical development. Evidence retained. New canonical changes through `fb7504a1911ab513481866aa233b7518aeca5fd7` have not been run through comprehensive CI. No physical-device tests claimed.
 - Message signal and HFB3 restore/version authentication regression tests authored. No current-turn CI/test success claimed; historical runs unchanged.
 - New record encryption, key-loss, migration, decrypted search, media/gallery, group retry eligibility and duplicate file-offer regression source authored; no current exact-head Android/CI execution. Prior successful historical runs do not verify this newer candidate.
+- Group notification mute persistence, duplicate silence, history retention and schema v3→v4 ciphertext-preserving migration instrumentation tests authored; not executed. No new comprehensive CI.
