@@ -489,8 +489,8 @@ internal class DirectConnection(
             catch(_:Exception){if(!closed && accountEnabled){
                 rosterRetry[key]=(rosterRetry[key]?:DeliveryRetryState()).failed(SystemClock.elapsedRealtime())
                 if(!automatic)status.value="بقيت تحديثات عضوية معلّقة."
-            }}finally{rosterSending.finish(key);refresh()}
-        }
+            }}
+        }.invokeOnCompletion { rosterSending.finish(key);refresh() }
     }
 
     /** Explicit retry/send action; at most one batch per group and two concurrent batches. */
@@ -537,10 +537,9 @@ internal class DirectConnection(
                     }
                 }
             } finally {
-                groupSending.finish(id)
-                refresh()
+                // Refresh even when a group-store exception escapes this worker.
             }
-        }
+        }.invokeOnCompletion { groupSending.finish(id);refresh() }
     }
 
     /** Explicit transfer action. Each operation reconnects with the currently paired identity. */
