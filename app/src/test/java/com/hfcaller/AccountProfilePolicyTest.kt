@@ -15,4 +15,12 @@ class AccountProfilePolicyTest {
             assertTrue(runCatching { AccountProfilePolicy.validate(AccountProfile("Name", true, revision)) }.isFailure)
         }
     }
+
+    @Test fun legacyNameCanBeLoadedForRepairButNotSaved() {
+        for (name in listOf("a\u202e", "\ud800", " leading")) {
+            val old = AccountProfile(name, false, 1)
+            AccountProfilePolicy.validateEnvelope(old)
+            assertTrue(runCatching { AccountProfilePolicy.validate(old) }.isFailure)
+        }
+    }
 }
