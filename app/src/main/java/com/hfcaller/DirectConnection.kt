@@ -336,8 +336,8 @@ internal class DirectConnection(
                     }
                 }
             }catch(cancelled:CancellationException){throw cancelled}
-            catch(_:Exception){}finally{typingSending.remove(pin);typingSlots.release()}
-        }
+            catch(_:Exception){}
+        }.invokeOnCompletion { typingSending.remove(pin);typingSlots.release() }
     }
 
     fun sendSignals(pin:String,automatic:Boolean=false){
@@ -360,8 +360,7 @@ internal class DirectConnection(
                 }
             }catch(cancelled:CancellationException){throw cancelled}
             catch(_:Exception){if(!closed)signalRetry[pin]=(signalRetry[pin]?:DeliveryRetryState()).failed(SystemClock.elapsedRealtime())}
-            finally{signalSending.finish(pin)}
-        }
+        }.invokeOnCompletion { signalSending.finish(pin) }
     }
 
     fun sendMutations(pin:String,automatic:Boolean=false) {
