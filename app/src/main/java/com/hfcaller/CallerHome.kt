@@ -363,9 +363,9 @@ internal fun CallerHome(
                     }
                 }
             },
-            send = { body ->
+            send = { body,reply ->
                 try {
-                    draftMutex.withLock { withContext(Dispatchers.IO) { store.queueDraft(selected, body) } }
+                    draftMutex.withLock { withContext(Dispatchers.IO) { store.queueDraft(selected, body,pin,reply) } }
                     connection.refresh()
                     connection.send(selected)
                     true
@@ -490,7 +490,7 @@ private fun ChatScreen(
     voiceAllowed: Boolean, sendVoice: suspend (ByteArray) -> Unit, call: () -> Unit,
     callVideo:()->Unit,videoSupported:Boolean,
     loadDraft: suspend () -> String, saveDraft: (String) -> Unit,
-    send: suspend (String) -> Boolean, unlink: () -> Unit
+    send: suspend (String,Message?) -> Boolean, unlink: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -529,15 +529,22 @@ private fun ChatScreen(
     }
     val writable=localPreferences?.blocked==false
     var messages by remember(peer.pin) { mutableStateOf(emptyList<Message>()) }
+    var replyTo by remember(peer.pin){mutableStateOf<Message?>(null)}
+    var replyPreviews by remember(peer.pin){mutableStateOf(emptyMap<Pair<Boolean,String>,Message?>())}
     var receiptOptIn by remember(peer.pin){mutableStateOf(false)}
     var pinned by remember(peer.pin){mutableStateOf<Message?>(null)}
     var signalRows by remember(peer.pin){mutableStateOf(emptyMap<Pair<Boolean,String>,List<Pair<String,MessageSignal>>>())}
     LaunchedEffect(peer.pin,updates,messages){
-        val data=withContext(Dispatchers.IO){
-            Triple(store.readReceiptsEnabled(peer.pin),store.pinnedMessage(peer.pin),
-                messages.associate{(it.outgoing to it.id) to store.signals(it,localPin)})
-        }
-        receiptOptIn=data.first;pinned=data.second;signalRows=data.third
+        try{
+            val data=withContext(Dispatchers.IO){
+                val rows=messages.associate{(it.outgoing to it.id) to store.signals(it,localPin)}
+                Triple(store.readReceiptsEnabled(peer.pin),store.pinnedMessage(peer.pin),rows) to
+                    messages.associate{(it.outgoing to it.id) to store.replyTarget(it,localPin)}
+            }
+            receiptOptIn=data.first.first;pinned=data.first.second;signalRows=data.first.third
+            replyPreviews=data.second
+        }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+        catch(_:Exception){actionError="تعذّر تحميل بيانات الرسالة."}
     }
     fun changeSignal(action:()->Unit){
         scope.launch{
@@ -645,6 +652,12 @@ private fun ChatScreen(
         items(if (loading) emptyList() else messages.asReversed(), key = { "${it.outgoing}-${it.id}" }) { message ->
             Column {
                 Text(if (message.outgoing) "أنت" else peer.name, style = MaterialTheme.typography.labelSmall)
+                val replySignals=signalRows[message.outgoing to message.id].orEmpty()
+                if(replySignals.any{it.second.kind==MessageSignalCodec.REPLY}){
+                    val target=replyPreviews[message.outgoing to message.id]
+                    Text("رد على: "+(target?.let{if(it.kind==DirectConnection.TEXT)it.bytes.toString(Charsets.UTF_8).take(100)else "وسائط"}
+                        ?:"رسالة غير متوفرة"),style=MaterialTheme.typography.labelSmall)
+                }
                 if (message.kind == DirectConnection.TEXT) Text(String(message.bytes, Charsets.UTF_8))
                 else if (message.kind == DirectConnection.FILE) {
                     val attachment = remember(message.id) { runCatching { AttachmentCodec.decode(message.bytes) }.getOrNull() }
@@ -683,6 +696,12 @@ private fun ChatScreen(
     }
     if (exportError.isNotBlank()) Text(exportError, color = MaterialTheme.colorScheme.error)
     if (draftError) Text("تعذّر تحميل المسودة. افتح المحادثة مجددًا.", color = MaterialTheme.colorScheme.error)
+    replyTo?.let{target->
+        Row{
+            Text("رد على: "+(if(target.kind==DirectConnection.TEXT)target.bytes.toString(Charsets.UTF_8).take(80)else "وسائط"))
+            TextButton(onClick={replyTo=null}){Text("إلغاء")}
+        }
+    }
     OutlinedTextField(
         draft, {
             val next = it.take(4000)
@@ -698,7 +717,7 @@ private fun ChatScreen(
             sending = true
             scope.launch {
                 try {
-                    if (send(body)) draft = ""
+                    if (send(body,replyTo)){draft="";replyTo=null}
                 } finally {
                     sending = false
                 }
@@ -724,11 +743,7 @@ private fun ChatScreen(
                         store.queueSignal(message,localPin,MessageSignalCodec.REACTION,"")
                     }}){Text("إزالة تفاعلي")}
                 }
-                if(message.kind==DirectConnection.TEXT && writable) TextButton(onClick={
-                    val original=message.bytes.toString(Charsets.UTF_8).take(240)
-                    draft=("رد على: "+original+"\n"+draft).take(4000)
-                    saveDraft(draft);selectedAction=null
-                }) {Text("رد باقتباس نصي")}
+                if(writable)TextButton(onClick={replyTo=message;selectedAction=null}){Text("رد على الرسالة")}
                 if(message.outgoing && message.delivered && !message.mutationPending && writable) {
                     if(message.kind==DirectConnection.TEXT)TextButton(onClick={
                         editingMessage=message;editText=message.bytes.toString(Charsets.UTF_8);selectedAction=null

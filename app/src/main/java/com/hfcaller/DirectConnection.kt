@@ -271,7 +271,7 @@ internal class DirectConnection(
                         output.writeInt(pending.size)
                         output.flush()
                         for (message in pending) {
-                            require(store.canCommunicate(current.pin))
+                            require(accountEnabled && store.canCommunicate(current.pin))
                             output.writeUTF(message.id)
                             output.writeByte(message.kind)
                             output.writeInt(message.bytes.size)
@@ -279,6 +279,7 @@ internal class DirectConnection(
                             output.flush()
                             check(input.readUnsignedByte() == ACCEPTED)
                             store.acknowledge(message)
+                            sendSignals(peer.pin)
                             retryStates.remove(peer.pin)
                             refresh()
                         }

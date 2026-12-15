@@ -152,7 +152,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             .use{if(it.moveToFirst())it.getLong(0) to it.getString(1) else null}
         if(old!=null){
             if(old.first==s.revision){require(old.second==s.value);return}
-            require(s.kind==MessageSignalCodec.REACTION && s.revision>old.first)
+            require(s.kind==MessageSignalCodec.REACTION)
+            if(s.revision<old.first){require(!pending);return}
         }else{
             require(db.rawQuery("SELECT count(*) FROM message_signals",null).use{check(it.moveToFirst());it.getInt(0)}<20000)
         }
@@ -233,6 +234,12 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
             db.setTransactionSuccessful()
         }finally{db.endTransaction()}
+    }
+    fun replyTarget(message:Message,localPin:String):Message?{
+        val reference=signals(message,localPin).firstOrNull{it.second.kind==MessageSignalCodec.REPLY}?.second?.value?:return null
+        val parts=reference.split(':')
+        if(parts.size!=2 || parts[0] !in listOf(localPin,message.peer))return null
+        return query("WHERE peer=? AND id=? AND outgoing=? LIMIT 1",arrayOf(message.peer,parts[1],if(parts[0]==localPin)"1" else "0")).singleOrNull()
     }
     fun pinnedMessage(pin:String):Message? = query(
         "WHERE peer=? AND EXISTS(SELECT 1 FROM pinned_messages p WHERE p.peer=messages.peer AND p.id=messages.id AND p.outgoing=messages.outgoing)",
@@ -430,7 +437,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             db.delete("pinned_messages","peer=? AND outgoing=? AND id=?",args)
             // Leave only metadata keyed by the deleted original's direction; pending frames cannot be sent.
             // Do not retain reactions/replies containing content after deleting the message.
-            db.delete("message_signals","peer=? AND id=?",arrayOf(message.peer,message.id))
+            db.delete("message_signals","peer=? AND id=? AND "+(if(message.outgoing)"author!=?" else "author=?"),
+                arrayOf(message.peer,message.id,message.peer))
             db.update("message_mutations",ContentValues().apply { put("body",ByteArray(0)) },
                 "peer=? AND outgoing=? AND id=?",args)
             db.setTransactionSuccessful()
@@ -491,12 +499,20 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     }
 
     /** A draft is removed only after its message has been durably queued. */
-    fun queueDraft(peer: Peer, body: String) {
+    fun queueDraft(peer: Peer, body: String,localPin:String?=null,reply:Message?=null) {
         require(body.isNotBlank())
         val db = writableDatabase
         db.beginTransaction()
         try {
-            queueForLinkedPin(peer.pin, 1, body.toByteArray(Charsets.UTF_8))
+            require(canCommunicate(peer.pin))
+            val current=requireNotNull(peers().firstOrNull{it.pin==peer.pin})
+            val message=queue(current,DirectConnection.TEXT,body.toByteArray(Charsets.UTF_8))
+            if(reply!=null){
+                require(reply.peer==current.pin && hasOriginal(db,reply.peer,reply.id,reply.outgoing))
+                val actor=requireNotNull(localPin)
+                val targetAuthor=if(reply.outgoing)actor else current.pin
+                queueSignal(message,actor,MessageSignalCodec.REPLY,targetAuthor+":"+reply.id)
+            }
             db.delete("drafts", "peer = ?", arrayOf(peer.pin))
             db.setTransactionSuccessful()
         } finally {
@@ -547,14 +563,17 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         } finally { db.endTransaction() }
     }
 
-    fun queue(peer: Peer, kind: Int, bytes: ByteArray) {
+    fun queue(peer: Peer, kind: Int, bytes: ByteArray):Message {
         require(!preferences(peer.pin).blocked)
         requireValidPayload(kind, bytes)
-        insert(Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis()), strict = true)
+        val message=Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis())
+        insert(message, strict = true)
+        return message
     }
 
     fun receive(pin: String, id: String, kind: Int, bytes: ByteArray) {
         require(pin.matches(Regex("[0-9a-f]{64}")))
+        require(UUID.fromString(id).toString()==id)
         requireValidPayload(kind, bytes)
         val values = ContentValues().apply {
             put("id", id)
