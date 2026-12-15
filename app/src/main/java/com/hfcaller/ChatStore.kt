@@ -29,7 +29,7 @@ internal data class MessageCursor(val id: String, val outgoing: Boolean, val tim
     constructor(message: Message) : this(message.id, message.outgoing, message.time)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 5) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 6) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE peers (number TEXT PRIMARY KEY, pin TEXT UNIQUE NOT NULL, invitation TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE messages (
@@ -41,6 +41,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         createChatPreferences(db)
         createConversationState(db)
         createMessageMutations(db)
+        createCallHistory(db)
     }
 
     private fun createDrafts(db: SQLiteDatabase) {
@@ -74,11 +75,45 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         db.execSQL("CREATE INDEX IF NOT EXISTS mutations_pending ON message_mutations(peer,pending)")
     }
 
+    private fun createCallHistory(db:SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS call_history (
+            id TEXT PRIMARY KEY NOT NULL, peer TEXT NOT NULL, outgoing INTEGER NOT NULL,
+            kind TEXT NOT NULL, outcome TEXT NOT NULL, started INTEGER NOT NULL, duration INTEGER NOT NULL
+        )""")
+    }
+
+    fun recordCall(record:CallRecord) {
+        require(validPin(record.peerPin) && UUID.fromString(record.id).toString()==record.id)
+        require(record.durationMs>=0 && record.startedAt>0)
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            check(db.insertOrThrow("call_history",null,ContentValues().apply {
+                put("id",record.id);put("peer",record.peerPin);put("outgoing",if(record.outgoing)1 else 0)
+                put("kind",record.kind.name);put("outcome",record.outcome.name)
+                put("started",record.startedAt);put("duration",record.durationMs)
+            })!=-1L)
+            db.execSQL("DELETE FROM call_history WHERE rowid NOT IN (SELECT rowid FROM call_history ORDER BY started DESC,rowid DESC LIMIT 500)")
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+
+    fun callHistory():List<CallRecord> = readableDatabase.rawQuery(
+        "SELECT id,peer,outgoing,kind,outcome,started,duration FROM call_history ORDER BY started DESC,rowid DESC LIMIT 500",null
+    ).use{cursor->
+        buildList{
+            while(cursor.moveToNext())add(CallRecord(cursor.getString(0),cursor.getString(1),cursor.getInt(2)!=0,
+                CallKind.valueOf(cursor.getString(3)),CallOutcome.valueOf(cursor.getString(4)),cursor.getLong(5),cursor.getLong(6)))
+        }
+    }
+    fun clearCallHistory(){writableDatabase.delete("call_history",null,null)}
+
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
         if (previous < 2) createDrafts(db)
         if (previous < 3) createChatPreferences(db)
         if (previous < 4) createConversationState(db)
         if (previous < 5) createMessageMutations(db)
+        if (previous < 6) createCallHistory(db)
     }
 
     private fun validPin(pin: String) = pin.matches(Regex("[0-9a-f]{64}"))

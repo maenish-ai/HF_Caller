@@ -35,7 +35,7 @@ internal object VideoCallMedia {
     @SuppressLint("MissingPermission")
     fun run(context:Context,socket:SSLSocket,scope:CoroutineScope,allowed:()->Boolean,
             muted:()->Boolean,cameraEnabled:()->Boolean,disableCamera:()->Unit,
-            local:(VideoImage?)->Unit,remote:(VideoImage?)->Unit) {
+            local:(VideoImage?)->Unit,remote:(VideoImage?)->Unit,audioArrived:()->Unit) {
         require(permitted(context) && allowed())
         val rate=16_000;val encoding=AudioFormat.ENCODING_PCM_16BIT
         val inSize=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,encoding)
@@ -98,7 +98,10 @@ internal object VideoCallMedia {
                 try {
                     while(!socket.isClosed && allowed()) {
                         when(val packet=VideoCallProtocol.read(input)) {
-                            is CallMediaPacket.Audio -> if(speaker.write(packet.pcm,0,packet.pcm.size)<0)break
+                            is CallMediaPacket.Audio -> {
+                                audioArrived()
+                                if(speaker.write(packet.pcm,0,packet.pcm.size)<0)break
+                            }
                             is CallMediaPacket.Video -> {
                                 require(boundedImage(packet.image))
                                 remote(packet.image)

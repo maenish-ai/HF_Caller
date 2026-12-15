@@ -67,6 +67,8 @@ internal fun CallerHome(
     val listenerAvailable by connection.available.collectAsState()
     val callActive by connection.callActive.collectAsState()
     val videoActive by connection.videoActive.collectAsState()
+    val audioRoute by connection.audioRoute.collectAsState()
+    val callQuality by connection.callQuality.collectAsState()
     val microphoneMuted by connection.microphoneMuted.collectAsState()
     val incoming by connection.incoming.collectAsState()
     val connectionStatus by connection.status.collectAsState()
@@ -76,6 +78,7 @@ internal fun CallerHome(
     var showingCode by rememberSaveable { mutableStateOf(false) }
     var showingGroups by rememberSaveable { mutableStateOf(false) }
     var showingConversations by rememberSaveable { mutableStateOf(false) }
+    var showingCalls by rememberSaveable { mutableStateOf(false) }
     var filePanelPin by rememberSaveable { mutableStateOf<String?>(null) }
     var error by rememberSaveable { mutableStateOf("") }
     val selected = peers.firstOrNull { it.number == selectedNumber }
@@ -153,6 +156,28 @@ internal fun CallerHome(
         if(request!=null && connection.incoming.value===request)request.answer.complete(videoGranted())
     }
 
+    var bluetoothSession by remember {mutableStateOf<String?>(null)}
+    val bluetoothPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+        val requested=bluetoothSession;bluetoothSession=null
+        if(granted && requested!=null && connection.callSession.value==requested)
+            connection.chooseAudioRoute(AudioRouteChoice.BLUETOOTH)
+    }
+    fun dialPeer(peer:Peer,video:Boolean) {
+        if(video) {
+            if(videoGranted())connection.callVideo(peer)
+            else if(pendingVideoPin==null){
+                pendingVideoPin=peer.pin
+                try{videoPermission.launch(videoPermissions)}
+                catch(_:Exception){pendingVideoPin=null;error="تعذّر طلب إذن الفيديو."}
+            }
+        } else if(context.checkSelfPermission(microphone)==PackageManager.PERMISSION_GRANTED)connection.call(peer)
+        else if(pendingOutgoingPin==null){
+            pendingOutgoingPin=peer.pin
+            try{callPermission.launch(microphone)}
+            catch(_:Exception){pendingOutgoingPin=null;error="تعذّر طلب إذن الميكروفون."}
+        }
+    }
+
     LaunchedEffect(updates) {
         peers = withContext(Dispatchers.IO) { store.peers() }
     }
@@ -163,9 +188,10 @@ internal fun CallerHome(
         }
     }
 
-    BackHandler(filePanelPin != null || showingGroups || showingConversations || selected != null) {
+    BackHandler(filePanelPin != null || showingGroups || showingCalls || showingConversations || selected != null) {
         if(filePanelPin!=null) filePanelPin=null
         else if(showingGroups) showingGroups=false
+        else if(showingCalls) showingCalls=false
         else if(selected!=null) selectedNumber=null
         else showingConversations=false
     }
@@ -179,6 +205,28 @@ internal fun CallerHome(
             }
             TextButton(onClick = connection::endCall) { Text("إنهاء المكالمة") }
         }
+        Row {
+            TextButton(onClick={connection.chooseAudioRoute(AudioRouteChoice.DEFAULT)}){
+                Text(if(audioRoute==AudioRouteChoice.DEFAULT)"✓ افتراضي" else "افتراضي")
+            }
+            TextButton(onClick={connection.chooseAudioRoute(AudioRouteChoice.SPEAKER)}){
+                Text(if(audioRoute==AudioRouteChoice.SPEAKER)"✓ مكبر الصوت" else "مكبر الصوت")
+            }
+            if(android.os.Build.VERSION.SDK_INT>=31)TextButton(onClick={
+                if(context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED)
+                    connection.chooseAudioRoute(AudioRouteChoice.BLUETOOTH)
+                else if(bluetoothSession==null){
+                    bluetoothSession=connection.callSession.value
+                    try{bluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)}
+                    catch(_:Exception){bluetoothSession=null}
+                }
+            }){Text(if(audioRoute==AudioRouteChoice.BLUETOOTH)"✓ Bluetooth" else "Bluetooth")}
+        }
+        Text(when(callQuality){
+            CallQuality.UNKNOWN->"جودة وصول الصوت: جارٍ القياس"
+            CallQuality.STEADY->"وصول الصوت منتظم"
+            CallQuality.DELAYED->"تأخر في وصول الصوت"
+        },style=MaterialTheme.typography.labelSmall)
     }
 
     if(videoActive) {
@@ -196,10 +244,15 @@ internal fun CallerHome(
         }
     } else if (showingGroups) {
         GroupPanel(identity,groups,peers,updates,connection,share) { showingGroups = false }
+    } else if(showingCalls) {
+        CallHistoryPanel(store,peers,updates,connection.supportsVideo,::dialPeer){showingCalls=false}
     } else if (selected == null && showingConversations) {
         ConversationListPanel(peers,store,updates,{ selectedNumber=it.number }) { showingConversations=false }
     } else if (selected == null) {
-        TextButton(onClick={showingConversations=true}) { Text("المحادثات") }
+        Row{
+            TextButton(onClick={showingConversations=true}) { Text("المحادثات") }
+            TextButton(onClick={showingCalls=true}) { Text("سجل المكالمات") }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { showingGroups = true }) { Text("المجموعات") }
             TextButton(onClick = { showingCode = true }) { Text("رمز هاتفي") }
@@ -249,22 +302,8 @@ internal fun CallerHome(
                 connection.refresh()
                 connection.send(peer)
             },
-            call = {
-                if (context.checkSelfPermission(microphone) == PackageManager.PERMISSION_GRANTED) connection.call(selected)
-                else if (pendingOutgoingPin == null) {
-                    pendingOutgoingPin = selected.pin
-                    try { callPermission.launch(microphone) }
-                    catch (_: Exception) { pendingOutgoingPin = null; error = "تعذّر طلب إذن الميكروفون." }
-                }
-            },
-            callVideo = {
-                if(videoGranted())connection.callVideo(selected)
-                else if(pendingVideoPin==null){
-                    pendingVideoPin=selected.pin
-                    try{videoPermission.launch(videoPermissions)}
-                    catch(_:Exception){pendingVideoPin=null;error="تعذّر طلب إذن الفيديو."}
-                }
-            },
+            call={dialPeer(selected,false)},
+            callVideo={dialPeer(selected,true)},
             videoSupported=connection.supportsVideo,
             loadDraft = {
                 draftMutex.withLock { withContext(Dispatchers.IO) { store.draft(selected.pin) } }

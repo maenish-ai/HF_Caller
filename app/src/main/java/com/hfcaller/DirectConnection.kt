@@ -70,6 +70,10 @@ internal class DirectConnection(
     private var active: SSLSocket? = null
     private var activeVideo=false
     @Volatile private var videoForeground=false
+    private val audioRouting=mediaContext?.let{CallAudioRoute(it)}
+    val audioRoute=MutableStateFlow(AudioRouteChoice.DEFAULT)
+    val callQuality=MutableStateFlow(CallQuality.UNKNOWN)
+    val callSession=MutableStateFlow<String?>(null)
     val videoActive=MutableStateFlow(false)
     val localVideo=MutableStateFlow<VideoImage?>(null)
     val remoteVideo=MutableStateFlow<VideoImage?>(null)
@@ -87,6 +91,17 @@ internal class DirectConnection(
             }
         }
     }
+    fun chooseAudioRoute(choice:AudioRouteChoice) {
+        scope.launch {
+            synchronized(lock) {
+                if(active!=null && callActive.value && !closed) {
+                    if(audioRouting?.choose(choice)==true)audioRoute.value=choice
+                    else status.value="مسار الصوت غير متاح."
+                }
+            }
+        }
+    }
+
     fun toggleVideoCamera()=synchronized(lock){
         if(activeVideo && videoActive.value && videoForeground && !closed)cameraEnabled.value=!cameraEnabled.value
     }
@@ -340,67 +355,99 @@ internal class DirectConnection(
         }
     }
 
-    fun callVideo(peer:Peer) {
-        val context=mediaContext?:return
-        if(!videoForeground || !VideoCallMedia.permitted(context))return
+    fun callVideo(peer:Peer) = dial(peer,true)
+    fun call(peer:Peer) = dial(peer,false)
+
+    private fun finishAttempt(attempt:CallAttempt) {
+        runCatching{store.recordCall(attempt.record())}
+        refresh()
+    }
+
+    private fun dial(peer:Peer,video:Boolean) {
+        val context=mediaContext
+        if(video && (context==null || !videoForeground || !VideoCallMedia.permitted(context)))return
         scope.launch {
+            val attempt=CallAttempt(peer.pin,true,if(video)CallKind.VIDEO else CallKind.AUDIO)
             try {
                 val current=store.peers().firstOrNull{it.pin==peer.pin}?:return@launch
                 withPeer(current){socket->
-                    if(!claim(socket,true))return@withPeer
+                    if(!claim(socket,video)) {
+                        attempt.outcome=CallOutcome.BUSY
+                        return@withPeer
+                    }
                     try {
                         socket.soTimeout=RING_TIMEOUT+5000
                         val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
-                        output.writeInt(MAGIC);output.writeByte(VideoCallProtocol.OPERATION);output.flush()
-                        require(input.readUnsignedByte()==VideoCallProtocol.READY && input.readUnsignedByte()==VideoCallProtocol.VERSION)
-                        status.value="جارٍ الاتصال بالفيديو بـ ${peer.name}…"
-                        if(input.readUnsignedByte()==ACCEPTED && videoForeground && accountEnabled) {
-                            startVideo(context,socket,peer.pin)
-                        } else status.value="لم تُقبل مكالمة الفيديو."
-                    } finally{release(socket)}
+                        output.writeInt(MAGIC);output.writeByte(if(video)VideoCallProtocol.OPERATION else CALL);output.flush()
+                        if(video)require(input.readUnsignedByte()==VideoCallProtocol.READY &&
+                            input.readUnsignedByte()==VideoCallProtocol.VERSION)
+                        status.value=if(video)"جارٍ الاتصال بالفيديو بـ ${peer.name}…" else "جارٍ الاتصال بـ ${peer.name}…"
+                        if(input.readUnsignedByte()==ACCEPTED && accountEnabled && store.canCommunicate(peer.pin) &&
+                            (!video || videoForeground)) {
+                            attempt.answered()
+                            startMedia(socket,peer.pin,video)
+                        } else {
+                            attempt.outcome=CallOutcome.NOT_ACCEPTED
+                            status.value="لم تُقبل المكالمة."
+                        }
+                    }finally{release(socket)}
                 }
             }catch(cancelled:CancellationException){throw cancelled}
-            catch(_:Exception){if(!closed)status.value="تعذّرت مكالمة الفيديو أو انتهت."}
+            catch(_:Exception){if(!closed)status.value="تعذّرت المكالمة أو انتهت."}
+            finally{finishAttempt(attempt)}
         }
     }
 
-    private fun startVideo(context:Context,socket:SSLSocket,pin:String) {
-        require(videoForeground && accountEnabled && store.canCommunicate(pin) && VideoCallMedia.permitted(context))
-        callActive.value=true;videoActive.value=true;cameraEnabled.value=true
-        status.value="مكالمة فيديو نشطة"
-        VideoCallMedia.run(context,socket,scope,
-            {videoForeground && accountEnabled && !closed && !socket.isClosed},
-            {muted.value},{cameraEnabled.value},{cameraEnabled.value=false},
-            {localVideo.value=it},{remoteVideo.value=it})
+    private fun startMedia(socket:SSLSocket,pin:String,video:Boolean) {
+        require(accountEnabled && store.canCommunicate(pin))
+        audioRouting?.begin()
+        val monitor=CallGapMonitor{callQuality.value=it}
+        val authorization=MediaAuthorization{store.canCommunicate(pin)}
+        callActive.value=true
+        if(video) {
+            val context=requireNotNull(mediaContext)
+            require(videoForeground && VideoCallMedia.permitted(context))
+            videoActive.value=true;cameraEnabled.value=true
+            status.value="مكالمة فيديو نشطة"
+            VideoCallMedia.run(context,socket,scope,
+                {videoForeground && accountEnabled && !closed && !socket.isClosed && authorization.permitted()},
+                {muted.value},{cameraEnabled.value},{cameraEnabled.value=false},
+                {localVideo.value=it},{remoteVideo.value=it},monitor::audioArrived)
+        } else {
+            status.value="مكالمة صوتية نشطة"
+            audio(socket,authorization,monitor)
+        }
     }
 
-    fun call(peer: Peer) {
-        scope.launch {
-            try {
-                val current = store.peers().firstOrNull { it.pin == peer.pin } ?: return@launch
-                withPeer(current) { socket ->
-                    if (!claim(socket)) return@withPeer
-                    try {
-                        socket.soTimeout = RING_TIMEOUT + 5_000
-                        val output = DataOutputStream(socket.outputStream)
-                        output.writeInt(MAGIC)
-                        output.writeByte(CALL)
-                        output.flush()
-                        status.value = "جارٍ الاتصال بـ ${peer.name}…"
-                        val answer = DataInputStream(socket.inputStream).readUnsignedByte()
-                        if (answer == ACCEPTED) {
-                            callActive.value = true
-                            status.value = "مكالمة مع ${peer.name}"
-                            audio(socket)
-                        } else status.value = "لم تُقبل المكالمة."
-                    } finally {
-                        release(socket)
-                    }
-                }
-            } catch (_: Exception) {
-                if (!closed) status.value = "انتهت المكالمة أو تعذّر الاتصال."
+    private fun handleIncomingCall(socket:SSLSocket,output:DataOutputStream,peer:Peer,video:Boolean) {
+        val attempt=CallAttempt(peer.pin,false,if(video)CallKind.VIDEO else CallKind.AUDIO)
+        try {
+            if(video) {
+                if(!supportsVideo)return
+                output.writeByte(VideoCallProtocol.READY);output.writeByte(VideoCallProtocol.VERSION);output.flush()
             }
-        }
+            if(!claim(socket,video)) {
+                attempt.outcome=CallOutcome.BUSY
+                output.writeByte(REJECTED);output.flush();return
+            }
+            val request=IncomingCall(peer,CompletableDeferred(),video)
+            incoming.value=request
+            try {
+                val answer=runBlocking{withTimeoutOrNull(RING_TIMEOUT.toLong()){request.answer.await()}}
+                incoming.compareAndSet(request,null)
+                val permitted=answer==true && foreground && accountEnabled && store.canCommunicate(peer.pin) &&
+                    (!video || (videoForeground && mediaContext?.let(VideoCallMedia::permitted)==true))
+                attempt.outcome=if(answer==null)CallOutcome.MISSED else CallOutcome.NOT_ACCEPTED
+                output.writeByte(if(permitted)ACCEPTED else REJECTED);output.flush()
+                if(permitted) {
+                    attempt.answered()
+                    startMedia(socket,peer.pin,video)
+                }
+            } finally {
+                incoming.compareAndSet(request,null);release(socket)
+                if(!closed)status.value="انتهت المكالمة."
+            }
+        }finally{finishAttempt(attempt)}
     }
 
     private inline fun <T> withPeer(peer: Peer, action: (SSLSocket) -> T): T {
@@ -492,52 +539,8 @@ internal class DirectConnection(
                 LargeFileWire.receive(input,output,runtime.receive,pin)
                 refresh()
             }
-            VideoCallProtocol.OPERATION -> {
-                val context=mediaContext?:return
-                if(!supportsVideo)return
-                output.writeByte(VideoCallProtocol.READY);output.writeByte(VideoCallProtocol.VERSION);output.flush()
-                if(!claim(socket,true)) {
-                    output.writeByte(REJECTED);output.flush();return
-                }
-                val request=IncomingCall(peer,CompletableDeferred(),video=true)
-                incoming.value=request
-                try {
-                    val accepted=runBlocking{withTimeoutOrNull(RING_TIMEOUT.toLong()){request.answer.await()}}==true
-                    incoming.compareAndSet(request,null)
-                    val permitted=accepted && videoForeground && accountEnabled && store.canCommunicate(pin) && VideoCallMedia.permitted(context)
-                    output.writeByte(if(permitted)ACCEPTED else REJECTED);output.flush()
-                    if(permitted)startVideo(context,socket,pin)
-                }finally{
-                    incoming.compareAndSet(request,null)
-                    release(socket)
-                    if(!closed)status.value="انتهت مكالمة الفيديو."
-                }
-            }
-            CALL -> {
-                if (!claim(socket)) {
-                    output.writeByte(REJECTED)
-                    output.flush()
-                    return
-                }
-                val request = IncomingCall(peer, CompletableDeferred())
-                incoming.value = request
-                try {
-                    val accepted = runBlocking { withTimeoutOrNull(RING_TIMEOUT.toLong()) { request.answer.await() } } == true
-                    incoming.compareAndSet(request, null)
-                    val permitted=accepted && foreground && store.canCommunicate(pin)
-                    output.writeByte(if (permitted) ACCEPTED else REJECTED)
-                    output.flush()
-                    if (permitted) {
-                        callActive.value = true
-                        status.value = "مكالمة مع ${peer.name}"
-                        audio(socket)
-                    }
-                } finally {
-                    incoming.compareAndSet(request, null)
-                    release(socket)
-                    if (!closed) status.value = "انتهت المكالمة."
-                }
-            }
+            VideoCallProtocol.OPERATION -> handleIncomingCall(socket,output,peer,true)
+            CALL -> handleIncomingCall(socket,output,peer,false)
         }
     }
 
@@ -545,6 +548,9 @@ internal class DirectConnection(
         if (active != null || closed || !accountEnabled || !foreground || (video && !videoForeground)) return@synchronized false
         muted.value = false
         activeVideo=video
+        callQuality.value=CallQuality.UNKNOWN
+        audioRoute.value=AudioRouteChoice.DEFAULT
+        callSession.value=UUID.randomUUID().toString()
         active = socket
         true
     }
@@ -553,6 +559,10 @@ internal class DirectConnection(
         synchronized(lock) {
             if (active == socket) {
                 active = null
+                audioRouting?.end()
+                callSession.value=null
+                callQuality.value=CallQuality.UNKNOWN
+                audioRoute.value=AudioRouteChoice.DEFAULT
                 activeVideo=false
                 videoActive.value=false
                 cameraEnabled.value=false
@@ -570,10 +580,8 @@ internal class DirectConnection(
     }
 
     @SuppressLint("MissingPermission")
-    private fun audio(socket: SSLSocket) {
-        val certificate=socket.session.peerCertificates.first() as java.security.cert.X509Certificate
-        val remotePin=PeerIdentity.fingerprint(certificate)
-        require(store.canCommunicate(remotePin))
+    private fun audio(socket: SSLSocket,authorization:MediaAuthorization,monitor:CallGapMonitor) {
+        require(authorization.permitted())
         val rate = 16_000
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val inputBuffer = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, encoding)
@@ -596,7 +604,7 @@ internal class DirectConnection(
                 val writer = scope.launch {
                     val bytes = ByteArray(640)
                     try {
-                        while (!socket.isClosed && accountEnabled && store.canCommunicate(remotePin)) {
+                        while (!socket.isClosed && accountEnabled && authorization.permitted()) {
                             val count = recorder.read(bytes, 0, bytes.size)
                             if (count <= 0) break
                             PcmMutePolicy.apply(bytes, count, muted.value)
@@ -609,8 +617,9 @@ internal class DirectConnection(
                 }
                 try {
                     val bytes = ByteArray(640)
-                    while (!socket.isClosed && accountEnabled && store.canCommunicate(remotePin)) {
+                    while (!socket.isClosed && accountEnabled && authorization.permitted()) {
                         input.readFully(bytes)
+                        monitor.audioArrived()
                         if (speaker.write(bytes, 0, bytes.size) < 0) break
                     }
                 } finally {
