@@ -20,3 +20,6 @@ Preserve pinned mutual TLS, Android Keystore identity, HFC1 pairing and authenti
 
 - Group delivery foundation enforces current roster in the same transaction, exact message deduplication, distinct authenticated recipient ACK digest, bounded queue, no stale retargeting. Future socket write still requires concurrent roster/peer revalidation.
 - Large file manifest/chunks bind both pins, bounded lengths, precommitted part and whole-file SHA-256; receive staging needs exact explicit acceptance, quota and full verification before export. Logical quota is not secure erasure. No network or automatic execution, no new permissions. CI and independent protocol review pending.
+
+- Group wire ACK follows successful durable commit; negotiated version before sending any content, no fallback. Must integrate only into pinned TLS and revalidate pairing/roster immediately before writes.
+- Outgoing file snapshots use bounded transactional staging, distinct authenticated recipient acceptance and exact chunk digest ACK, full completion ACK before releasing parts. Logical quotas and tombstones, no secure-erasure claim. Actual transport and independent review pending.

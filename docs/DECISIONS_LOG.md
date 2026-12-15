@@ -37,3 +37,6 @@ Retain at most 128 group rows including tombstones and 16 future-revision digest
 
 ## ADR — Initial resumable file staging
 Use 32 MiB bounded files and 64 KiB independently verifiable chunks, exact manifest and TLS identity binding, local SQLite chunk staging with explicit acceptance, 64 MiB logical reserved-byte cap and retained cancellation tombstones. Reject on quota/cap rather than silently evict. Preserve existing HFA1/HFB1/HFB2; separate sender persistence, transport negotiation, physical interruption and backup acceptance required.
+
+## ADR — Group wire and outgoing file staging
+Use one bounded group frame per negotiated operation; ACK carries exact frame digest only after durable commit. Keep sender file snapshots local with per-recipient quota and manifest/chunk/completion acknowledgement transitions. No automatic fallback, server content or live listener changes until integration tests.
