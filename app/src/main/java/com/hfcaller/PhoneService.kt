@@ -146,6 +146,35 @@ internal class PhoneServiceClient(baseUrl: String) {
         post("/v1/profile/revoke-other-sessions", JSONObject(), accessToken, expectNoContent = true)
     }
 
+    suspend fun ownSessions(accessToken: String, after: String = ""): AccountSessionPage {
+        require(accessToken.length in 20..4096)
+        require(after.isEmpty() || AccountSessionInventoryPolicy.validId(after))
+        val response = post("/v1/profile/sessions/list", JSONObject().put("after", after)
+            .put("limit", AccountSessionInventoryPolicy.PAGE_SIZE), accessToken)
+        require(response.has("nextAfter"))
+        val rows = response.getJSONArray("sessions")
+        require(rows.length() <= AccountSessionInventoryPolicy.PAGE_SIZE)
+        val sessions = (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            val id = row.get("sessionId")
+            val current = row.get("current")
+            val access = row.get("accessExpiresInSeconds")
+            val refresh = row.get("refreshExpiresInSeconds")
+            require(id is String && current is Boolean && (access is Int || access is Long)
+                && (refresh is Int || refresh is Long))
+            AccountSession(id, current, (access as Number).toLong(), (refresh as Number).toLong())
+        }
+        val next = if (response.isNull("nextAfter")) null else response.get("nextAfter")
+        require(next == null || next is String)
+        return AccountSessionInventoryPolicy.validate(after, AccountSessionPage(sessions, next as String?))
+    }
+
+    suspend fun revokeSession(accessToken: String, session: AccountSession) {
+        require(accessToken.length in 20..4096 && AccountSessionInventoryPolicy.canRevoke(session))
+        post("/v1/profile/sessions/revoke", JSONObject().put("sessionId", session.id),
+            accessToken, expectNoContent = true)
+    }
+
     suspend fun ownDevices(accessToken:String):List<AccountDevice> {
         require(accessToken.length in 20..4096)
         val rows=post("/v1/devices/list",JSONObject(),accessToken).getJSONArray("devices")
