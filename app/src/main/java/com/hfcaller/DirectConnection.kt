@@ -340,6 +340,27 @@ internal class DirectConnection(
         }.invokeOnCompletion { typingSending.remove(pin);typingSlots.release() }
     }
 
+    /** Explicit one-shot request; unsupported peers receive no expiry frame. */
+    suspend fun requestSharedExpiry(message:Message,days:Int):Boolean =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val pin=message.peer
+            fun allowed()=accountEnabled && !closed && store.canCommunicate(pin)
+            require(allowed())
+            val request=store.prepareSharedExpiry(message,days)
+            val peer=requireNotNull(store.peers().firstOrNull{it.pin==pin})
+            val accepted=withPeer(peer){socket->
+                require(allowed())
+                val input=DataInputStream(socket.inputStream)
+                val output=DataOutputStream(socket.outputStream)
+                output.writeInt(MAGIC);output.writeByte(SharedExpiryWire.OPERATION);output.flush()
+                SharedExpiryWire.request(input,output,SharedExpiryWire.encode(request,identity.pin,pin),::allowed)
+            }
+            if(!accepted)return@withContext false
+            check(allowed() && store.applySharedExpiry(pin,true,request)){"Remote accepted; local expiry not confirmed"}
+            refresh()
+            true
+        }
+
     fun sendSignals(pin:String,automatic:Boolean=false){
         if(closed || !accountEnabled || (automatic && signalRetry[pin]?.canRetry(SystemClock.elapsedRealtime())==false) || !signalSending.tryStart(pin))return
         scope.launch {
@@ -1060,6 +1081,14 @@ internal class DirectConnection(
                 if(videoForeground)typingUntil.update{entries->
                     TypingProtocol.accept(entries,pin,SystemClock.elapsedRealtime())
                 }
+            }
+            SharedExpiryWire.OPERATION -> {
+                SharedExpiryWire.receive(input,output){frame->
+                    require(accountEnabled && !closed && store.canCommunicate(pin))
+                    val request=SharedExpiryWire.decode(frame,pin,identity.pin)
+                    store.applySharedExpiry(pin,false,request)
+                }
+                refresh()
             }
             MessageSignalCodec.OPERATION -> {
                 MessageSignalCodec.receive(input,output){frame->
