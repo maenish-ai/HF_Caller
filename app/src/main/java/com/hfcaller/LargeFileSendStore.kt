@@ -195,6 +195,17 @@ internal class LargeFileSendStore(
         if (e.state == FileSendState.STAGED) setState(db,recipient,id,FileSendState.REMOTE_ACCEPTED)
     }
 
+    /** The exact manifest was rejected/deleted by its authenticated recipient. */
+    fun remoteCancelled(recipient: String, id: String, manifestDigest: ByteArray) = transaction { db ->
+        val e = requireNotNull(read(db,recipient,id))
+        require(isPaired(recipient) && MessageDigest.isEqual(manifestDigest,LargeFileCodec.manifestDigest(e.manifest)))
+        // A recipient may delete a completed file; retain the historical successful send.
+        if (e.state == FileSendState.COMPLETE) return@transaction
+        db.delete("outgoing_parts","recipient=? AND transfer_id=?",key(recipient,id))
+        setState(db,recipient,id,FileSendState.CANCELLED)
+        recordCancelConfirmation(db,recipient,id)
+    }
+
     private fun chunk(db: SQLiteDatabase, e: Entry, index: Int): ByteArray {
         val m = e.manifest
         val bytes = db.rawQuery("SELECT bytes FROM outgoing_parts WHERE recipient=? AND transfer_id=? AND part=?",
@@ -252,6 +263,10 @@ internal class LargeFileSendStore(
         val e = requireNotNull(read(db,recipient,id))
         require(isPaired(recipient) && e.state == FileSendState.CANCELLED)
         require(MessageDigest.isEqual(manifestDigest, LargeFileCodec.manifestDigest(e.manifest)))
+        recordCancelConfirmation(db,recipient,id)
+    }
+
+    private fun recordCancelConfirmation(db: SQLiteDatabase,recipient: String,id: String) {
         db.insertWithOnConflict("outgoing_cancel_ack",null,ContentValues().apply {
             put("recipient",recipient); put("transfer_id",id)
         },SQLiteDatabase.CONFLICT_IGNORE)
