@@ -401,4 +401,14 @@
     <string name="shared_expiry_accepted">Both phones confirmed expiry scheduling, not actual deletion.</string>
     <string name="shared_expiry_declined">Recipient did not confirm this request. No new deadline was added here.</string>
     <string name="shared_expiry_uncertain">Could not confirm the result. The recipient may already have scheduled expiry. Repeat the same duration to check if the message remains.</string>
+    <string name="auto_expiry_title">Automatic expiry for new outgoing messages</string>
+    <string name="auto_expiry_active">Automatic expiry requests: %1$d days</string>
+    <string name="auto_expiry_note">Applies to new outgoing messages only. After delivery, the app makes one automatic expiry request, subject to recipient consent. Older phones may not support it; messages can be delivered without expiry. Check each message status and manually request the same duration if unconfirmed. Turning this off cancels waiting requests, not confirmed timers or saved copies.</string>
+    <string name="auto_expiry_off">Automatic requests off</string>
+    <string name="auto_expiry_save">Save setting</string>
+    <string name="auto_expiry_waiting">Expiry (%1$d days): request pending</string>
+    <string name="auto_expiry_confirmed">Expiry (%1$d days): scheduling confirmed, not deletion</string>
+    <string name="auto_expiry_declined">Expiry (%1$d days): recipient did not confirm</string>
+    <string name="auto_expiry_cancelled">Expiry (%1$d days): waiting request cancelled</string>
+    <string name="auto_expiry_unconfirmed">Expiry (%1$d days): unconfirmed; check manually</string>
 </resources>
