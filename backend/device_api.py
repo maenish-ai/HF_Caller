@@ -4,32 +4,19 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import json
 import re
 from dataclasses import dataclass, field
 
 from directory import DeviceDirectory
 from membership import MembershipError
 from identity_policy import display_name
+from request_json import BadRequest, MAX_BODY, decode_object, object_pairs as _object
 
 
 @dataclass(frozen=True)
 class Response:
     status: int
     body: dict | None = field(default=None, repr=False)
-
-
-class BadRequest(ValueError):
-    pass
-
-
-def _object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise BadRequest("Duplicate JSON property")
-        result[key] = value
-    return result
 
 
 def _encode(value: bytes) -> str:
@@ -50,7 +37,7 @@ def _decode(value, maximum: int) -> bytes:
 
 
 class DeviceApi:
-    MAX_BODY = 16 * 1024
+    MAX_BODY = MAX_BODY
 
     def __init__(self, directory: DeviceDirectory):
         self.directory = directory
@@ -92,10 +79,7 @@ class DeviceApi:
                     raise BadRequest("Unexpected body")
                 self.directory.unpublish(token, delete.group(1))
                 return Response(204)
-            def reject_constant(_):
-                raise BadRequest("Non-finite JSON value")
-            payload = json.loads(body.decode("utf-8"), object_pairs_hook=_object,
-                                 parse_constant=reject_constant)
+            payload = decode_object(body)
             if path == "/v1/devices/registration/start":
                 data = self._fields(payload, "publicKeySpki")
                 spki = _decode(data["publicKeySpki"], 4096)
