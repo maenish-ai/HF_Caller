@@ -1,0 +1,106 @@
+package com.hfcaller
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class GroupDeliveryTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val owner = KeyPairGenerator.getInstance("EC").apply {
+        initialize(ECGenParameterSpec("secp256r1"))
+    }.generateKeyPair()
+    private val pin = GroupRosterCodec.pin(owner.public.encoded)
+    private val first = "a".repeat(64)
+    private val second = "b".repeat(64)
+    private val id = UUID.randomUUID().toString()
+
+    private fun sign(revision: Long, members: List<String> = listOf(pin, first, second)): ByteArray {
+        val roster = GroupRoster(id, revision, "Private", pin, owner.public.encoded, members.sorted())
+        return GroupRosterCodec.sign(roster) {
+            val signature = Signature.getInstance("SHA256withECDSA")
+            signature.initSign(owner.private)
+            signature.update(it)
+            signature.sign()
+        }
+    }
+
+    private fun digest(frame: ByteArray) = MessageDigest.getInstance("SHA-256").digest(frame)
+
+    @Test fun fanoutAndRecipientSpecificAckPersistAndOldRevisionCannotSend() {
+        val name = "delivery-${UUID.randomUUID()}"
+        try {
+            var message = ""
+            GroupStore(context, pin, { it == first || it == second }, name).use { store ->
+                store.createOwned(sign(1))
+                message = store.queueText(id, "مرحبا")
+                assertEquals(0 to 2, store.deliveryCounts(id, message))
+                val a = store.pendingText(id, first).single()
+                val b = store.pendingText(id, second).single()
+                assertTrue(runCatching { store.acknowledgeText(id, message, 1, digest(a.frame), second) }.isFailure)
+                store.acknowledgeText(id, message, 1, digest(a.frame), first)
+                store.acknowledgeText(id, message, 1, digest(a.frame), first)
+                assertEquals(1 to 2, store.deliveryCounts(id, message))
+                assertTrue(store.pendingText(id, first).isEmpty())
+                assertArrayEquals(b.frame, store.pendingText(id, second).single().frame)
+            }
+            GroupStore(context, pin, { it == first || it == second }, name).use { store ->
+                assertEquals(1 to 2, store.deliveryCounts(id, message))
+                val old = store.pendingText(id, second).single()
+                store.updateOwned(sign(2, listOf(pin, second)))
+                assertTrue(store.pendingText(id, second).isEmpty())
+                assertTrue(runCatching { store.pendingText(id, first) }.isFailure)
+                assertTrue(runCatching { store.acknowledgeText(id, message, 1, digest(old.frame), second) }.isFailure)
+                val fresh = store.queueText(id, "new")
+                assertEquals(0 to 1, store.deliveryCounts(id, fresh))
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test fun receiveRequiresExplicitAcceptanceAndRejectsConflictingMessageId() {
+        val name = "group-receive-${UUID.randomUUID()}"
+        try {
+            val envelope = sign(1)
+            val verified = GroupRosterCodec.verify(envelope, pin)
+            val packet = GroupTextPacket(id, 1, pin, first, UUID.randomUUID().toString(), "message")
+            val frame = GroupPacketCodec.encode(packet, verified, pin)
+            GroupStore(context, first, { it == pin || it == second }, name).use { store ->
+                store.offer(envelope, pin)
+                assertTrue(runCatching { store.receiveText(id, frame, pin) }.isFailure)
+                store.accept(store.get(id)!!.verified)
+                assertTrue(store.receiveText(id, frame, pin))
+                assertFalse(store.receiveText(id, frame, pin))
+                assertTrue(runCatching { store.receiveText(id, frame, second) }.isFailure)
+                val conflict = GroupPacketCodec.encode(packet.copy(text = "changed"), verified, pin)
+                assertTrue(runCatching { store.receiveText(id, conflict, pin) }.isFailure)
+                store.offer(sign(3), pin)
+                assertTrue(runCatching { store.receiveText(id, frame, pin) }.isFailure)
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test fun allRecipientsMustBePairedAndSchemaV1UpgradeKeepsRoster() {
+        val name = "group-upgrade-${UUID.randomUUID()}"
+        try {
+            GroupStore(context, pin, { it == first }, name).use { store ->
+                store.createOwned(sign(1))
+                assertTrue(runCatching { store.queueText(id, "cannot reach every member") }.isFailure)
+                store.writableDatabase.execSQL("DROP TABLE group_delivery")
+                store.writableDatabase.execSQL("DROP TABLE group_text")
+                store.writableDatabase.version = 1
+            }
+            GroupStore(context, pin, { it == first || it == second }, name).use { store ->
+                assertEquals(GroupLocalState.ACTIVE, store.get(id)!!.state)
+                val message = store.queueText(id, "new")
+                assertEquals(0 to 2, store.deliveryCounts(id, message))
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+}
