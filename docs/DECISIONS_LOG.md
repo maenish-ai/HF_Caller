@@ -62,3 +62,6 @@ Add a bounded authenticated extension to full archives only. Preserve old-format
 
 ## ADR — HFB5 expiry and acknowledged signals
 Preserve existing absolute message deadlines, never extend a known earlier deadline or infer an outgoing ACK time, never import future-message retention preferences. Apply due eligible deletion before restore commit. Restore nonpending message signals only for exact device identity and existing originals, preserving local state and never requeueing controls. Separate envelope/version from HFB4; preserve prior readers/writers.
+
+## ADR — Dedicated one-to-one screen sharing operation
+Use a separate HFC1 authenticated, receiver-accepted operation to avoid changing existing audio/video/group negotiation. Explicit OS MediaProjection consent each session, process-local binding to selected pin, foreground service and stop controls; no capture before peer acceptance, no recording or secure-content bypass. Bounded frame/ACK flow. Group screen sharing is not implied by the initial direct feature.
