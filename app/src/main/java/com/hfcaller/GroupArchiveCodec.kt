@@ -8,10 +8,13 @@ import java.util.UUID
 internal data class GroupArchiveHeader(val source:String,val groupId:String,val owner:String,
                                        val revision:Long,val title:String)
 internal data class GroupArchiveMessage(val sender:String,val id:String,val revision:Long,val time:Long,val body:String)
+internal data class GroupArchiveCall(val sessionId:String,val initiator:String,val outgoing:Boolean,
+                                     val kind:String,val outcome:String,val startedAt:Long,val durationMs:Long)
 internal object GroupArchiveCodec {
     private const val MAGIC=0x48464741 // HFGA, distinct from HFG1 invitations and chat records
-    private const val VERSION=1
+    private const val VERSION=2
     const val MAX_MESSAGES=256
+    const val MAX_CALLS=500
     private val pin=Regex("[0-9a-f]{64}")
     private fun id(value:String){require(UUID.fromString(value).toString()==value)}
     private fun stringBytes(value:String,max:Int):ByteArray=value.toByteArray(Charsets.UTF_8).also{
@@ -28,6 +31,11 @@ internal object GroupArchiveCodec {
         require(m.revision in 1..h.revision && m.time>0 && m.body.isNotBlank())
         stringBytes(m.body,16384).fill(0)
     }
+    private fun call(c:GroupArchiveCall,h:GroupArchiveHeader){
+        id(c.sessionId);require(pin.matches(c.initiator) && c.outgoing==(c.initiator==h.source))
+        require(c.kind in setOf("AUDIO","VIDEO") && c.outcome in setOf("ANSWERED","MISSED","NOT_ACCEPTED","FAILED","BUSY"))
+        require(c.startedAt>0 && c.durationMs>=0 && (c.outcome=="ANSWERED" || c.durationMs==0L))
+    }
     private fun writeString(output:DataOutputStream,value:String,max:Int){
         val bytes=stringBytes(value,max)
         try{output.writeInt(bytes.size);output.write(bytes)}finally{bytes.fill(0)}
@@ -37,7 +45,8 @@ internal object GroupArchiveCodec {
         val bytes=ByteArray(size).apply(input::readFully)
         return try{bytes.toString(Charsets.UTF_8).also{require(it.toByteArray(Charsets.UTF_8).contentEquals(bytes))}}finally{bytes.fill(0)}
     }
-    fun write(output:DataOutputStream,h:GroupArchiveHeader,rows:Sequence<GroupArchiveMessage>){
+    fun write(output:DataOutputStream,h:GroupArchiveHeader,rows:Sequence<GroupArchiveMessage>,
+              calls:Sequence<GroupArchiveCall> = emptySequence()){
         header(h)
         output.writeInt(MAGIC);output.writeByte(VERSION)
         output.writeUTF(h.source);output.writeUTF(h.groupId);output.writeUTF(h.owner);output.writeLong(h.revision)
@@ -49,21 +58,45 @@ internal object GroupArchiveCodec {
             output.writeByte(1);output.writeUTF(m.sender);output.writeUTF(m.id)
             output.writeLong(m.revision);output.writeLong(m.time);writeString(output,m.body,16384)
         }
+        previous="";count=0
+        for(c in calls){
+            call(c,h);val key=c.sessionId+":"+c.initiator
+            require(++count<=MAX_CALLS && key>previous);previous=key
+            output.writeByte(2);output.writeUTF(c.sessionId);output.writeUTF(c.initiator)
+            output.writeBoolean(c.outgoing);output.writeUTF(c.kind);output.writeUTF(c.outcome)
+            output.writeLong(c.startedAt);output.writeLong(c.durationMs)
+        }
         output.writeByte(0)
     }
     /** Caller authenticates the complete envelope before calling and uses one DB transaction. */
-    fun read(input:DataInputStream,begin:(GroupArchiveHeader)->Unit,consume:(GroupArchiveHeader,GroupArchiveMessage)->Unit){
-        require(input.readInt()==MAGIC && input.readUnsignedByte()==VERSION)
+    fun read(input:DataInputStream,begin:(GroupArchiveHeader)->Unit,consume:(GroupArchiveHeader,GroupArchiveMessage)->Unit,
+             consumeCall:(GroupArchiveHeader,GroupArchiveCall)->Unit={_,_->}){
+        require(input.readInt()==MAGIC)
+        val version=input.readUnsignedByte();require(version in 1..VERSION)
         val h=GroupArchiveHeader(input.readUTF(),input.readUTF(),input.readUTF(),input.readLong(),readString(input,320))
         header(h);begin(h)
-        var previous="";var count=0
+        var previous="";var count=0;var callPhase=false
         while(true){
-            val tag=input.readUnsignedByte()
-            if(tag==0){require(input.read()==-1);return}
-            require(tag==1 && ++count<=MAX_MESSAGES)
-            val m=GroupArchiveMessage(input.readUTF(),input.readUTF(),input.readLong(),input.readLong(),readString(input,16384))
-            message(m,h);val key=m.sender+":"+m.id
-            require(key>previous);previous=key;consume(h,m)
+            when(input.readUnsignedByte()){
+                0->{require(input.read()==-1);return}
+                1->{
+                    require(!callPhase && ++count<=MAX_MESSAGES)
+                    val m=GroupArchiveMessage(input.readUTF(),input.readUTF(),input.readLong(),input.readLong(),readString(input,16384))
+                    message(m,h);val key=m.sender+":"+m.id
+                    require(key>previous);previous=key;consume(h,m)
+                }
+                2->{
+                    require(version>=2)
+                    if(!callPhase){callPhase=true;previous="";count=0}
+                    require(++count<=MAX_CALLS)
+                    val session=input.readUTF();val initiator=input.readUTF();val outgoing=input.readUnsignedByte()
+                    require(outgoing in 0..1)
+                    val c=GroupArchiveCall(session,initiator,outgoing==1,input.readUTF(),input.readUTF(),input.readLong(),input.readLong())
+                    call(c,h);val key=c.sessionId+":"+c.initiator
+                    require(key>previous);previous=key;consumeCall(h,c)
+                }
+                else->error("Invalid archive record")
+            }
         }
     }
 }

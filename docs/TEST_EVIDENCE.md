@@ -178,3 +178,5 @@
 - Static archive/storage/transfer source and resource verification: 302 checks over 90 new pairs; Android aapt/Compose not run.
 
 - Actual standalone Kotlin/JVM NetworkChangePolicy `e231f83a90febbdb4b72cb5541e423695315e749`: 1300 assertions passed (duplicate callbacks, stale loss and replacement). Android callback/manifest not compiled here.
+
+- Actual local JVM HFGA v2 codec `3510879d49921aa1f1f57e7a0c0d40accbbadcfe`: 626 assertions passed, including legacy v1, 500 calls, truncation, invalid metadata and duplicate/order checks.
