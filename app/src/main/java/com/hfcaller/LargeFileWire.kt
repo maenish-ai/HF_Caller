@@ -95,13 +95,14 @@ internal object LargeFileWire {
 
     /** authenticatedSender comes from the certificate, never from a request field. */
     fun receive(input: DataInputStream, output: DataOutputStream, receiver: LargeFileReceiveStore,
-                authenticatedSender: String) {
+                authenticatedSender: String,newOffer:()->Unit={}) {
         output.writeByte(READY); output.writeByte(VERSION); output.flush()
         when (input.readUnsignedByte()) {
             OFFER -> {
                 val frame = readFrame(input,LargeFileCodec.MAX_MANIFEST)
-                val state = receiver.offer(frame,authenticatedSender)
-                output.writeByte(when (state) {
+                val result=receiver.offerDetailed(frame,authenticatedSender)
+                if(result.created)newOffer()
+                output.writeByte(when (result.state) {
                     FileReceiveState.OFFERED -> 1
                     FileReceiveState.ACCEPTED -> 2
                     FileReceiveState.COMPLETE -> 3

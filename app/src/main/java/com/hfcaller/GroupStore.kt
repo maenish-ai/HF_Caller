@@ -431,6 +431,26 @@ internal class GroupStore(
             "group_id=? AND message_id=? AND recipient=?", arrayOf(id, messageId, authenticatedRecipientPin)) == 1)
     }
 
+    /** No network from the store. Only current active rosters with at least one pending recipient. */
+    fun pendingGroupIds():Set<String> = transaction{db->
+        val ids=db.rawQuery("""SELECT DISTINCT g.id FROM groups g JOIN group_text t ON t.group_id=g.id
+            JOIN group_delivery d ON d.group_id=t.group_id AND d.message_id=t.message_id
+            WHERE g.state='ACTIVE' AND g.conflicted=0 AND t.sender=? AND d.delivered=0""",arrayOf(localPin))
+            .use{cursor->buildSet{while(cursor.moveToNext())add(cursor.getString(0))}}
+        ids.filterTo(linkedSetOf()){id->
+            val current=read(db,id)?:return@filterTo false
+            val revision=current.verified.roster.revision
+            permits(current,localPin,revision) && db.rawQuery("""SELECT DISTINCT d.recipient FROM group_delivery d
+                JOIN group_text t ON t.group_id=d.group_id AND t.message_id=d.message_id
+                WHERE t.group_id=? AND t.sender=? AND t.revision=? AND d.delivered=0""",
+                arrayOf(id,localPin,revision.toString())).use{cursor->
+                var eligible=false
+                while(cursor.moveToNext())if(permits(current,cursor.getString(0),revision)){eligible=true;break}
+                eligible
+            }
+        }
+    }
+
     fun deliveryCounts(id: String, messageId: String): Pair<Int, Int> {
         require(validId(id) && validId(messageId))
         return readableDatabase.rawQuery(

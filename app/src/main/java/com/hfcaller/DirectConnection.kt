@@ -57,6 +57,7 @@ internal class DirectConnection(
     private val mutationSending = ConcurrentHashMap.newKeySet<String>()
     private val mutationRetry = ConcurrentHashMap<String,DeliveryRetryState>()
     private val groupSending = ConcurrentHashMap.newKeySet<String>()
+    private val groupRetry=ConcurrentHashMap<Pair<String,String>,DeliveryRetryState>()
     private val groupSlots = Semaphore(2)
     private val lock = Any()
     @Volatile private var listener: ServerSocket? = null
@@ -195,6 +196,9 @@ internal class DirectConnection(
             peers.filter{it.pin in signals && store.canCommunicate(it.pin)}.forEach{sendSignals(it.pin,true)}
             val mutations=store.pendingMutationPins()
             peers.filter { it.pin in mutations && store.canCommunicate(it.pin) }.forEach { sendMutations(it.pin,true) }
+            val groupIds=runCatching{groups?.pendingGroupIds().orEmpty()}.getOrDefault(emptySet())
+            groupRetry.keys.removeAll{it.first !in groupIds || it.second !in linkedPins}
+            groupIds.forEach{sendGroup(it,true)}
         }
     }
 
@@ -333,19 +337,21 @@ internal class DirectConnection(
     }
 
     /** Explicit retry/send action; at most one batch per group and two concurrent batches. */
-    fun sendGroup(id: String) {
+    fun sendGroup(id: String,automatic:Boolean=false) {
         val groupStore = groups ?: return
-        if (closed || !groupSending.add(id)) return
+        if (closed || !accountEnabled || !groupSending.add(id)) return
         if (!groupSlots.tryAcquire()) { groupSending.remove(id); return }
         scope.launch {
             try {
                 val group = groupStore.get(id) ?: return@launch
                 for (recipient in group.verified.roster.memberPins.filter { it != identity.pin }) {
-                    if (closed) break
+                    if (closed || !accountEnabled) break
+                    val retryKey=id to recipient
+                    if(automatic && groupRetry[retryKey]?.canRetry(SystemClock.elapsedRealtime())==false)continue
                     try {
                         // Bound one action; no unbounded loop or cross-peer fallback.
                         for (attempt in 0 until 25) {
-                            if (closed) break
+                            if (closed || !accountEnabled) break
                             val current = store.peers().firstOrNull { it.pin == recipient } ?: break
                             if (groupStore.pendingText(id,recipient).isEmpty()) break
                             val sent = withPeer(current) { socket ->
@@ -356,17 +362,23 @@ internal class DirectConnection(
                                 output.flush()
                                 GroupWire.send(input,output,id, {
                                     // Recheck current pairing and roster after negotiation.
-                                    if (!store.canCommunicate(recipient)) null
+                                    if (!accountEnabled || !store.canCommunicate(recipient)) null
                                     else groupStore.pendingText(id,recipient).firstOrNull()
                                 }) { pending,digest ->
                                     groupStore.acknowledgeText(id,pending.messageId,pending.revision,digest,recipient)
+                                    groupRetry.remove(retryKey)
                                     refresh()
                                 }
                             }
                             if (!sent) break
                         }
                     } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { if (!closed) status.value = "بقيت بعض رسائل المجموعة معلّقة." }
+                    catch (_: Exception) {
+                        if (!closed && accountEnabled){
+                            groupRetry[retryKey]=(groupRetry[retryKey]?:DeliveryRetryState()).failed(SystemClock.elapsedRealtime())
+                            if(!automatic)status.value="بقيت بعض رسائل المجموعة معلّقة."
+                        }
+                    }
                 }
             } finally {
                 groupSending.remove(id)
@@ -757,14 +769,17 @@ internal class DirectConnection(
                 val groupStore = groups ?: return
                 GroupWire.receive(input,output) { id,frame ->
                     require(store.canCommunicate(pin))
-                    groupStore.receiveText(id,frame,pin)
+                    require(accountEnabled)
+                    if(groupStore.receiveText(id,frame,pin))receivedMessages.tryEmit(peer)
                 }
                 refresh()
             }
             LargeFileWire.OPERATION -> {
                 val runtime=files ?: return
                 require(store.canCommunicate(pin))
-                LargeFileWire.receive(input,output,runtime.receive,pin)
+                LargeFileWire.receive(input,output,runtime.receive,pin){
+                    if(accountEnabled)receivedMessages.tryEmit(peer)
+                }
                 refresh()
             }
             GroupCallProtocol.INVITE, GroupCallProtocol.LINK -> handleGroupCall(operation,socket,input,output,peer)

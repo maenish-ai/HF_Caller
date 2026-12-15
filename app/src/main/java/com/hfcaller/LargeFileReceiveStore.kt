@@ -9,6 +9,7 @@ import java.security.MessageDigest
 import java.util.UUID
 
 internal enum class FileReceiveState { OFFERED, ACCEPTED, COMPLETE, CANCELLED }
+internal data class FileOfferResult(val state:FileReceiveState,val created:Boolean)
 internal data class FileReceiveProgress(val manifest: LargeFileManifest, val state: FileReceiveState,
                                         val received: Set<Int>)
 
@@ -111,7 +112,9 @@ internal class LargeFileReceiveStore(
             .use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getInt(0)) } }
 
     /** The authenticated pin comes from the pinned TLS certificate; metadata never authorizes itself. */
-    fun offer(frame: ByteArray, authenticatedSenderPin: String): FileReceiveState {
+    fun offer(frame:ByteArray,authenticatedSenderPin:String):FileReceiveState =
+        offerDetailed(frame,authenticatedSenderPin).state
+    fun offerDetailed(frame: ByteArray, authenticatedSenderPin: String): FileOfferResult {
         require(frame.size in 1..LargeFileCodec.MAX_MANIFEST && isPaired(authenticatedSenderPin))
         val input = frame.copyOf()
         val manifest = LargeFileCodec.decodeManifest(input, authenticatedSenderPin, localPin)
@@ -121,7 +124,7 @@ internal class LargeFileReceiveStore(
             val previous = read(db, authenticatedSenderPin, id)
             if (previous != null) {
                 require(previous.raw.contentEquals(input)) { "Conflicting transfer ID" }
-                return@transaction previous.state
+                return@transaction FileOfferResult(previous.state,false)
             }
             val total = db.rawQuery("SELECT count(*) FROM transfers", null).use {
                 check(it.moveToFirst()); it.getInt(0)
@@ -141,7 +144,7 @@ internal class LargeFileReceiveStore(
                 put("state", FileReceiveState.OFFERED.name)
                 put("size", manifest.size)
             }) != -1L)
-            FileReceiveState.OFFERED
+            FileOfferResult(FileReceiveState.OFFERED,true)
         }
     }
 
