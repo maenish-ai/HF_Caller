@@ -298,8 +298,8 @@ internal class DirectConnection(
                 messageRound.order(pendingPins.filter{it in linkedPins && store.canCommunicate(it)}).forEach{
                     send(requireNotNull(peers[it]),automatic=true)
                 }
-                expiryRound.order(store.pendingAutoExpiryPins().filter{it in linkedPins && store.canCommunicate(it)})
-                    .forEach{sendAutoExpiry(it)}
+                val expiryPins=runCatching{store.pendingAutoExpiryPins()}.getOrDefault(emptySet())
+                expiryRound.order(expiryPins.filter{it in linkedPins}).forEach{sendAutoExpiry(it)}
                 mutationRetry.keys.retainAll(linkedPins)
                 signalRetry.keys.retainAll(linkedPins)
                 val signals=store.pendingSignalPins()
@@ -346,7 +346,9 @@ internal class DirectConnection(
 
     /** Ordinary message delivery is independent of optional expiry negotiation. */
     private fun sendAutoExpiry(pin:String) {
-        if(closed || !accountEnabled || !store.canCommunicate(pin) || !expirySending.tryStart(pin))return
+        if(closed || !accountEnabled)return
+        if(!runCatching{store.autoExpiryDays(pin)>0 && store.canCommunicate(pin)}.getOrDefault(false))return
+        if(!expirySending.tryStart(pin))return
         scope.launch {
             try {
                 repeat(AutoExpiryPolicy.MAX_PER_SCAN){
