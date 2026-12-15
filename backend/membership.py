@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1))
 );
 CREATE INDEX IF NOT EXISTS sessions_member ON sessions(member_id);
+CREATE INDEX IF NOT EXISTS sessions_inventory ON sessions(member_id,revoked,id);
 CREATE TABLE IF NOT EXISTS membership_audit (
     id INTEGER PRIMARY KEY,
     event TEXT NOT NULL,
