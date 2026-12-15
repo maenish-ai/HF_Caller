@@ -48,6 +48,8 @@ internal class DirectConnection(
     private val sending = ConcurrentHashMap.newKeySet<String>()
     private val retryStates = ConcurrentHashMap<String, DeliveryRetryState>()
     private val connectionSlots = Semaphore(8)
+    private val signalSending=ConcurrentHashMap.newKeySet<String>()
+    private val signalRetry=ConcurrentHashMap<String,DeliveryRetryState>()
     private val mutationSending = ConcurrentHashMap.newKeySet<String>()
     private val mutationRetry = ConcurrentHashMap<String,DeliveryRetryState>()
     private val groupSending = ConcurrentHashMap.newKeySet<String>()
@@ -178,8 +180,35 @@ internal class DirectConnection(
             val pendingPins = store.pendingPeerPins()
             peers.filter { it.pin in pendingPins && store.canCommunicate(it.pin) }.forEach { send(it, automatic = true) }
             mutationRetry.keys.retainAll(linkedPins)
+            signalRetry.keys.retainAll(linkedPins)
+            val signals=store.pendingSignalPins()
+            peers.filter{it.pin in signals && store.canCommunicate(it.pin)}.forEach{sendSignals(it.pin,true)}
             val mutations=store.pendingMutationPins()
             peers.filter { it.pin in mutations && store.canCommunicate(it.pin) }.forEach { sendMutations(it.pin,true) }
+        }
+    }
+
+    fun sendSignals(pin:String,automatic:Boolean=false){
+        if(closed || !accountEnabled || !signalSending.add(pin))return
+        scope.launch {
+            try{
+                if(automatic && signalRetry[pin]?.canRetry(SystemClock.elapsedRealtime())==false)return@launch
+                repeat(25){
+                    if(closed || !accountEnabled || store.pendingSignals(pin,identity.pin).isEmpty())return@launch
+                    val peer=store.peers().firstOrNull{it.pin==pin}?:return@launch
+                    val sent=withPeer(peer){socket->
+                        val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
+                        output.writeInt(MAGIC);output.writeByte(MessageSignalCodec.OPERATION);output.flush()
+                        MessageSignalCodec.send(input,output,{store.pendingSignals(pin,identity.pin).firstOrNull()}){
+                            store.acknowledgeSignal(pin,identity.pin,it);refresh()
+                        }
+                    }
+                    if(!sent)return@launch
+                    signalRetry.remove(pin)
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){if(!closed)signalRetry[pin]=(signalRetry[pin]?:DeliveryRetryState()).failed(SystemClock.elapsedRealtime())}
+            finally{signalSending.remove(pin)}
         }
     }
 
@@ -671,6 +700,12 @@ internal class DirectConnection(
                     refresh()
                 }
                 receivedMessages.tryEmit(peer)
+            }
+            MessageSignalCodec.OPERATION -> {
+                MessageSignalCodec.receive(input,output){frame->
+                    require(accountEnabled);store.receiveSignal(pin,identity.pin,frame)
+                }
+                refresh()
             }
             MessageMutationCodec.OPERATION -> {
                 MessageMutationCodec.receive(input,output){frame->store.receiveMutation(pin,identity.pin,frame)}

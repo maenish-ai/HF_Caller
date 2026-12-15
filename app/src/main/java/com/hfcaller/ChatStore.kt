@@ -29,7 +29,7 @@ internal data class MessageCursor(val id: String, val outgoing: Boolean, val tim
     constructor(message: Message) : this(message.id, message.outgoing, message.time)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 6) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 7) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE peers (number TEXT PRIMARY KEY, pin TEXT UNIQUE NOT NULL, invitation TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE messages (
@@ -42,6 +42,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         createConversationState(db)
         createMessageMutations(db)
         createCallHistory(db)
+        createMessageSignals(db)
     }
 
     private fun createDrafts(db: SQLiteDatabase) {
@@ -114,7 +115,129 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         if (previous < 4) createConversationState(db)
         if (previous < 5) createMessageMutations(db)
         if (previous < 6) createCallHistory(db)
+        if (previous < 7) createMessageSignals(db)
     }
+
+    private fun createMessageSignals(db:SQLiteDatabase){
+        db.execSQL("""CREATE TABLE IF NOT EXISTS message_signals(
+            peer TEXT NOT NULL, id TEXT NOT NULL, author TEXT NOT NULL, actor TEXT NOT NULL,
+            kind INTEGER NOT NULL, revision INTEGER NOT NULL, value TEXT NOT NULL,
+            pending INTEGER NOT NULL, PRIMARY KEY(peer,id,author,actor,kind))""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS signals_pending ON message_signals(peer,pending)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS read_receipt_opt_in(peer TEXT PRIMARY KEY NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS pinned_messages(peer TEXT PRIMARY KEY NOT NULL,id TEXT NOT NULL,outgoing INTEGER NOT NULL)")
+    }
+
+    fun readReceiptsEnabled(pin:String):Boolean=readableDatabase.rawQuery(
+        "SELECT 1 FROM read_receipt_opt_in WHERE peer=?",arrayOf(pin)).use{it.moveToFirst()}
+    fun setReadReceipts(pin:String,enabled:Boolean){
+        require(validPin(pin))
+        val db=writableDatabase;db.beginTransaction()
+        try{
+            if(enabled)db.insertWithOnConflict("read_receipt_opt_in",null,ContentValues().apply{put("peer",pin)},SQLiteDatabase.CONFLICT_IGNORE)
+            else {
+                db.delete("read_receipt_opt_in","peer=?",arrayOf(pin))
+                db.delete("message_signals","peer=? AND kind=? AND pending=1",arrayOf(pin,MessageSignalCodec.READ.toString()))
+            }
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+    private fun signalArgs(pin:String,s:MessageSignal,actor:String)=arrayOf(pin,s.id,s.author,actor,s.kind.toString())
+    private fun hasOriginal(db:SQLiteDatabase,pin:String,id:String,outgoing:Boolean):Boolean =
+        db.rawQuery("SELECT 1 FROM messages WHERE peer=? AND id=? AND outgoing=?",
+            arrayOf(pin,id,if(outgoing)"1" else "0")).use{it.moveToFirst()}
+    private fun saveSignal(db:SQLiteDatabase,pin:String,actor:String,s:MessageSignal,pending:Boolean){
+        val args=signalArgs(pin,s,actor)
+        val old=db.rawQuery("SELECT revision,value FROM message_signals WHERE peer=? AND id=? AND author=? AND actor=? AND kind=?",args)
+            .use{if(it.moveToFirst())it.getLong(0) to it.getString(1) else null}
+        if(old!=null){
+            if(old.first==s.revision){require(old.second==s.value);return}
+            require(s.kind==MessageSignalCodec.REACTION && s.revision>old.first)
+        }else{
+            require(db.rawQuery("SELECT count(*) FROM message_signals",null).use{check(it.moveToFirst());it.getInt(0)}<20000)
+        }
+        check(db.insertWithOnConflict("message_signals",null,ContentValues().apply{
+            put("peer",pin);put("id",s.id);put("author",s.author);put("actor",actor)
+            put("kind",s.kind);put("revision",s.revision);put("value",s.value);put("pending",if(pending)1 else 0)
+        },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
+    }
+
+    fun queueSignal(message:Message,localPin:String,kind:Int,value:String=""){
+        val pin=message.peer
+        val db=writableDatabase;db.beginTransaction()
+        try{
+            require(canCommunicate(pin)&&hasOriginal(db,pin,message.id,message.outgoing))
+            if(kind==MessageSignalCodec.READ)require(readReceiptsEnabled(pin)&&!message.outgoing)
+            val author=if(message.outgoing)localPin else pin
+            val old=db.rawQuery("SELECT revision,value FROM message_signals WHERE peer=? AND id=? AND author=? AND actor=? AND kind=?",
+                arrayOf(pin,message.id,author,localPin,kind.toString())).use{
+                if(it.moveToFirst())it.getLong(0) to it.getString(1) else null
+            }
+            if(old?.second!=value){
+                val signal=MessageSignal(message.id,author,kind,(old?.first?:0L)+1L,value)
+                MessageSignalCodec.encode(signal,localPin,pin)
+                saveSignal(db,pin,localPin,signal,true)
+            }
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+
+    fun receiveSignal(pin:String,localPin:String,frame:ByteArray){
+        val signal=MessageSignalCodec.decode(frame,pin,localPin)
+        val db=writableDatabase;db.beginTransaction()
+        try{
+            require(canCommunicate(pin))
+            val outgoing=signal.author==localPin
+            // A receipt for a locally deleted original can be acknowledged without restoring it.
+            if(hasOriginal(db,pin,signal.id,outgoing))saveSignal(db,pin,pin,signal,false)
+            else require(deleted(db,pin,outgoing,signal.id)!=null)
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+
+    fun pendingSignals(pin:String,localPin:String):List<ByteArray>{
+        if(!canCommunicate(pin))return emptyList()
+        return readableDatabase.rawQuery("""SELECT id,author,kind,revision,value FROM message_signals
+            WHERE peer=? AND actor=? AND pending=1 AND (kind!=2 OR EXISTS(
+            SELECT 1 FROM read_receipt_opt_in WHERE peer=?))
+            AND EXISTS(SELECT 1 FROM messages m WHERE m.peer=message_signals.peer AND m.id=message_signals.id
+                AND m.outgoing=CASE WHEN message_signals.author=? THEN 1 ELSE 0 END AND m.delivered=1)
+            ORDER BY rowid LIMIT 25""",arrayOf(pin,localPin,pin,localPin)).use{cursor->
+            buildList{while(cursor.moveToNext())add(MessageSignalCodec.encode(MessageSignal(
+                cursor.getString(0),cursor.getString(1),cursor.getInt(2),cursor.getLong(3),cursor.getString(4)),localPin,pin))}
+        }
+    }
+    fun pendingSignalPins():Set<String> = readableDatabase.rawQuery(
+        "SELECT DISTINCT peer FROM message_signals WHERE pending=1",null).use{cursor->
+        buildSet{while(cursor.moveToNext())add(cursor.getString(0))}
+    }
+    fun acknowledgeSignal(pin:String,localPin:String,frame:ByteArray){
+        val signal=MessageSignalCodec.decode(frame,localPin,pin)
+        // A stale ACK cannot clear a newly queued reaction.
+        writableDatabase.update("message_signals",ContentValues().apply{put("pending",0)},
+            "peer=? AND id=? AND author=? AND actor=? AND kind=? AND revision=? AND value=?",
+            signalArgs(pin,signal,localPin)+arrayOf(signal.revision.toString(),signal.value))
+    }
+    fun signals(message:Message,localPin:String):List<Pair<String,MessageSignal>> =
+        readableDatabase.rawQuery("SELECT actor,kind,revision,value FROM message_signals WHERE peer=? AND id=? AND author=?",
+            arrayOf(message.peer,message.id,if(message.outgoing)localPin else message.peer)).use{cursor->
+            buildList{while(cursor.moveToNext())add(cursor.getString(0) to MessageSignal(message.id,
+                if(message.outgoing)localPin else message.peer,cursor.getInt(1),cursor.getLong(2),cursor.getString(3)))}
+        }
+    fun pinMessage(message:Message){
+        val db=writableDatabase;db.beginTransaction()
+        try{
+            require(hasOriginal(db,message.peer,message.id,message.outgoing))
+            check(db.insertWithOnConflict("pinned_messages",null,ContentValues().apply{
+                put("peer",message.peer);put("id",message.id);put("outgoing",if(message.outgoing)1 else 0)
+            },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+    fun pinnedMessage(pin:String):Message? = query(
+        "WHERE peer=? AND EXISTS(SELECT 1 FROM pinned_messages p WHERE p.peer=messages.peer AND p.id=messages.id AND p.outgoing=messages.outgoing)",
+        arrayOf(pin)).singleOrNull()
+    fun unpinMessage(pin:String){writableDatabase.delete("pinned_messages","peer=?",arrayOf(pin))}
 
     private fun validPin(pin: String) = pin.matches(Regex("[0-9a-f]{64}"))
     private fun ensureConversation(db: SQLiteDatabase, pin: String) {
@@ -304,6 +427,10 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 put("kind",existing.first);put("digest",digest(existing.second))
             })!=-1L)
             check(db.delete("messages","peer=? AND outgoing=? AND id=?",args)==1)
+            db.delete("pinned_messages","peer=? AND outgoing=? AND id=?",args)
+            // Leave only metadata keyed by the deleted original's direction; pending frames cannot be sent.
+            // Do not retain reactions/replies containing content after deleting the message.
+            db.delete("message_signals","peer=? AND id=?",arrayOf(message.peer,message.id))
             db.update("message_mutations",ContentValues().apply { put("body",ByteArray(0)) },
                 "peer=? AND outgoing=? AND id=?",args)
             db.setTransactionSuccessful()

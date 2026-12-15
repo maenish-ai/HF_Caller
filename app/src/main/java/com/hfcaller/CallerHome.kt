@@ -310,6 +310,8 @@ internal fun CallerHome(
             store = store,
             peers = peers,
             refresh = connection::refresh,
+            localPin=pin,
+            sendSignals={connection.sendSignals(selected.pin)},
             mutate = { message,action,text ->
                 withContext(Dispatchers.IO){store.queueMutation(message,pin,action,text)}
                 connection.refresh()
@@ -482,7 +484,7 @@ internal fun CallerHome(
 @Composable
 private fun ChatScreen(
     peer: Peer, updates: Int, store: ChatStore, peers: List<Peer>,
-    refresh: () -> Unit, mutate: suspend (Message,Int,String)->Unit,
+    refresh: () -> Unit, localPin:String,sendSignals:()->Unit,mutate: suspend (Message,Int,String)->Unit,
     forward: suspend (Message,String)->Unit, back: () -> Unit,
     updateAddress: () -> Unit, addImage: () -> Unit, addFile: () -> Unit,
     voiceAllowed: Boolean, sendVoice: suspend (ByteArray) -> Unit, call: () -> Unit,
@@ -527,6 +529,23 @@ private fun ChatScreen(
     }
     val writable=localPreferences?.blocked==false
     var messages by remember(peer.pin) { mutableStateOf(emptyList<Message>()) }
+    var receiptOptIn by remember(peer.pin){mutableStateOf(false)}
+    var pinned by remember(peer.pin){mutableStateOf<Message?>(null)}
+    var signalRows by remember(peer.pin){mutableStateOf(emptyMap<Pair<Boolean,String>,List<Pair<String,MessageSignal>>>())}
+    LaunchedEffect(peer.pin,updates,messages){
+        val data=withContext(Dispatchers.IO){
+            Triple(store.readReceiptsEnabled(peer.pin),store.pinnedMessage(peer.pin),
+                messages.associate{(it.outgoing to it.id) to store.signals(it,localPin)})
+        }
+        receiptOptIn=data.first;pinned=data.second;signalRows=data.third
+    }
+    fun changeSignal(action:()->Unit){
+        scope.launch{
+            try{withContext(Dispatchers.IO){action()};refresh();sendSignals()}
+            catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+            catch(_:Exception){actionError="تعذّر حفظ الإجراء."}
+        }
+    }
     var draft by remember(peer.pin) { mutableStateOf("") }
     var draftLoaded by remember(peer.pin) { mutableStateOf(false) }
     var draftError by remember(peer.pin) { mutableStateOf(false) }
@@ -579,6 +598,19 @@ private fun ChatScreen(
     Text(peer.name, style = MaterialTheme.typography.titleLarge)
     MessageMuteControl(peer.pin, store)
     ConversationControls(peer.pin,localPreferences,store,refresh)
+    TextButton(onClick={changeSignal{store.setReadReceipts(peer.pin,!receiptOptIn)}}){
+        Text(if(receiptOptIn)"إيقاف إيصالات القراءة" else "تفعيل إيصالات القراءة")
+    }
+    if(receiptOptIn && writable)TextButton(onClick={
+        val visible=messages.filter{!it.outgoing}
+        changeSignal{visible.forEach{store.queueSignal(it,localPin,MessageSignalCodec.READ)};store.markRead(peer.pin)}
+    }){Text("إرسال إيصال قراءة للرسائل المعروضة")}
+    pinned?.let{message->
+        Row{
+            Text("مثبّت: "+if(message.kind==DirectConnection.TEXT)message.bytes.toString(Charsets.UTF_8).take(100) else "وسائط")
+            TextButton(onClick={changeSignal{store.unpinMessage(peer.pin)}}){Text("إلغاء التثبيت")}
+        }
+    }
     if(actionError.isNotBlank()) Text(actionError,color=MaterialTheme.colorScheme.error)
     TextButton(onClick = {
         searchVisible = !searchVisible
@@ -633,6 +665,11 @@ private fun ChatScreen(
                     else Text("تعذّر عرض الصورة.")
                 }
                 if (message.outgoing) Text(if (message.delivered) "تم التسليم" else "بانتظار التسليم", style = MaterialTheme.typography.labelSmall)
+                val signals=signalRows[message.outgoing to message.id].orEmpty()
+                val reactions=signals.filter{it.second.kind==MessageSignalCodec.REACTION && it.second.value.isNotEmpty()}
+                if(reactions.isNotEmpty())Text(reactions.joinToString(" "){it.second.value})
+                if(message.outgoing && signals.any{it.first==peer.pin && it.second.kind==MessageSignalCodec.READ})
+                    Text("تمت القراءة",style=MaterialTheme.typography.labelSmall)
                 if(message.edited)Text(if(message.mutationPending)"تعديل بانتظار التسليم" else "معدّلة",
                     style=MaterialTheme.typography.labelSmall)
                 TextButton(onClick={selectedAction=message}) { Text("خيارات") }
@@ -674,6 +711,19 @@ private fun ChatScreen(
     selectedAction?.let { message ->
         AlertDialog(onDismissRequest={selectedAction=null},title={Text("خيارات الرسالة")},text={
             Column {
+                TextButton(onClick={selectedAction=null;changeSignal{store.pinMessage(message)}}){Text("تثبيت الرسالة محلياً")}
+                if(writable){
+                    Row{
+                        MessageSignalCodec.reactions.drop(1).take(3).forEach{emoji->
+                            TextButton(onClick={selectedAction=null;changeSignal{
+                                store.queueSignal(message,localPin,MessageSignalCodec.REACTION,emoji)
+                            }}){Text(emoji)}
+                        }
+                    }
+                    TextButton(onClick={selectedAction=null;changeSignal{
+                        store.queueSignal(message,localPin,MessageSignalCodec.REACTION,"")
+                    }}){Text("إزالة تفاعلي")}
+                }
                 if(message.kind==DirectConnection.TEXT && writable) TextButton(onClick={
                     val original=message.bytes.toString(Charsets.UTF_8).take(240)
                     draft=("رد على: "+original+"\n"+draft).take(4000)
