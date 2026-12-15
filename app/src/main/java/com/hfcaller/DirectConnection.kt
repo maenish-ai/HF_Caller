@@ -188,7 +188,7 @@ internal class DirectConnection(
                             if (closed) break
                             val current = store.peers().firstOrNull { it.pin == recipient } ?: break
                             if (groupStore.pendingText(id,recipient).isEmpty()) break
-                            withPeer(current) { socket ->
+                            val sent = withPeer(current) { socket ->
                                 val input = DataInputStream(socket.inputStream)
                                 val output = DataOutputStream(socket.outputStream)
                                 output.writeInt(MAGIC)
@@ -203,6 +203,7 @@ internal class DirectConnection(
                                     refresh()
                                 }
                             }
+                            if (!sent) break
                         }
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { if (!closed) status.value = "بقيت بعض رسائل المجموعة معلّقة." }
@@ -295,10 +296,10 @@ internal class DirectConnection(
         }
     }
 
-    private inline fun withPeer(peer: Peer, action: (SSLSocket) -> Unit) {
+    private inline fun <T> withPeer(peer: Peer, action: (SSLSocket) -> T): T {
         val socket = connect(peer)
         try {
-            socket.use(action)
+            return socket.use(action)
         } finally {
             sockets.remove(socket)
         }
