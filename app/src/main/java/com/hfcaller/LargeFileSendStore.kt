@@ -124,6 +124,13 @@ internal class LargeFileSendStore(
         FileSendProgress(entry.manifest, entry.state, acknowledged)
     }
 
+    fun list(recipient: String): List<FileSendProgress> = transaction { db ->
+        require(recipient.matches(Regex("[0-9a-f]{64}")) && recipient != localPin)
+        val ids=db.rawQuery("SELECT transfer_id FROM outgoing WHERE recipient=? ORDER BY rowid DESC",
+            arrayOf(recipient)).use { cursor -> buildList { while(cursor.moveToNext()) add(cursor.getString(0)) } }
+        ids.map { requireNotNull(progress(recipient,it)) }
+    }
+
     /** Manifest bytes are offered only to the explicitly selected, still-linked recipient. */
     fun offer(recipient: String, id: String): ByteArray = transaction { db ->
         val e = requireNotNull(read(db,recipient,id))

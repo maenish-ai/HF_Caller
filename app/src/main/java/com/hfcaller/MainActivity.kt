@@ -234,6 +234,7 @@ class MainActivity : ComponentActivity() {
                                     pin = runtime.identity.pin,
                                     connection = runtime.connection,
                                     store = runtime.store,
+                                    files = runtime.files,
                                     share = ::shareText
                                 ) { linked, select, pair ->
                                     ContactsScreen(

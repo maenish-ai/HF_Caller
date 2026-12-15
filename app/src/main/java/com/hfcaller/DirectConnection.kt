@@ -34,7 +34,8 @@ import javax.net.ssl.SSLSocket
 internal class DirectConnection(
     private val identity: PeerIdentity,
     private val store: ChatStore,
-    private val port: Int = CALLER_PORT
+    private val port: Int = CALLER_PORT,
+    private val files: LargeFileRuntime? = null
 ) : Closeable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sockets = ConcurrentHashMap.newKeySet<SSLSocket>()
@@ -168,6 +169,57 @@ internal class DirectConnection(
         }
     }
 
+    /** Explicit transfer action. Each operation reconnects with the currently paired identity. */
+    fun sendLargeFile(recipient: String,id: String) {
+        val runtime = files ?: return
+        if (closed || !runtime.start(recipient,id)) return
+        scope.launch {
+            try {
+                fun <T> exchange(action: (DataInputStream,DataOutputStream)->T): T {
+                    check(!closed && !runtime.paused(recipient,id))
+                    val peer = store.peers().firstOrNull { it.pin==recipient } ?: error("Peer unlinked")
+                    var result: T? = null
+                    withPeer(peer) { socket ->
+                        require(store.peers().any { it.pin==recipient })
+                        check(!runtime.paused(recipient,id))
+                        val input=DataInputStream(socket.inputStream)
+                        val output=DataOutputStream(socket.outputStream)
+                        output.writeInt(MAGIC); output.writeByte(LargeFileWire.OPERATION); output.flush()
+                        result=action(input,output)
+                    }
+                    @Suppress("UNCHECKED_CAST")
+                    return result as T
+                }
+                val offered=exchange { i,o -> LargeFileWire.offer(i,o,runtime.send,recipient,id) }
+                if (offered==FileReceiveState.OFFERED) {
+                    status.value="بانتظار قبول الملف عند المستلم."
+                    return@launch
+                }
+                if (offered==FileReceiveState.CANCELLED) {
+                    status.value="ألغى المستلم الملف."
+                    return@launch
+                }
+                if (runtime.send.progress(recipient,id)?.state==FileSendState.COMPLETE) return@launch
+                for (part in 0 until LargeFileCodec.MAX_CHUNKS) {
+                    if (runtime.paused(recipient,id) || closed) return@launch
+                    if (runtime.send.progress(recipient,id)?.state==FileSendState.CHUNKS_ACKED) break
+                    if (!exchange { i,o -> LargeFileWire.chunk(i,o,runtime.send,recipient,id) }) break
+                    refresh()
+                }
+                if (!closed && !runtime.paused(recipient,id)) {
+                    exchange { i,o -> LargeFileWire.finish(i,o,runtime.send,recipient,id) }
+                    status.value="اكتمل نقل الملف."
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                if (!closed && !runtime.paused(recipient,id)) status.value="نقل الملف معلّق. أعد المحاولة لاستئنافه."
+            } finally {
+                runtime.stop(recipient,id)
+                refresh()
+            }
+        }
+    }
+
     fun call(peer: Peer) {
         scope.launch {
             try {
@@ -264,6 +316,12 @@ internal class DirectConnection(
                     refresh()
                 }
                 receivedMessages.tryEmit(peer)
+            }
+            LargeFileWire.OPERATION -> {
+                val runtime=files ?: return
+                require(store.peers().any { it.pin==pin })
+                LargeFileWire.receive(input,output,runtime.receive,pin)
+                refresh()
             }
             CALL -> {
                 if (!claim(socket)) {

@@ -8,6 +8,8 @@ class HfCallerApplication : Application() {
         private set
     internal lateinit var store: ChatStore
         private set
+    internal lateinit var files: LargeFileRuntime
+        private set
     internal lateinit var connection: DirectConnection
         private set
 
@@ -15,6 +17,10 @@ class HfCallerApplication : Application() {
         super.onCreate()
         identity = PeerIdentity()
         store = ChatStore(applicationContext)
-        connection = DirectConnection(identity, store).also { it.start() }
+        files = LargeFileRuntime(
+            LargeFileSendStore(applicationContext,identity.pin,{ pin -> store.peers().any { it.pin==pin } }),
+            LargeFileReceiveStore(applicationContext,identity.pin,{ pin -> store.peers().any { it.pin==pin } })
+        )
+        connection = DirectConnection(identity, store, files=files).also { it.start() }
     }
 }

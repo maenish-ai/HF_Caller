@@ -54,6 +54,7 @@ internal fun CallerHome(
     pin: String,
     connection: DirectConnection,
     store: ChatStore,
+    files: LargeFileRuntime,
     share: (String) -> Unit,
     contacts: @Composable (List<Peer>, (Peer) -> Unit, (String) -> Unit) -> Unit
 ) {
@@ -70,6 +71,7 @@ internal fun CallerHome(
     var selectedNumber by rememberSaveable { mutableStateOf<String?>(null) }
     var pairingNumber by rememberSaveable { mutableStateOf<String?>(null) }
     var showingCode by rememberSaveable { mutableStateOf(false) }
+    var filePanelPin by rememberSaveable { mutableStateOf<String?>(null) }
     var error by rememberSaveable { mutableStateOf("") }
     val selected = peers.firstOrNull { it.number == selectedNumber }
     var imagePeer by rememberSaveable { mutableStateOf<String?>(null) }
@@ -140,7 +142,9 @@ internal fun CallerHome(
         }
     }
 
-    BackHandler(selected != null) { selectedNumber = null }
+    BackHandler(filePanelPin != null || selected != null) {
+        if(filePanelPin!=null) filePanelPin=null else selectedNumber=null
+    }
     if (listenerAvailable == false) Text("تعذّر استقبال الاتصالات على هذا الهاتف.")
     if (connectionStatus.isNotBlank()) Text(connectionStatus)
     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
@@ -153,7 +157,15 @@ internal fun CallerHome(
         }
     }
 
-    if (selected == null) {
+    val filePanelPeer=peers.firstOrNull { it.pin==filePanelPin }
+    if(filePanelPin!=null) {
+        if(filePanelPeer==null) {
+            Text("الهاتف غير مرتبط.")
+            TextButton(onClick={filePanelPin=null}) { Text("رجوع") }
+        } else androidx.compose.runtime.key(filePanelPeer.pin) {
+            LargeFilePanel(filePanelPeer,files,connection,updates) { filePanelPin=null }
+        }
+    } else if (selected == null) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { showingCode = true }) { Text("رمز هاتفي") }
             TextButton(onClick = { pairingNumber = "" }) { Text("ربط هاتف") }
@@ -161,6 +173,7 @@ internal fun CallerHome(
         BackupActions(store, connection::refresh)
         contacts(peers, { selectedNumber = it.number }, { pairingNumber = it })
     } else {
+        TextButton(onClick={filePanelPin=selected.pin}) { Text("الملفات الكبيرة") }
         ChatScreen(
             peer = selected,
             updates = updates,
