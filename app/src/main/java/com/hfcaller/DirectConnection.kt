@@ -93,6 +93,7 @@ internal class DirectConnection(
         get() = isAccountTrafficAllowed() && (!requireForegroundReceiver || foreground)
 
     private fun stopTrafficLocked() {
+        files?.pauseAll()
         screenShare.stopAll()
         incoming.value?.answer?.complete(false)
         incomingGroup.value?.answer?.complete(false)
@@ -547,16 +548,17 @@ internal class DirectConnection(
     /** Explicit transfer action. Each operation reconnects with the currently paired identity. */
     fun sendLargeFile(recipient: String,id: String) {
         val runtime = files ?: return
-        if (closed || !accountEnabled || !store.canCommunicate(recipient) || !runtime.start(recipient,id)) return
+        if (closed || !accountEnabled || !store.canCommunicate(recipient)) return
+        val lease=runtime.begin(recipient,id) ?: return
         scope.launch {
             try {
                 fun <T> exchange(action: (DataInputStream,DataOutputStream)->T): T {
-                    check(!closed && accountEnabled && !runtime.paused(recipient,id))
+                    check(!closed && accountEnabled && runtime.allowed(lease))
                     val peer = store.peers().firstOrNull { it.pin==recipient } ?: error("Peer unlinked")
                     var result: T? = null
                     withPeer(peer) { socket ->
                         require(accountEnabled && store.canCommunicate(recipient))
-                        check(!runtime.paused(recipient,id))
+                        check(runtime.allowed(lease))
                         val input=DataInputStream(socket.inputStream)
                         val output=DataOutputStream(socket.outputStream)
                         output.writeInt(MAGIC); output.writeByte(LargeFileWire.OPERATION); output.flush()
@@ -565,7 +567,7 @@ internal class DirectConnection(
                     @Suppress("UNCHECKED_CAST")
                     return result as T
                 }
-                fun allowed()=accountEnabled && !closed && !runtime.paused(recipient,id) && store.canCommunicate(recipient)
+                fun allowed()=accountEnabled && !closed && runtime.allowed(lease) && store.canCommunicate(recipient)
                 val offered=exchange { i,o -> LargeFileWire.offer(i,o,runtime.send,recipient,id,::allowed) }
                 if (offered==FileReceiveState.OFFERED) {
                     status.value="بانتظار قبول الملف عند المستلم."
@@ -577,7 +579,7 @@ internal class DirectConnection(
                 }
                 if (runtime.send.progress(recipient,id)?.state==FileSendState.COMPLETE) return@launch
                 for (part in 0 until LargeFileCodec.MAX_CHUNKS) {
-                    if (runtime.paused(recipient,id) || closed) return@launch
+                    if (!runtime.allowed(lease) || closed) return@launch
                     if (runtime.send.progress(recipient,id)?.state==FileSendState.CHUNKS_ACKED) break
                     if (!exchange { i,o -> LargeFileWire.chunk(i,o,runtime.send,recipient,id,::allowed) }) break
                     refresh()
@@ -588,33 +590,30 @@ internal class DirectConnection(
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
-                if (!closed && !runtime.paused(recipient,id)) status.value="نقل الملف معلّق. أعد المحاولة لاستئنافه."
-            } finally {
-                runtime.stop(recipient,id)
-                refresh()
+                if (!closed && runtime.allowed(lease)) status.value="نقل الملف معلّق. أعد المحاولة لاستئنافه."
             }
-        }
+        }.invokeOnCompletion { if(runtime.stop(lease))refresh() }
     }
 
     /** Explicit, retryable cancellation notification for an already locally cancelled file. */
     fun cancelRemoteLargeFile(recipient: String,id: String) {
         val runtime = files ?: return
-        if(closed || !accountEnabled || !runtime.start(recipient,id))return
+        if(closed || !accountEnabled || !store.canCommunicate(recipient))return
+        val lease=runtime.begin(recipient,id) ?: return
         scope.launch {
             try {
                 val peer = store.peers().firstOrNull { it.pin == recipient } ?: error("Peer unlinked")
                 withPeer(peer) { socket ->
-                    require(accountEnabled && store.canCommunicate(recipient))
+                    require(accountEnabled && runtime.allowed(lease) && store.canCommunicate(recipient))
                     val input=DataInputStream(socket.inputStream)
                     val output=DataOutputStream(socket.outputStream)
                     output.writeInt(MAGIC); output.writeByte(LargeFileWire.OPERATION); output.flush()
-                    LargeFileWire.cancel(input,output,runtime.send,recipient,id){accountEnabled && !closed && store.canCommunicate(recipient)}
+                    LargeFileWire.cancel(input,output,runtime.send,recipient,id){accountEnabled && !closed && runtime.allowed(lease) && store.canCommunicate(recipient)}
                 }
                 status.value="تم تأكيد إلغاء النقل عند المستلم."
             } catch(cancelled:CancellationException){throw cancelled}
             catch(_:Exception){if(!closed)status.value="تم الإلغاء محلياً؛ لم يؤكد المستلم الإلغاء."}
-            finally{runtime.stop(recipient,id);refresh()}
-        }
+        }.invokeOnCompletion { if(runtime.stop(lease))refresh() }
     }
 
     private fun checkedGroup(offer:GroupCallOffer):VerifiedGroupRoster {
@@ -1209,6 +1208,7 @@ internal class DirectConnection(
     override fun close() {
         synchronized(lock) {
             closed = true
+            files?.pauseAll()
             screenShare.stopAll()
             incomingGroup.value?.answer?.complete(false)
             conference.value?.close()
