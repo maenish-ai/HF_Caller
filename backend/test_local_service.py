@@ -151,3 +151,24 @@ class LocalServiceIntegrationTest(unittest.TestCase):
         result = self.service.handle("POST", "/v1/admin/me", b"x" * 16385, trusted_client_ip="192.0.2.1")
         self.assertEqual(result.status, 400)
         self.assertNotIn("body", repr(result))
+
+    def test_name_policy_preserves_valid_registration_challenge(self):
+        login = self.verify("+12025550100")
+        token = login.body["accessToken"]
+        invite = self.post("admin/invitations", {"ttlSeconds": 3600}, token).body["invitation"]
+        phone = "+12025550101"
+        start = self.post("phone/verification/start", {"phoneNumber": phone})
+        self.assertEqual(start.status, 200)
+        data = {"challengeId": start.body["challengeId"], "code": self.provider.codes[phone],
+                "invitation": invite, "displayName": "Member"}
+        for bad in ("Name\u202e", "\tName", "\ud800", None):
+            with self.subTest(bad=repr(bad)):
+                self.assertEqual(self.post("phone/verification/confirm",
+                                           dict(data, displayName=bad)).status, 400)
+                self.assertEqual(self.post("profile/update", {"displayName": bad,
+                    "discoverable": True, "expectedRevision": 0}, token).status, 400)
+        result = self.post("phone/verification/confirm", dict(data, displayName="  عضو  "))
+        self.assertEqual(result.status, 202)
+        pending = self.post("admin/members/pending", {"after": "", "limit": 10}, token)
+        self.assertEqual(pending.body["members"][0]["displayName"], "عضو")
+        self.assertEqual(self.post("profile/me", {}, token).body["revision"], 0)
