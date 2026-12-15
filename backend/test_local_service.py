@@ -172,3 +172,22 @@ class LocalServiceIntegrationTest(unittest.TestCase):
         pending = self.post("admin/members/pending", {"after": "", "limit": 10}, token)
         self.assertEqual(pending.body["members"][0]["displayName"], "عضو")
         self.assertEqual(self.post("profile/me", {}, token).body["revision"], 0)
+
+    def test_strict_json_rejected_on_all_account_boundaries(self):
+        token = self.service.store.issue_verified("+12025550100").access_token
+        routes = ("phone/verification/start", "admin/me", "profile/me", "devices/list")
+        malformed = (b'[]', b'{"a":1,"a":2}', b'{"a":1e999}', br'{"a":"\ud800"}',
+                     b'{"a":' + b'[' * 20 + b'0' + b']' * 20 + b'}')
+        for route in routes:
+            for body in malformed:
+                with self.subTest(route=route, body=body):
+                    result = self.service.handle("POST", "/v1/" + route, body,
+                        "Bearer " + token, trusted_client_ip="192.0.2.1")
+                    self.assertEqual(result.status, 400)
+        for path in ("/v1/admin/%6de", "/v1/admin/me\n", "/v1/admin\\me", "/v1/admin/م"):
+            with self.subTest(path=path):
+                self.assertEqual(self.service.handle("POST", path, b'{}',
+                    "Bearer " + token, trusted_client_ip="192.0.2.1").status, 404)
+        self.assertEqual(self.post("admin/me", {}, token).status, 200)
+        self.assertEqual(self.post("profile/me", {}, token).body["revision"], 0)
+        self.assertEqual(self.post("devices/list", {}, token).body, {"devices": []})
