@@ -33,6 +33,7 @@ import java.net.ServerSocket
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLSocket
 
 internal class DirectConnection(
@@ -99,11 +100,12 @@ internal class DirectConnection(
     private val cameraEnabled=MutableStateFlow(false)
     val videoCameraEnabled=cameraEnabled.asStateFlow()
     private val cameraFacing=MutableStateFlow(CameraFacing.FRONT)
+    private val cameraRevision=AtomicLong(0)
     val videoCameraFacing=cameraFacing.asStateFlow()
     fun switchVideoCamera()=synchronized(lock){
         if(activeVideo && videoActive.value && videoForeground && !closed){
             cameraFacing.value=if(cameraFacing.value==CameraFacing.FRONT)CameraFacing.BACK else CameraFacing.FRONT
-            localVideo.value=null
+            cameraRevision.incrementAndGet();localVideo.value=null
         }
     }
     val supportsVideo:Boolean get()=mediaContext?.let(VideoCallMedia::hasCamera)==true
@@ -132,8 +134,8 @@ internal class DirectConnection(
 
     fun toggleVideoCamera()=synchronized(lock){
         if(activeVideo && videoActive.value && videoForeground && !closed){
-            if(cameraEnabled.value){cameraEnabled.value=false;localVideo.value=null}
-            else if(mediaContext?.let(VideoCallMedia::cameraPermitted)==true)cameraEnabled.value=true
+            if(cameraEnabled.value){cameraEnabled.value=false;cameraRevision.incrementAndGet();localVideo.value=null}
+            else if(mediaContext?.let(VideoCallMedia::cameraPermitted)==true){cameraRevision.incrementAndGet();cameraEnabled.value=true}
             else status.value="إذن الكاميرا غير متاح."
         }
     }
@@ -709,7 +711,7 @@ internal class DirectConnection(
             status.value="مكالمة فيديو نشطة"
             VideoCallMedia.run(context,socket,scope,
                 {videoForeground && accountEnabled && !closed && !socket.isClosed && authorization.permitted()},
-                {muted.value},{cameraEnabled.value},{cameraFacing.value},{cameraEnabled.value=false},
+                {muted.value},{cameraEnabled.value},{cameraFacing.value},{cameraRevision.get()},{cameraEnabled.value=false;cameraRevision.incrementAndGet();localVideo.value=null},
                 {localVideo.value=it},{remoteVideo.value=it},monitor::audioArrived)
         } else {
             status.value="مكالمة صوتية نشطة"

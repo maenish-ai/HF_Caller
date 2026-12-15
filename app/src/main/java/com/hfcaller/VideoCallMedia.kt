@@ -35,7 +35,7 @@ internal object VideoCallMedia {
 
     @SuppressLint("MissingPermission")
     fun run(context:Context,socket:SSLSocket,scope:CoroutineScope,allowed:()->Boolean,
-            muted:()->Boolean,cameraEnabled:()->Boolean,cameraFacing:()->CameraFacing,disableCamera:()->Unit,
+            muted:()->Boolean,cameraEnabled:()->Boolean,cameraFacing:()->CameraFacing,cameraRevision:()->Long,disableCamera:()->Unit,
             local:(VideoImage?)->Unit,remote:(VideoImage?)->Unit,audioArrived:()->Unit) {
         require(permitted(context) && allowed())
         val rate=16_000;val encoding=AudioFormat.ENCODING_PCM_16BIT
@@ -63,21 +63,24 @@ internal object VideoCallMedia {
                 val writer=scope.launch {
                     var camera:VideoCameraSource?=null
                     var previous:CameraFacing?=null
+                    var previousRevision=-1L
                     try {
                         val pcm=ByteArray(VideoCallProtocol.PCM_SIZE)
                         while(live()) {
                             if(cameraEnabled() && !cameraPermitted(context))disableCamera()
                             val wanted=if(cameraEnabled() && cameraPermitted(context))cameraFacing()else null
-                            if(wanted!=previous) {
+                            val revision=cameraRevision()
+                            if(wanted!=previous || previousRevision!=revision) {
                                 val token=generation.incrementAndGet()
+                                previousRevision=revision
                                 camera?.close();camera=null;latest.set(null);local(null)
                                 if(previous!=null)VideoCallProtocol.write(output,CallMediaPacket.CameraOff)
                                 previous=wanted
                                 if(wanted!=null) {
                                     try {
                                         camera=VideoCameraSource.open(context,wanted,{image->
-                                            if(generation.get()==token && live() && cameraPermitted(context) && cameraEnabled() && cameraFacing()==wanted) {latest.set(image);local(image)}
-                                        },{if(generation.get()==token)disableCamera()})
+                                            if(generation.get()==token && cameraRevision()==revision && live() && cameraPermitted(context) && cameraEnabled() && cameraFacing()==wanted) {latest.set(image);local(image)}
+                                        },{if(generation.get()==token && cameraRevision()==revision)disableCamera()})
                                     } catch(_:Exception){disableCamera()}
                                 }
                             }
@@ -85,7 +88,7 @@ internal object VideoCallMedia {
                             PcmMutePolicy.apply(pcm,pcm.size,muted())
                             VideoCallProtocol.write(output,CallMediaPacket.Audio(pcm))
                             val image=latest.getAndSet(null)
-                            if(image!=null && cameraEnabled() && cameraPermitted(context) && cameraFacing()==previous && live())VideoCallProtocol.write(output,CallMediaPacket.Video(image))
+                            if(image!=null && cameraEnabled() && cameraPermitted(context) && cameraFacing()==previous && cameraRevision()==previousRevision && live())VideoCallProtocol.write(output,CallMediaPacket.Video(image))
                             output.flush()
                         }
                     } catch(_:Exception) {

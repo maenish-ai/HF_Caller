@@ -136,6 +136,7 @@ internal class GroupConference(
             require(permitted());onStarted()
             rec.startRecording();play.play()
             var previousCamera:CameraFacing?=null
+            var previousGeneration=-1L
             var recording=true
             var disconnectedAt=0L
             while(permitted()) {
@@ -154,9 +155,10 @@ internal class GroupConference(
                 }
                 if(cameraEnabled.value && !VideoCallMedia.cameraPermitted(context)){cameraEnabled.value=false;clearCameraFrames()}
                 val want=if(offer.video && cameraEnabled.value && VideoCallMedia.cameraPermitted(context))cameraFacing.value else null
-                if(want!=previousCamera) {
+                if(want!=previousCamera || previousGeneration!=cameraGeneration.get()) {
                     clearCameraFrames()
                     val token=cameraGeneration.get()
+                    previousGeneration=token
                     camera?.close();camera=null;previousCamera=want
                     if(want!=null) {
                         try {
