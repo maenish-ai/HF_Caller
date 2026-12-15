@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from directory import DeviceDirectory
 from membership import MembershipError
+from identity_policy import display_name
 
 
 @dataclass(frozen=True)
@@ -114,10 +115,7 @@ class DeviceApi:
                 return Response(204)
             if path == "/v1/devices/publish":
                 data = self._fields(payload, "deviceId", "displayName", "host", "port", "publicKeySha256")
-                if not isinstance(data["displayName"], str) or not 1 <= len(data["displayName"].strip()) <= 100:
-                    raise BadRequest("Invalid display name")
-                if any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in data["displayName"]):
-                    raise BadRequest("Invalid display name")
+                display_name(data["displayName"])
                 if data["deviceId"] != data["publicKeySha256"]:
                     raise BadRequest("Device mismatch")
                 # Directory returns the approved member display name, not a caller-provided alias.
