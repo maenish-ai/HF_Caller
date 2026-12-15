@@ -33,6 +33,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
     var busy by remember { mutableStateOf(false) }
     var version by remember { mutableStateOf(0) }
     var create by remember { mutableStateOf(false) }
+    var archiveMode by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<VerifiedGroupRoster?>(null) }
     var importing by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
@@ -66,6 +67,10 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { status = "تعذّر تحميل المجموعات." }
     }
+    if(archiveMode){
+        GroupArchivePanel(store,selected){archiveMode=false;version++}
+        return
+    }
     Row {
         TextButton(enabled=!busy,onClick = { if (selected != null) selected = null else close() }) { Text("رجوع") }
         Text("المجموعات الخاصة")
@@ -76,6 +81,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
             TextButton(enabled=!busy,onClick={ title=""; members=emptySet(); editing=null; create=true }) { Text("إنشاء") }
             TextButton(enabled=!busy,onClick={ code=""; owner=null; importing=true }) { Text("استيراد دعوة") }
         }
+        TextButton(enabled=!busy,onClick={archiveMode=true}){Text("أرشيف المجموعات المشفّر")}
         Text("يتطلب إرسال الرسائل ربط هواتف الأعضاء ببعضها. تُرسل الدعوات الموقّعة للأعضاء المختارين مباشرةً، ولا تُقبل تلقائياً.")
         LazyColumn(Modifier.heightIn(max=300.dp)) {
             items(localGroups,key={ it.verified.roster.groupId }) { group ->
@@ -93,6 +99,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
         val roster = current.verified.roster
         val ready = !current.conflicted && current.requiredRevision == roster.revision
         Text(roster.title,style=MaterialTheme.typography.titleLarge)
+        TextButton(enabled=!busy,onClick={archiveMode=true}){Text("تصدير سجل المجموعة المشفّر")}
         Text("المالك: "+(if(roster.ownerPin==identity.pin) "أنت" else peerNames[roster.ownerPin] ?: "غير مرتبط"))
         Text("الأعضاء: "+roster.memberPins.joinToString("، ") {
             if(it==identity.pin) "أنت" else peerNames[it] ?: "غير مرتبط"

@@ -142,3 +142,5 @@
 - Actual local JVM/coroutines ScreenShareRuntime `7c691898610e8a2aea48f8c22808f53c6200a493`: 1,600 assertions in 200 concurrent stop/claim races, stale IDs and inbound lease isolation. Android screen-off broadcast/PendingIntent/FGS behavior not executed.
 
 - Actual local standalone Kotlin/JVM GroupArchiveCodec `548c79d93a0cfda3aee9d5dbf80c736935c69f69`: 501 assertions passed (roundtrips, every truncation offset of sample, ordering, size and identity validation). GroupStore v7 migration and Android encryption/restore not yet executed.
+
+- Actual integrated JVM encrypted group archive, 268 assertions passed (>4 MB, 256 messages, stage cleanup, wrong password/tampered/truncated tag rejected before parser). Exact GroupArchiveCodec/BackupCodec/BackupStreamWriter/BackupExport blobs documented in DEVELOPMENT_STATUS. Android GroupArchiveStoreTest authored only; provider/device/migration tests not run.
