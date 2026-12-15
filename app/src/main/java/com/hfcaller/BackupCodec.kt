@@ -51,6 +51,18 @@ internal object BackupCodec {
         }
     }
 
+    /** Only for a private stage that will be discarded on any failure. Same HFB4 envelope,
+     * PBKDF2 and GCM AAD; no full plaintext/ciphertext backup-sized buffers in the writer. */
+    fun writeStaged(destination: OutputStream, password: CharArray, records: (DataOutputStream) -> Unit) {
+        val random=SecureRandom()
+        val salt=ByteArray(SALT_BYTES).also(random::nextBytes)
+        val nonce=ByteArray(NONCE_BYTES).also(random::nextBytes)
+        val encryption=cipher(Cipher.ENCRYPT_MODE,password,salt,nonce,MAGIC_V4)
+        val output=DataOutputStream(destination)
+        output.writeInt(MAGIC_V4);output.write(salt);output.write(nonce)
+        BackupStreamWriter.write(output,encryption,MAX_BYTES.toLong(),records)
+    }
+
     fun read(source: InputStream, password: CharArray, records: (DataInputStream) -> Unit) =
         readVersioned(source, password) { _, input -> records(input) }
 

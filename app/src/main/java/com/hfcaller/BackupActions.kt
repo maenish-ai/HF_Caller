@@ -85,7 +85,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
             } }
             else {
                 BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{output->
-                    BackupCodec.write(output,secret,formatVersion=4){store.writeBackupV4(it,category,localPin)}
+                    BackupCodec.writeStaged(output,secret){store.writeBackupV4(it,category,localPin)}
                 }){length,input->driveBackup.upload(category,length,input)}
             }
         }
@@ -129,7 +129,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
             val category = mode
             runBackup { secret ->
                 BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{output->
-                    BackupCodec.write(output,secret,formatVersion=4){store.writeBackupV4(it,category,localPin)}
+                    BackupCodec.writeStaged(output,secret){store.writeBackupV4(it,category,localPin)}
                 }){length,input->
                     // No provider stream is opened until serialization and encryption finish.
                     requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{output->

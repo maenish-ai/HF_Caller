@@ -124,3 +124,5 @@
 - Actual local standalone Kotlin/JVM CameraConsentPolicy blob `47d2e7252a255ebdaf1e58bd31c49b7f69fdf9d7` passed 256 generated session/permission combinations. AdaptiveVideoPolicy read-back blob verified. Android permission dialog, hardware and consolidated CI not executed.
 
 - Actual local kotlinc/JVM run: BackupExport blob `38b7abe163fe696193eed40da339b3635b6cd76e`, 30 assertions passed (bounds, producer failure before publish, cleanup after failures and success). Android SAF and Drive OAuth not executed.
+
+- Local actual Kotlin/JVM BackupStreamWriter blob `10f355bbc49af32c59d136f79b16ea3c5befd459`: 64 assertions passed, exact 24 MiB, varied chunking, byte-for-byte equivalence to one-shot AES-GCM with fixed test key/nonce/AAD, decrypt, failed producer/overflow. Integrated HFB4 JUnit test authored, not yet executed; Android/provider/OAuth pending.
