@@ -170,3 +170,5 @@
 - Static screen-share localization: 77 checks over 25 bilingual resource pairs/references passed. Android aapt/Compose not run.
 
 - Actual local Python/SQLite ProfileApi avatar extension `f40f514b75c4396c1be5b98b6ea41db5586ad855`: 60 assertions passed (37 prior, 23 new; stubbed auth/store dependencies). Full backend integration/Android not executed.
+
+- Actual standalone Kotlin/JVM AccountProfilePolicy avatar update `744252ba7c563dd4e1dda60cfb3b2dab5b2ac90f`: 95 assertions passed; 16 static bilingual resource checks. Android UI/full backend integration not run.

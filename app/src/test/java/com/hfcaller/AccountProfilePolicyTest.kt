@@ -16,6 +16,19 @@ class AccountProfilePolicyTest {
         }
     }
 
+    @Test fun validatesPresetAndSafeUnicodeInitial(){
+        for(preset in AccountProfilePolicy.avatars){
+            AccountProfilePolicy.validate(AccountProfile("Alice",true,0,preset))
+            assertTrue(AccountProfilePolicy.avatarGlyph(preset,"Alice").isNotBlank())
+        }
+        for(value in listOf("","unknown","STAR","https://example.com")){
+            assertTrue(runCatching{AccountProfilePolicy.validateEnvelope(AccountProfile("Alice",true,0,value))}.isFailure)
+        }
+        assertEquals("😀",AccountProfilePolicy.avatarGlyph("initials","😀a"))
+        assertEquals("م",AccountProfilePolicy.avatarGlyph("initials"," مرحبا "))
+        assertEquals("?",AccountProfilePolicy.avatarGlyph("initials","\u202eabc"))
+    }
+
     @Test fun legacyNameCanBeLoadedForRepairButNotSaved() {
         for (name in listOf("a\u202e", "\ud800", " leading")) {
             val old = AccountProfile(name, false, 1)

@@ -121,7 +121,9 @@ internal class PhoneServiceClient(baseUrl: String) {
         val visible = response.get("discoverable")
         val revision = response.get("revision")
         require(name is String && visible is Boolean && (revision is Int || revision is Long))
-        return AccountProfile(name, visible, (revision as Number).toLong()).also {
+        val avatar=if(response.has("avatar"))response.get("avatar")else "initials"
+        require(avatar is String)
+        return AccountProfile(name, visible, (revision as Number).toLong(),avatar).also {
             if (allowLegacyName) AccountProfilePolicy.validateEnvelope(it) else AccountProfilePolicy.validate(it)
         }
     }
@@ -129,11 +131,13 @@ internal class PhoneServiceClient(baseUrl: String) {
     suspend fun ownProfile(accessToken: String): AccountProfile =
         readProfile(post("/v1/profile/me", JSONObject(), accessToken), allowLegacyName = true)
 
-    suspend fun updateProfile(accessToken: String, profile: AccountProfile): AccountProfile {
+    suspend fun updateProfile(accessToken: String, profile: AccountProfile,avatarChanged:Boolean=false): AccountProfile {
         AccountProfilePolicy.validate(profile)
-        val updated = readProfile(post("/v1/profile/update", JSONObject().put("displayName", profile.displayName)
-            .put("discoverable", profile.discoverable).put("expectedRevision", profile.revision), accessToken))
-        require(updated.displayName == profile.displayName && updated.discoverable == profile.discoverable &&
+        val body=JSONObject().put("displayName",profile.displayName)
+            .put("discoverable",profile.discoverable).put("expectedRevision",profile.revision)
+        if(avatarChanged)body.put("avatar",profile.avatar)
+        val updated=readProfile(post("/v1/profile/update",body,accessToken))
+        require(updated.displayName == profile.displayName && updated.discoverable == profile.discoverable && updated.avatar==profile.avatar &&
             updated.revision in profile.revision..(profile.revision + 1))
         return updated
     }

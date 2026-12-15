@@ -90,4 +90,12 @@
     <string name="screen_notification_title">HF_Caller · مشاركة الشاشة</string>
     <string name="screen_notification_active">الشاشة تُرسل عبر الاتصال المباشر.</string>
     <string name="screen_notification_waiting">بانتظار قبول الطرف الآخر.</string>
+    <string name="profile_avatar_preview">رمز الحساب: %1$s</string>
+    <string name="profile_avatar_scope">اختر رمزاً لحسابك؛ لا تُرفع صور شخصية ولا يُنشر الرمز في دليل الهواتف.</string>
+    <string name="avatar_initials">الحرف الأول</string>
+    <string name="avatar_circle">دائرة</string>
+    <string name="avatar_star">نجمة</string>
+    <string name="avatar_shield">درع</string>
+    <string name="avatar_leaf">ورقة</string>
+    <string name="avatar_sun">شمس</string>
 </resources>

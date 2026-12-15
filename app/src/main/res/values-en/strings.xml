@@ -88,4 +88,12 @@
     <string name="screen_notification_title">HF_Caller · Screen sharing</string>
     <string name="screen_notification_active">Your screen is being sent through the direct connection.</string>
     <string name="screen_notification_waiting">Waiting for the other participant to accept.</string>
+    <string name="profile_avatar_preview">Account avatar: %1$s</string>
+    <string name="profile_avatar_scope">Choose an account symbol. No photo is uploaded and the symbol is not published in the phone directory.</string>
+    <string name="avatar_initials">Initial</string>
+    <string name="avatar_circle">Circle</string>
+    <string name="avatar_star">Star</string>
+    <string name="avatar_shield">Shield</string>
+    <string name="avatar_leaf">Leaf</string>
+    <string name="avatar_sun">Sun</string>
 </resources>

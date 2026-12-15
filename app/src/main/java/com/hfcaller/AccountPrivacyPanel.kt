@@ -1,6 +1,8 @@
 package com.hfcaller
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CancellationException
@@ -19,6 +21,7 @@ internal fun AccountPrivacyPanel(
     var profile by remember(token) { mutableStateOf<AccountProfile?>(null) }
     var name by remember(token) { mutableStateOf("") }
     var discoverable by remember(token) { mutableStateOf(false) }
+    var avatar by remember(token){mutableStateOf("initials")}
     var busy by remember(token) { mutableStateOf(false) }
     var confirm by remember(token) { mutableStateOf(false) }
     var message by remember(token) { mutableStateOf("") }
@@ -27,6 +30,7 @@ internal fun AccountPrivacyPanel(
         val safe = runCatching { AccountProfilePolicy.validate(value) }.isSuccess
         name = if (safe) value.displayName else ""
         discoverable = value.discoverable
+        avatar=value.avatar
         if (safe) onName(value.displayName)
         onDiscoverable(value.discoverable)
         if (!value.discoverable) onLeasesCleared()
@@ -51,16 +55,29 @@ internal fun AccountPrivacyPanel(
             if (current != null) {
                 OutlinedTextField(name, { name = it.take(200) }, enabled = !busy,
                     label = { Text("اسم العرض") }, singleLine = true)
+                Text(stringResource(R.string.profile_avatar_preview,AccountProfilePolicy.avatarGlyph(avatar,name)),
+                    style=MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.profile_avatar_scope),style=MaterialTheme.typography.labelSmall)
+                val labels=listOf(R.string.avatar_initials,R.string.avatar_circle,R.string.avatar_star,
+                    R.string.avatar_shield,R.string.avatar_leaf,R.string.avatar_sun)
+                AccountProfilePolicy.avatars.zip(labels).chunked(2).forEach{pair->
+                    Row{
+                        pair.forEach{(preset,label)->
+                            FilterChip(selected=avatar==preset,enabled=!busy,onClick={avatar=preset},
+                                label={Text(AccountProfilePolicy.avatarGlyph(preset,name)+" "+stringResource(label))})
+                        }
+                    }
+                }
                 TextButton(enabled = !busy, onClick = { discoverable = !discoverable }) {
                     Text(if (discoverable) "الظهور بالدليل: مفعّل" else "الظهور بالدليل: معطّل")
                 }
                 Text("إخفاء الحساب يلغي عناوين النشر الحالية. إعادة الظهور لا تنشر أي جهاز تلقائياً ولا تلغي الربط اليدوي.")
-                val draft = AccountProfile(name.trim(), discoverable, current.revision)
+                val draft = AccountProfile(name.trim(), discoverable, current.revision,avatar)
                 Button(enabled = !busy && draft != current && runCatching { AccountProfilePolicy.validate(draft) }.isSuccess,
                     onClick = {
                         busy = true
                         scope.launch {
-                            try { show(api.updateProfile(token, draft)); message = "تم حفظ إعدادات الحساب." }
+                            try { show(api.updateProfile(token, draft,avatarChanged=avatar!=current.avatar)); message = "تم حفظ إعدادات الحساب." }
                             catch (cancelled: CancellationException) { throw cancelled }
                             catch (failure: PhoneServiceException) {
                                 if (failure.httpStatus == 409) { profile = null; message = "تغيّرت الإعدادات على جهاز آخر. حدّثها أولاً." }
