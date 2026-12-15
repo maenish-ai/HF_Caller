@@ -6,6 +6,7 @@ from identity_policy import display_name
 from device_api import DeviceApi, Response
 from request_json import BadRequest, MAX_BODY, decode_object
 from membership import MembershipError
+import session_inventory
 
 
 class ProfileApi:
@@ -34,7 +35,8 @@ class ProfileApi:
         return display_name(value)
 
     def handle(self, method, path, authorization, body):
-        routes = {"/v1/profile/me", "/v1/profile/update", "/v1/profile/revoke-other-sessions"}
+        routes = {"/v1/profile/me", "/v1/profile/update", "/v1/profile/revoke-other-sessions",
+                  "/v1/profile/sessions/list", "/v1/profile/sessions/revoke"}
         if method != "POST" or path not in routes:
             return Response(404, {"error": "Unavailable"})
         token = DeviceApi._token(authorization)
@@ -47,6 +49,18 @@ class ProfileApi:
             with self.store._tx() as db:
                 actor = self.store._actor(db, token)
                 member = actor["member_id"]
+                if path == "/v1/profile/sessions/list":
+                    DeviceApi._fields(data, "after", "limit")
+                    return Response(200, session_inventory.page(
+                        db, member, actor["session_id"], self.store._now(),
+                        data["after"], data["limit"]))
+                if path == "/v1/profile/sessions/revoke":
+                    DeviceApi._fields(data, "sessionId")
+                    if not session_inventory.revoke(db, member, actor["session_id"],
+                                                    self.store._now(), data["sessionId"]):
+                        raise MembershipError("Request unavailable")
+                    self.store._audit(db, "session_revoked", member, None)
+                    return Response(204)
                 current = self._profile(db, member)
                 if path.endswith("/me"):
                     DeviceApi._fields(data)
