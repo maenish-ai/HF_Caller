@@ -185,25 +185,30 @@ internal class LargeFileReceiveStore(
     fun receive(sender: String, id: String, frame: ByteArray): Boolean {
         require(frame.size in 1..LargeFileCodec.MAX_FRAME)
         val input = frame.copyOf()
-        return transaction { db ->
-            val entry = requireNotNull(read(db, sender, id))
-            require(isPaired(sender) && entry.state in listOf(FileReceiveState.ACCEPTED, FileReceiveState.COMPLETE))
-            val chunk = LargeFileCodec.decodeChunk(entry.manifest, input, sender, localPin)
-            val existing = db.rawQuery("SELECT bytes FROM chunks WHERE sender=? AND transfer_id=? AND part=?",
-                key(sender, id) + chunk.index.toString()).use { if (it.moveToFirst()) partBytes(sender,id,chunk.index,it.getBlob(0)) else null }
-            if (existing != null) {
-                require(existing.contentEquals(chunk.bytes))
-                return@transaction false
+        try {
+            return transaction { db ->
+                val entry = requireNotNull(read(db, sender, id))
+                require(isPaired(sender) && entry.state in listOf(FileReceiveState.ACCEPTED, FileReceiveState.COMPLETE))
+                val chunk = LargeFileCodec.decodeChunk(entry.manifest, input, sender, localPin)
+                try {
+                    val existing = db.rawQuery("SELECT bytes FROM chunks WHERE sender=? AND transfer_id=? AND part=?",
+                        key(sender, id) + chunk.index.toString()).use { if (it.moveToFirst()) partBytes(sender,id,chunk.index,it.getBlob(0)) else null }
+                    if (existing != null) {
+                        try { require(existing.contentEquals(chunk.bytes)) }
+                        finally { existing.fill(0) }
+                        return@transaction false
+                    }
+                    require(entry.state == FileReceiveState.ACCEPTED)
+                    check(db.insertOrThrow("chunks", null, ContentValues().apply {
+                        put("sender", sender)
+                        put("transfer_id", id)
+                        put("part", chunk.index)
+                        put("bytes", protection.seal(chunk.bytes,"part",sender,id,chunk.index.toString()))
+                    }) != -1L)
+                    true
+                } finally { chunk.bytes.fill(0) }
             }
-            require(entry.state == FileReceiveState.ACCEPTED)
-            check(db.insertOrThrow("chunks", null, ContentValues().apply {
-                put("sender", sender)
-                put("transfer_id", id)
-                put("part", chunk.index)
-                put("bytes", protection.seal(chunk.bytes,"part",sender,id,chunk.index.toString()))
-            }) != -1L)
-            true
-        }
+        } finally { input.fill(0) }
     }
 
     private fun scan(db: SQLiteDatabase, entry: Entry, output: OutputStream? = null) {
