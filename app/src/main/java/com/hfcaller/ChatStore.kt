@@ -30,7 +30,7 @@ internal data class MessageCursor(val id: String, val outgoing: Boolean, val tim
     constructor(message: Message) : this(message.id, message.outgoing, message.time)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 8) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 9) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE peers (number TEXT PRIMARY KEY, pin TEXT UNIQUE NOT NULL, invitation TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE messages (
@@ -45,6 +45,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         createCallHistory(db)
         createMessageSignals(db)
         createHistoricalMessages(db)
+        createRetention(db)
     }
 
     private fun createDrafts(db: SQLiteDatabase) {
@@ -119,8 +120,67 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         if (previous < 6) createCallHistory(db)
         if (previous < 7) createMessageSignals(db)
         if (previous < 8) createHistoricalMessages(db)
+        if (previous < 9) createRetention(db)
     }
 
+    private fun createRetention(db:SQLiteDatabase){
+        db.execSQL("CREATE TABLE IF NOT EXISTS typing_opt_in(peer TEXT PRIMARY KEY NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS local_retention(peer TEXT PRIMARY KEY NOT NULL,ttl INTEGER NOT NULL)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS message_expiry(
+            peer TEXT NOT NULL,outgoing INTEGER NOT NULL,id TEXT NOT NULL,ttl INTEGER NOT NULL,expires INTEGER NOT NULL,
+            PRIMARY KEY(peer,outgoing,id))""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS message_expiry_due ON message_expiry(expires)")
+    }
+    fun typingEnabled(pin:String):Boolean=readableDatabase.rawQuery(
+        "SELECT 1 FROM typing_opt_in WHERE peer=?",arrayOf(pin)).use{it.moveToFirst()}
+    fun setTyping(pin:String,enabled:Boolean){
+        require(validPin(pin))
+        if(enabled)writableDatabase.insertWithOnConflict("typing_opt_in",null,ContentValues().apply{put("peer",pin)},SQLiteDatabase.CONFLICT_IGNORE)
+        else writableDatabase.delete("typing_opt_in","peer=?",arrayOf(pin))
+    }
+    fun retentionDays(pin:String):Int=readableDatabase.rawQuery(
+        "SELECT ttl FROM local_retention WHERE peer=?",arrayOf(pin)).use{if(it.moveToFirst())it.getInt(0)else 0}
+    fun setRetentionDays(pin:String,days:Int){
+        require(validPin(pin)&&days in listOf(0,1,7,30))
+        val db=writableDatabase
+        db.beginTransaction()
+        try{
+            if(days==0)db.delete("local_retention","peer=?",arrayOf(pin))
+            else check(db.insertWithOnConflict("local_retention",null,ContentValues().apply{put("peer",pin);put("ttl",days)},SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
+            // Changes affect future messages only. Cancel outstanding local expiry on explicit opt-out.
+            if(days==0)db.delete("message_expiry","peer=?",arrayOf(pin))
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+    private fun scheduleExpiry(db:SQLiteDatabase,pin:String,outgoing:Boolean,id:String,now:Long){
+        val days=retentionDays(pin)
+        if(days==0)return
+        check(db.insertOrThrow("message_expiry",null,ContentValues().apply{
+            put("peer",pin);put("outgoing",if(outgoing)1 else 0);put("id",id)
+            put("ttl",days);put("expires",if(outgoing)0L else now+days*86_400_000L)
+        })!=-1L)
+    }
+    /** Only delivered originals expire. A pending edit is retained until acknowledged.
+     * Local device wall-clock retention is best effort, never remote deletion or secure erasure.
+     */
+    fun expireDue(now:Long=System.currentTimeMillis()):Int {
+        require(now>=0)
+        val db=writableDatabase
+        db.beginTransaction()
+        try{
+            val count=db.rawQuery("SELECT count(*) FROM deleted_messages",null).use{check(it.moveToFirst());it.getInt(0)}
+            val limit=(10000-count).coerceIn(0,25)
+            if(limit==0){db.setTransactionSuccessful();return 0}
+            val due=query("""WHERE delivered=1 AND EXISTS(SELECT 1 FROM message_expiry e WHERE
+                e.peer=messages.peer AND e.id=messages.id AND e.outgoing=messages.outgoing AND e.expires>0
+                AND e.expires<=CAST(? AS INTEGER)) AND NOT EXISTS(SELECT 1 FROM message_mutations m WHERE
+                m.peer=messages.peer AND m.id=messages.id AND m.outgoing=messages.outgoing AND m.pending=1)
+                ORDER BY time LIMIT $limit""",arrayOf(now.toString()))
+            due.forEach(::deleteLocal)
+            db.setTransactionSuccessful()
+            return due.size
+        }finally{db.endTransaction()}
+    }
     private fun createHistoricalMessages(db:SQLiteDatabase){
         db.execSQL("""CREATE TABLE IF NOT EXISTS historical_messages(
             peer TEXT NOT NULL,outgoing INTEGER NOT NULL,id TEXT NOT NULL,
@@ -461,6 +521,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             check(db.delete("messages","peer=? AND outgoing=? AND id=?",args)==1)
             db.delete("pinned_messages","peer=? AND outgoing=? AND id=?",args)
             db.delete("historical_messages","peer=? AND outgoing=? AND id=?",args)
+            db.delete("message_expiry","peer=? AND outgoing=? AND id=?",args)
             // Leave only metadata keyed by the deleted original's direction; pending frames cannot be sent.
             // Do not retain reactions/replies containing content after deleting the message.
             db.delete("message_signals","peer=? AND id=? AND "+(if(message.outgoing)"author!=?" else "author=?"),
@@ -592,9 +653,14 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     fun queue(peer: Peer, kind: Int, bytes: ByteArray):Message {
         require(!preferences(peer.pin).blocked)
         requireValidPayload(kind, bytes)
-        val message=Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis())
-        insert(message, strict = true)
-        return message
+        val db=writableDatabase;db.beginTransaction()
+        try{
+            val message=Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis())
+            insert(message, strict = true)
+            scheduleExpiry(db,peer.pin,true,message.id,message.time)
+            db.setTransactionSuccessful()
+            return message
+        }finally{db.endTransaction()}
     }
 
     fun receive(pin: String, id: String, kind: Int, bytes: ByteArray) {
@@ -631,6 +697,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 require(matchesStoredMessage) { "Conflicting payload for an existing message ID" }
             } else {
                 ensureConversation(db,pin)
+                scheduleExpiry(db,pin,false,id,System.currentTimeMillis())
                 db.execSQL("UPDATE conversation_state SET unread=min(unread+1,9999) WHERE peer=?",arrayOf(pin))
             }
             db.setTransactionSuccessful()
@@ -660,8 +727,16 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     }
 
     fun acknowledge(message: Message) {
-        writableDatabase.update("messages", ContentValues().apply { put("delivered", true) },
-            "peer = ? AND id = ? AND outgoing = 1", arrayOf(message.peer, message.id))
+        val db=writableDatabase;db.beginTransaction()
+        try{
+            db.update("messages", ContentValues().apply { put("delivered", true) },
+                "peer = ? AND id = ? AND outgoing = 1", arrayOf(message.peer, message.id))
+            db.execSQL("""UPDATE message_expiry SET expires=CAST(? AS INTEGER)+ttl*86400000
+                WHERE peer=? AND id=? AND outgoing=1 AND expires=0 AND EXISTS(
+                SELECT 1 FROM messages m WHERE m.peer=message_expiry.peer AND m.id=message_expiry.id AND m.outgoing=1 AND m.delivered=1)""",
+                arrayOf(System.currentTimeMillis().toString(),message.peer,message.id))
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
     }
 
     fun messages(pin: String): List<Message> = query(

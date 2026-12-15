@@ -312,6 +312,8 @@ internal fun CallerHome(
             refresh = connection::refresh,
             localPin=pin,
             sendSignals={connection.sendSignals(selected.pin)},
+            typing=connection.typingUntil,
+            sendTyping={connection.sendTyping(selected.pin)},
             mutate = { message,action,text ->
                 withContext(Dispatchers.IO){store.queueMutation(message,pin,action,text)}
                 connection.refresh()
@@ -484,7 +486,8 @@ internal fun CallerHome(
 @Composable
 private fun ChatScreen(
     peer: Peer, updates: Int, store: ChatStore, peers: List<Peer>,
-    refresh: () -> Unit, localPin:String,sendSignals:()->Unit,mutate: suspend (Message,Int,String)->Unit,
+    refresh: () -> Unit, localPin:String,sendSignals:()->Unit,
+    typing:kotlinx.coroutines.flow.StateFlow<Map<String,Long>>,sendTyping:()->Unit,mutate: suspend (Message,Int,String)->Unit,
     forward: suspend (Message,String)->Unit, back: () -> Unit,
     updateAddress: () -> Unit, addImage: () -> Unit, addFile: () -> Unit,
     voiceAllowed: Boolean, sendVoice: suspend (ByteArray) -> Unit, call: () -> Unit,
@@ -532,6 +535,24 @@ private fun ChatScreen(
     var replyTo by remember(peer.pin){mutableStateOf<Message?>(null)}
     var replyPreviews by remember(peer.pin){mutableStateOf(emptyMap<Pair<Boolean,String>,Message?>())}
     var receiptOptIn by remember(peer.pin){mutableStateOf(false)}
+    var typingOptIn by remember(peer.pin){mutableStateOf(false)}
+    var retention by remember(peer.pin){mutableStateOf(0)}
+    var retentionDialog by remember(peer.pin){mutableStateOf(false)}
+    val typingEntries by typing.collectAsState()
+    val until=typingEntries[peer.pin]?:0L
+    var typingVisible by remember(peer.pin){mutableStateOf(false)}
+    LaunchedEffect(until){
+        val remaining=(until-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        typingVisible=remaining>0
+        if(remaining>0){delay(remaining);typingVisible=false}
+    }
+    LaunchedEffect(peer.pin,updates){
+        try{
+            val data=withContext(Dispatchers.IO){store.typingEnabled(peer.pin) to store.retentionDays(peer.pin)}
+            typingOptIn=data.first;retention=data.second
+        }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+        catch(_:Exception){actionError="تعذّر تحميل إعدادات الخصوصية."}
+    }
     var pinned by remember(peer.pin){mutableStateOf<Message?>(null)}
     var signalRows by remember(peer.pin){mutableStateOf(emptyMap<Pair<Boolean,String>,List<Pair<String,MessageSignal>>>())}
     LaunchedEffect(peer.pin,updates,messages){
@@ -603,8 +624,22 @@ private fun ChatScreen(
         TextButton(onClick = updateAddress) { Text("تحديث الربط") }
     }
     Text(peer.name, style = MaterialTheme.typography.titleLarge)
+    if(typingVisible && writable)Text("يكتب الآن…",style=MaterialTheme.typography.labelSmall)
     MessageMuteControl(peer.pin, store)
     ConversationControls(peer.pin,localPreferences,store,refresh)
+    TextButton(onClick={changeSignal{store.setTyping(peer.pin,!typingOptIn)}}){
+        Text(if(typingOptIn)"إيقاف إظهار الكتابة للطرف الآخر" else "إظهار الكتابة للطرف الآخر")
+    }
+    TextButton(onClick={retentionDialog=true}){Text(if(retention==0)"الحذف المحلي التلقائي: متوقف" else "الحذف المحلي بعد $retention يوم")}
+    if(retentionDialog)AlertDialog(onDismissRequest={retentionDialog=false},title={Text("مدة الاحتفاظ المحلي")},
+        text={Column{
+            Text("يُطبّق على الرسائل الجديدة فقط، بعد الاستلام أو التسليم. إيقافه يلغي الحذف المجدول. لا يحذف نسخ الطرف الآخر أو النسخ الاحتياطية السابقة، ويعمل حين يكون التطبيق نشطاً.")
+            listOf(0,1,7,30).forEach{days->
+                TextButton(onClick={retentionDialog=false;changeSignal{store.setRetentionDays(peer.pin,days)}}){
+                    Text(if(days==0)"إيقاف" else "$days يوم")
+                }
+            }
+        }},confirmButton={TextButton(onClick={retentionDialog=false}){Text("إغلاق")}})
     TextButton(onClick={changeSignal{store.setReadReceipts(peer.pin,!receiptOptIn)}}){
         Text(if(receiptOptIn)"إيقاف إيصالات القراءة" else "تفعيل إيصالات القراءة")
     }
@@ -708,6 +743,7 @@ private fun ChatScreen(
             val next = it.take(4000)
             draft = next
             saveDraft(next)
+            if(typingOptIn && next.isNotBlank())sendTyping()
         }, modifier = Modifier.fillMaxWidth(),
         enabled = draftLoaded && !sending && writable,
         label = { Text("اكتب رسالة") }, maxLines = 3

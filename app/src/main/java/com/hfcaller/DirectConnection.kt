@@ -48,6 +48,10 @@ internal class DirectConnection(
     private val sending = ConcurrentHashMap.newKeySet<String>()
     private val retryStates = ConcurrentHashMap<String, DeliveryRetryState>()
     private val connectionSlots = Semaphore(8)
+    private val typingSending=ConcurrentHashMap.newKeySet<String>()
+    private val typingLast=ConcurrentHashMap<String,Long>()
+    private val typingSlots=Semaphore(2)
+    val typingUntil=MutableStateFlow<Map<String,Long>>(emptyMap())
     private val signalSending=ConcurrentHashMap.newKeySet<String>()
     private val signalRetry=ConcurrentHashMap<String,DeliveryRetryState>()
     private val mutationSending = ConcurrentHashMap.newKeySet<String>()
@@ -69,6 +73,7 @@ internal class DirectConnection(
                 incoming.value?.answer?.complete(false)
                 incomingGroup.value?.answer?.complete(false)
                 conference.value?.close()
+                typingUntil.value=emptyMap()
                 sockets.forEach { runCatching{it.close()} }
             }
         }
@@ -176,6 +181,11 @@ internal class DirectConnection(
         scope.launch {
             val peers = store.peers()
             val linkedPins = peers.mapTo(hashSetOf()) { it.pin }
+            typingLast.keys.retainAll(linkedPins)
+            val now=SystemClock.elapsedRealtime()
+            typingUntil.update{entries->entries.filter{it.key in linkedPins && it.value>now}}
+            val expired=runCatching{store.expireDue()}.getOrDefault(0)
+            if(expired>0)refresh()
             retryStates.keys.retainAll(linkedPins)
             val pendingPins = store.pendingPeerPins()
             peers.filter { it.pin in pendingPins && store.canCommunicate(it.pin) }.forEach { send(it, automatic = true) }
@@ -185,6 +195,29 @@ internal class DirectConnection(
             peers.filter{it.pin in signals && store.canCommunicate(it.pin)}.forEach{sendSignals(it.pin,true)}
             val mutations=store.pendingMutationPins()
             peers.filter { it.pin in mutations && store.canCommunicate(it.pin) }.forEach { sendMutations(it.pin,true) }
+        }
+    }
+
+    fun sendTyping(pin:String){
+        if(closed || !accountEnabled || !videoForeground || !typingSending.add(pin))return
+        if(!typingSlots.tryAcquire()){typingSending.remove(pin);return}
+        scope.launch {
+            try{
+                val now=SystemClock.elapsedRealtime()
+                if(now-(typingLast[pin]?:-10_000L)<TypingProtocol.SEND_INTERVAL)return@launch
+                if(!store.typingEnabled(pin)||!store.canCommunicate(pin))return@launch
+                typingLast[pin]=now
+                val peer=store.peers().firstOrNull{it.pin==pin}?:return@launch
+                withPeer(peer){socket->
+                    val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
+                    output.writeInt(MAGIC);output.writeByte(TypingProtocol.OPERATION);output.flush()
+                    require(input.readUnsignedByte()==TypingProtocol.VERSION)
+                    if(videoForeground && accountEnabled && store.canCommunicate(pin) && store.typingEnabled(pin)){
+                        output.writeByte(TypingProtocol.ACTIVE);output.flush()
+                    }
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){}finally{typingSending.remove(pin);typingSlots.release()}
         }
     }
 
@@ -701,6 +734,14 @@ internal class DirectConnection(
                     refresh()
                 }
                 receivedMessages.tryEmit(peer)
+            }
+            TypingProtocol.OPERATION -> {
+                output.writeByte(TypingProtocol.VERSION);output.flush()
+                require(input.readUnsignedByte()==TypingProtocol.ACTIVE)
+                require(accountEnabled && store.canCommunicate(pin))
+                if(videoForeground)typingUntil.update{entries->
+                    TypingProtocol.accept(entries,pin,SystemClock.elapsedRealtime())
+                }
             }
             MessageSignalCodec.OPERATION -> {
                 MessageSignalCodec.receive(input,output){frame->
