@@ -837,6 +837,41 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         }finally{db.endTransaction()}
     }
 
+    fun storageUsage():LocalStorageUsage = readableDatabase.rawQuery("""SELECT count(*),
+        coalesce(sum(length(bytes)-29),0),coalesce(sum(CASE WHEN kind IN (2,3) THEN length(bytes)-29 ELSE 0 END),0),
+        coalesce(sum(CASE WHEN outgoing=1 AND delivered=0 AND NOT EXISTS(
+            SELECT 1 FROM historical_messages h WHERE h.peer=messages.peer AND h.id=messages.id AND h.outgoing=1)
+            THEN length(bytes)-29 ELSE 0 END),0) FROM messages""",null).use{c->
+        check(c.moveToFirst());LocalStorageUsage(c.getInt(0),c.getLong(1),c.getLong(2),c.getLong(3))
+    }
+
+    /** Only explicit, local media removal; queue entries that are not delivered remain untouched. */
+    fun mediaPage(pin:String,before:MessageCursor?=null):List<Message>{
+        require(validPin(pin))
+        return if(before==null)query("WHERE peer=? AND kind IN (2,3) ORDER BY time DESC,rowid DESC LIMIT 8",arrayOf(pin))
+        else query("""WHERE peer=? AND kind IN (2,3) AND (time<? OR (time=? AND rowid<
+            (SELECT rowid FROM messages WHERE peer=? AND outgoing=? AND id=?)))
+            ORDER BY time DESC,rowid DESC LIMIT 8""",arrayOf(pin,before.time.toString(),before.time.toString(),pin,
+                if(before.outgoing)"1" else "0",before.id))
+    }
+    fun deleteDeliveredMedia(reviewed:Message){
+        val db=writableDatabase;db.beginTransaction()
+        try{
+            val current=query("WHERE peer=? AND outgoing=? AND id=? LIMIT 1",
+                arrayOf(reviewed.peer,if(reviewed.outgoing)"1" else "0",reviewed.id)).single()
+            require(current.kind in 2..3 && current.delivered && current.kind==reviewed.kind &&
+                current.bytes.contentEquals(reviewed.bytes))
+            deleteLocal(current)
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+    fun currentMedia(reviewed:Message):Message{
+        val current=query("WHERE peer=? AND outgoing=? AND id=? LIMIT 1",
+            arrayOf(reviewed.peer,if(reviewed.outgoing)"1" else "0",reviewed.id)).single()
+        require(current.kind in 2..3 && current.kind==reviewed.kind && current.bytes.contentEquals(reviewed.bytes))
+        return current
+    }
+
     fun pendingPeerPins(): Set<String> = readableDatabase.rawQuery(
         "SELECT DISTINCT peer FROM messages WHERE outgoing = 1 AND delivered = 0 AND NOT EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=messages.peer AND h.id=messages.id AND h.outgoing=messages.outgoing)", null
     ).use { cursor ->

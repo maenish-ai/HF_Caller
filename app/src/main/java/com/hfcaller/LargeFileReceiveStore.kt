@@ -234,6 +234,9 @@ internal class LargeFileReceiveStore(
         setState(db, sender, id, FileReceiveState.CANCELLED)
     }
 
+    fun storedPayloadBytes():Long=readableDatabase.rawQuery(
+        "SELECT coalesce(sum(length(bytes)-29),0) FROM chunks",null).use{check(it.moveToFirst());it.getLong(0)}
+
     companion object {
         const val MAX_RECORDS = 128
         const val MAX_ACTIVE = 8

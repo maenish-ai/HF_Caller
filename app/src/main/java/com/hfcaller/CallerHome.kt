@@ -81,6 +81,8 @@ internal fun CallerHome(
     var showingGroups by rememberSaveable { mutableStateOf(false) }
     var showingConversations by rememberSaveable { mutableStateOf(false) }
     var showingCalls by rememberSaveable { mutableStateOf(false) }
+    var showingStorage by rememberSaveable { mutableStateOf(false) }
+    var galleryPin by rememberSaveable { mutableStateOf<String?>(null) }
     var filePanelPin by rememberSaveable { mutableStateOf<String?>(null) }
     var error by rememberSaveable { mutableStateOf("") }
     val selected = peers.firstOrNull { it.number == selectedNumber }
@@ -211,8 +213,10 @@ internal fun CallerHome(
         }
     }
 
-    BackHandler(filePanelPin != null || showingGroups || showingCalls || showingConversations || selected != null) {
-        if(filePanelPin!=null) filePanelPin=null
+    BackHandler(galleryPin!=null || showingStorage || filePanelPin != null || showingGroups || showingCalls || showingConversations || selected != null) {
+        if(galleryPin!=null)galleryPin=null
+        else if(showingStorage)showingStorage=false
+        else if(filePanelPin!=null) filePanelPin=null
         else if(showingGroups) showingGroups=false
         else if(showingCalls) showingCalls=false
         else if(selected!=null) selectedNumber=null
@@ -277,7 +281,13 @@ internal fun CallerHome(
     }
 
     val filePanelPeer=peers.firstOrNull { it.pin==filePanelPin }
-    if(filePanelPin!=null) {
+    if(galleryPin!=null){
+        val peer=peers.firstOrNull{it.pin==galleryPin}
+        if(peer==null)TextButton(onClick={galleryPin=null}){Text("رجوع")}
+        else androidx.compose.runtime.key(peer.pin){MediaGalleryPanel(peer,store,updates,connection::refresh){galleryPin=null}}
+    }else if(showingStorage){
+        StorageOverviewPanel(store,files,updates){showingStorage=false}
+    }else if(filePanelPin!=null) {
         if(filePanelPeer==null) {
             Text("الهاتف غير مرتبط.")
             TextButton(onClick={filePanelPin=null}) { Text("رجوع") }
@@ -300,10 +310,14 @@ internal fun CallerHome(
             TextButton(onClick = { showingCode = true }) { Text("رمز هاتفي") }
             TextButton(onClick = { pairingNumber = "" }) { Text("ربط هاتف") }
         }
+        TextButton(onClick={showingStorage=true}){Text("إدارة التخزين")}
         BackupActions(store,pin,connection::refresh)
         contacts(peers, { selectedNumber = it.number }, { pairingNumber = it })
     } else {
-        TextButton(onClick={filePanelPin=selected.pin}) { Text("الملفات الكبيرة") }
+        Row{
+            TextButton(onClick={filePanelPin=selected.pin}) { Text("الملفات الكبيرة") }
+            TextButton(onClick={galleryPin=selected.pin}){Text("وسائط المحادثة")}
+        }
         ChatScreen(
             peer = selected,
             updates = updates,
@@ -873,7 +887,7 @@ private fun loadImage(resolver: ContentResolver, uri: Uri): ByteArray {
     }
 }
 
-private fun safeBitmap(bytes: ByteArray): Bitmap? {
+internal fun safeBitmap(bytes: ByteArray): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth !in 1..1600 || bounds.outHeight !in 1..1600) return null
