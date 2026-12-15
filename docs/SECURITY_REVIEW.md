@@ -44,3 +44,5 @@ Dedicated pinned mTLS operation; selected peer and one-use OS consent bound in p
 - Session refresh uses exact encrypted-session compare-and-set; stale failures cannot remove new sessions. Checked local logout persistence precedes network; remote revocation still depends on service reachability. Disk failure reported separately. Device/process-death tests pending.
 
 - Direct video capture now uses generation-checked latest-only slot and socket/revision-bound preview/failure/quality callbacks, with revision invalidation on background/release. No claim of revoking already in-flight video frames. Android camera hardware acceptance pending.
+
+- Group camera publication, removal and shutdown use a shared state lock, with authorization checks outside it; no camera control packets on audio-only links, explicit camera re-enable after all peers disconnect. Physical media acceptance remains required.

@@ -43,6 +43,7 @@ internal class GroupConference(
     }
     private val links=ConcurrentHashMap<String,Link>()
     private val stopped=AtomicBoolean(false)
+    private val stateLock=Any()
     val connected=MutableStateFlow<Set<String>>(emptySet())
     val remoteVideo=MutableStateFlow<Map<String,VideoImage>>(emptyMap())
     val localVideo=MutableStateFlow<VideoImage?>(null)
@@ -55,38 +56,55 @@ internal class GroupConference(
     fun hasLink(pin:String)=links.containsKey(pin)
     private fun permitted()=running && allowed() && VideoCallMedia.microphonePermitted(context)
     val hasLocalCamera:Boolean get()=VideoCallMedia.hasCamera(context)
-    @Synchronized fun disableCamera(){
-        if(cameraEnabled.value){cameraEnabled.value=false;clearCameraFrames()}
+    fun disableCamera()=synchronized(stateLock){disableCameraLocked()}
+    private fun disableCameraLocked(){
+        if(cameraEnabled.value){cameraEnabled.value=false;clearCameraFramesLocked()}
     }
-    @Synchronized fun enableCamera(requestedSession:String?):Boolean {
-        val canEnable=CameraConsentPolicy.canEnable(requestedSession,offer.sessionId,allowed(),
-            permitted(),VideoCallMedia.cameraPermitted(context),offer.video && connected.value.isNotEmpty())
-        if(canEnable && !cameraEnabled.value){clearCameraFrames();cameraEnabled.value=true}
-        return canEnable
+    private fun disableGeneration(token:Long)=synchronized(stateLock){
+        if(cameraGeneration.get()==token)disableCameraLocked()
     }
-    fun switchCamera(){if(offer.video && permitted()){
-        cameraFacing.update{if(it==CameraFacing.FRONT)CameraFacing.BACK else CameraFacing.FRONT}
-        clearCameraFrames()
-    }}
-    private fun clearCameraFrames(){cameraGeneration.incrementAndGet();localVideo.value=null;links.values.forEach{it.video.set(null);it.cameraOff.set(true)}}
+    fun enableCamera(requestedSession:String?):Boolean {
+        val permittedNow=permitted() && VideoCallMedia.cameraPermitted(context)
+        return synchronized(stateLock){
+            val canEnable=CameraConsentPolicy.canEnable(requestedSession,offer.sessionId,permittedNow,
+                running,permittedNow,offer.video && connected.value.isNotEmpty())
+            if(canEnable && !cameraEnabled.value){clearCameraFramesLocked();cameraEnabled.value=true}
+            canEnable
+        }
+    }
+    fun switchCamera(){
+        if(!offer.video || !permitted())return
+        synchronized(stateLock){
+            if(!running)return
+            cameraFacing.update{if(it==CameraFacing.FRONT)CameraFacing.BACK else CameraFacing.FRONT}
+            clearCameraFramesLocked()
+        }
+    }
+    private fun clearCameraFramesLocked(){
+        cameraGeneration.incrementAndGet()
+        localVideo.value=null
+        links.values.forEach{it.video.set(null);if(offer.video)it.cameraOff.set(true)}
+    }
 
     /** Socket already negotiated the identical locally accepted descriptor and certificate pin. */
     fun link(pin:String,socket:SSLSocket,input:DataInputStream,output:DataOutputStream,confirm:()->Unit={}) {
         require(pin!=ownPin && pin in members && permitted())
         val link=Link(socket)
-        require(links.putIfAbsent(pin,link)==null)
+        synchronized(stateLock){
+            require(running && links.putIfAbsent(pin,link)==null)
+        }
         try {
             require(permitted())
             confirm()
             socket.soTimeout=12_000
-            connected.update{it+pin}
+            synchronized(stateLock){require(running && links[pin]===link);connected.update{it+pin}}
             val writer=scope.launch {
                 try {
                     for(pcm in link.outgoing) {
                         if(!permitted())break
                         val started=SystemClock.elapsedRealtime()
                         VideoCallProtocol.write(output,CallMediaPacket.Audio(pcm))
-                        if(link.cameraOff.getAndSet(false))VideoCallProtocol.write(output,CallMediaPacket.CameraOff)
+                        if(link.cameraOff.getAndSet(false) && offer.video)VideoCallProtocol.write(output,CallMediaPacket.CameraOff)
                         val image=link.video.getAndSet(null)
                         var sentVideo=false
                         if(offer.video && cameraEnabled.value && VideoCallMedia.cameraPermitted(context) &&
@@ -108,18 +126,27 @@ internal class GroupConference(
                         is CallMediaPacket.Audio -> link.incoming.trySend(packet.pcm)
                         is CallMediaPacket.Video -> {
                             require(offer.video && VideoCallMedia.boundedImage(packet.image))
-                            remoteVideo.update{it+(pin to packet.image)}
+                            synchronized(stateLock){
+                                if(running && links[pin]===link)remoteVideo.update{it+(pin to packet.image)}
+                            }
                         }
-                        CallMediaPacket.CameraOff -> {require(offer.video);remoteVideo.update{it-pin}}
+                        CallMediaPacket.CameraOff -> {
+                            require(offer.video)
+                            synchronized(stateLock){if(running && links[pin]===link)remoteVideo.update{it-pin}}
+                        }
                     }
                 }
             }finally{link.close();runBlocking{writer.join()}}
         }finally{
             link.close()
-            connected.update{it-pin}
-            remoteVideo.update{it-pin}
-            links.remove(pin,link)
-            captureProfile.value=currentProfile()
+            synchronized(stateLock){
+                if(links.remove(pin,link)){
+                    connected.update{it-pin}
+                    remoteVideo.update{it-pin}
+                    if(connected.value.isEmpty())disableCameraLocked()
+                    captureProfile.value=currentProfile()
+                }
+            }
         }
     }
 
@@ -160,31 +187,41 @@ internal class GroupConference(
                 if(connected.value.isEmpty()) {
                     if(disconnectedAt==0L)disconnectedAt=now
                     if(recording){rec.stop();recording=false}
-                    if(camera!=null){clearCameraFrames();camera?.close();camera=null;previousCamera=null}
                     // Require explicit camera re-enable after loss of all accepted links.
-                    cameraEnabled.value=false
+                    disableCamera()
+                    if(camera!=null){camera?.close();camera=null;previousCamera=null;previousGeneration=-1L}
                     if(now-disconnectedAt>15_000L)break
                     delay(100);continue
                 } else {
                     disconnectedAt=0L
                     if(!recording){require(permitted());rec.startRecording();recording=true}
                 }
-                if(cameraEnabled.value && !VideoCallMedia.cameraPermitted(context)){cameraEnabled.value=false;clearCameraFrames()}
-                val want=if(offer.video && cameraEnabled.value && VideoCallMedia.cameraPermitted(context))cameraFacing.value else null
-                if(want!=previousCamera || previousGeneration!=cameraGeneration.get()) {
-                    clearCameraFrames()
-                    val token=cameraGeneration.get()
+                val permission=VideoCallMedia.cameraPermitted(context)
+                val change=synchronized(stateLock){
+                    if(!permission)disableCameraLocked()
+                    val want=if(running && connected.value.isNotEmpty() && offer.video && cameraEnabled.value && permission)cameraFacing.value else null
+                    if(want!=previousCamera || previousGeneration!=cameraGeneration.get()){
+                        clearCameraFramesLocked()
+                        cameraGeneration.get() to want
+                    }else null
+                }
+                if(change!=null){
+                    val (token,want)=change
                     previousGeneration=token
                     camera?.close();camera=null;previousCamera=want
-                    if(want!=null) {
-                        try {
-                            camera=VideoCameraSource.open(context,want,{currentProfile()},{image->
-                                if(cameraGeneration.get()==token && permitted() && connected.value.isNotEmpty() && cameraEnabled.value && cameraFacing.value==want && VideoCallMedia.cameraPermitted(context)) {
-                                    localVideo.value=image
-                                    links.values.forEach{it.video.set(token to image)}
+                    if(want!=null && permitted() && cameraEnabled.value && cameraGeneration.get()==token){
+                        try{
+                            val opened=VideoCameraSource.open(context,want,{currentProfile()},{image->
+                                if(permitted() && VideoCallMedia.cameraPermitted(context))synchronized(stateLock){
+                                    if(running && cameraGeneration.get()==token && connected.value.isNotEmpty() && cameraEnabled.value && cameraFacing.value==want){
+                                        localVideo.value=image
+                                        links.values.forEach{it.video.set(token to image)}
+                                    }
                                 }
-                            },{if(cameraGeneration.get()==token)cameraEnabled.value=false})
-                        } catch(_:Exception){cameraEnabled.value=false}
+                            },{disableGeneration(token)})
+                            if(running && cameraGeneration.get()==token && cameraEnabled.value)camera=opened
+                            else opened.close()
+                        }catch(_:Exception){disableGeneration(token)}
                     }
                 }
                 val pcm=ByteArray(VideoCallProtocol.PCM_SIZE)
@@ -212,9 +249,14 @@ internal class GroupConference(
     }
     override fun close(){
         if(stopped.compareAndSet(false,true)){
-            cameraEnabled.value=false;clearCameraFrames()
-            links.values.forEach{it.close()}
-            connected.value=emptySet();remoteVideo.value=emptyMap();localVideo.value=null;captureProfile.value=VideoCaptureProfile.NORMAL
+            val closing=synchronized(stateLock){
+                cameraEnabled.value=false;clearCameraFramesLocked()
+                val snapshot=links.values.toList()
+                links.clear()
+                connected.value=emptySet();remoteVideo.value=emptyMap();localVideo.value=null;captureProfile.value=VideoCaptureProfile.NORMAL
+                snapshot
+            }
+            closing.forEach{it.close()}
         }
     }
 }

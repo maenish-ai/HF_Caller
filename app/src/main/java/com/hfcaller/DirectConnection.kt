@@ -756,13 +756,18 @@ internal class DirectConnection(
         val attempt=CallAttempt(peer.pin,false,if(offer.video)CallKind.VIDEO else CallKind.AUDIO)
         var handedOff=false
         try{
-            val reserved=synchronized(lock){
-                if(closed || !accountEnabled || !videoForeground || active!=null ||
-                    conference.value!=null || incomingGroup.value!=null)false
-                else{incomingGroup.value=request;true}
+            val reservation=synchronized(lock){
+                when{
+                    incomingGroup.value?.offer==offer || conference.value?.offer==offer->2
+                    closed || !accountEnabled || !videoForeground || active!=null ||
+                        conference.value!=null || incomingGroup.value!=null->0
+                    else->{incomingGroup.value=request;1}
+                }
             }
-            if(!reserved){
-                attempt.outcome=CallOutcome.BUSY
+            if(reservation!=1){
+                // A duplicate concurrent invitation must not write BUSY before the real attempt ends.
+                if(reservation==2)handedOff=true
+                else attempt.outcome=CallOutcome.BUSY
                 output.writeByte(REJECTED);output.flush();return
             }
             val answer=runBlocking{withTimeoutOrNull(RING_TIMEOUT.toLong()){request.answer.await()}}

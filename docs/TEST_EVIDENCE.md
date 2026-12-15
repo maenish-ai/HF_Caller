@@ -160,3 +160,5 @@
 - Actual local Kotlin/JVM CameraFrameSlot `85014e90368b46bbf6a5268c001e11b56a30ffc4`: 2,400 assertions across 200 concurrent stale-publisher exercises; Android media/preview not executed.
 
 - Actual local Kotlin/JVM GroupReconnectBudget `8e27537d7ed752e3379fb8670a0f3e08710d263c`: 2,700 assertions passed; isolated SQLite group_calls fixture 6 assertions passed. No Android group history migration/media acceptance.
+
+- GroupConference audio-only CameraOff emission and stale link/camera state fixes added. Android integration validation pending; no executed test claimed for this batch.
