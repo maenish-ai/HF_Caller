@@ -58,3 +58,5 @@ Dedicated pinned mTLS operation; selected peer and one-use OS consent bound in p
 - HFLA archive restore/re-export requires exact stored part cardinality in addition to authenticated manifest and every part/whole-file digest. Existing extraneous local rows are rejected, not silently copied or ignored.
 
 - Voice note draft and explicit send copy have separate mutable buffer lifetimes; discarded draft and send scratch are overwritten where controlled, stale released audio callbacks ignored. No promise of full JVM/provider memory erasure.
+
+- Drive archive object names and limits are fixed, not supplied by users; appData scope only. Validate returned object names/IDs and resumable upload origin/path. No token logged or new external scope requested.

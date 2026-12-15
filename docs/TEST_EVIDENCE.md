@@ -202,3 +202,5 @@
 - Actual isolated SQLite fixture: PASS five assertion statements for archive part count/scoping/rollback/recovery. Android corruption/reimport/re-export test authored, not executed.
 
 - Actual Kotlin/JVM VoicePayloadScope `f316cfdec96013fbc21244c3f27fa72f64b5311e`: PASS 700 copy/failure/cancellation assertions. Android MediaRecorder/MediaPlayer not run.
+
+- Actual standalone JVM Drive target/location validation `d4a497ea9a2f4a8985decac9aa13847b9cb9c96c`: PASS 72 assertions. No live Google service or Android integration exercised.

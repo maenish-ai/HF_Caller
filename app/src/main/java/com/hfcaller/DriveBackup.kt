@@ -9,9 +9,12 @@ internal class DriveBackup(private val accessToken: String) {
     fun upload(mode: Int, bytes: ByteArray) =
         java.io.ByteArrayInputStream(bytes).use{upload(mode,bytes.size.toLong(),it)}
 
-    fun upload(mode:Int,length:Long,source:java.io.InputStream) {
-        require(mode in 1..3 && length in 48L..ChatBackupEnvelope.MAX_ENCRYPTED_BYTES.toLong())
-        val metadata = JSONObject().put("name", fileName(mode))
+    fun upload(mode:Int,length:Long,source:java.io.InputStream)=
+        upload(DriveBackupTarget.chat(mode),length,source)
+
+    fun upload(target:DriveBackupTarget,length:Long,source:java.io.InputStream) {
+        target.checkLength(length)
+        val metadata = JSONObject().put("name", target.fileName)
             .put("parents", org.json.JSONArray().put("appDataFolder"))
             .toString().toByteArray(Charsets.UTF_8)
         val upload = request("/upload/drive/v3/files?uploadType=resumable&fields=id", "POST") {
@@ -22,12 +25,9 @@ internal class DriveBackup(private val accessToken: String) {
             it.setFixedLengthStreamingMode(metadata.size)
             it.outputStream.use { output -> output.write(metadata) }
             check(it.responseCode == 200)
-            URL(requireNotNull(it.getHeaderField("Location"))).also { location ->
-                require(location.protocol == "https" && location.host == "www.googleapis.com")
-                require(location.userInfo == null && (location.port == -1 || location.port == 443))
-            }
+            DriveLocationPolicy.uploadPath(requireNotNull(it.getHeaderField("Location")))
         }
-        request(upload.file, "PUT") {
+        request(upload, "PUT") {
             it.doOutput = true
             it.setRequestProperty("Content-Type", "application/octet-stream")
             it.setFixedLengthStreamingMode(length)
@@ -38,20 +38,22 @@ internal class DriveBackup(private val accessToken: String) {
         }
     }
 
-    fun restore(mode: Int, consume: (java.io.InputStream) -> Unit) {
-        require(mode in 1..3)
-        val id = list(fileName(mode)).firstOrNull() ?: error("No backup")
+    fun restore(mode:Int,consume:(java.io.InputStream)->Unit)=
+        restore(DriveBackupTarget.chat(mode),consume)
+
+    fun restore(target:DriveBackupTarget,consume:(java.io.InputStream)->Unit) {
+        val id = list(target.fileName).firstOrNull() ?: error("No backup")
         request("/drive/v3/files/${encode(id)}?alt=media", "GET") { connection ->
             check(connection.responseCode == 200)
             val length = connection.contentLengthLong
-            require(length == -1L || length in 48L..ChatBackupEnvelope.MAX_ENCRYPTED_BYTES.toLong())
+            if(length!=-1L)target.checkLength(length)
             connection.inputStream.use(consume)
         }
     }
 
     private fun list(name: String): List<String> {
         val query = encode("name = '$name' and trashed = false")
-        return request("/drive/v3/files?spaces=appDataFolder&q=$query&orderBy=createdTime%20desc&fields=files(id)&pageSize=100", "GET") {
+        return request("/drive/v3/files?spaces=appDataFolder&q=$query&orderBy=createdTime%20desc&fields=files(id,name)&pageSize=100", "GET") {
             check(it.responseCode == 200)
             val response = it.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()
@@ -67,10 +69,10 @@ internal class DriveBackup(private val accessToken: String) {
             val files = JSONObject(response).getJSONArray("files")
             require(files.length() <= 100)
             List(files.length()) { index ->
-                files.getJSONObject(index).getString("id").also { id ->
-                    require(id.matches(Regex("[A-Za-z0-9_-]{1,512}")))
-                }
-            }
+                val file=files.getJSONObject(index)
+                require(file.getString("name")==name)
+                file.getString("id").also { id -> require(DriveLocationPolicy.validId(id)) }
+            }.also{require(it.distinct().size==it.size)}
         }
     }
 
@@ -88,6 +90,5 @@ internal class DriveBackup(private val accessToken: String) {
         }
     }
 
-    private fun fileName(mode: Int) = "HF_Caller-$mode.hfc"
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 }

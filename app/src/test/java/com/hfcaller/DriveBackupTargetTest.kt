@@ -1,0 +1,22 @@
+package com.hfcaller
+import org.junit.Assert.*
+import org.junit.Test
+class DriveBackupTargetTest {
+    @Test fun fixedNamesAndLimits(){
+        assertEquals(5,DriveBackupTarget.values().map{it.fileName}.distinct().size)
+        for(t in DriveBackupTarget.values()){
+            t.checkLength(48);t.checkLength(t.maximum)
+            assertTrue(runCatching{t.checkLength(t.maximum+1)}.isFailure)
+        }
+        assertEquals(DriveBackupTarget.CHAT,DriveBackupTarget.chat(3))
+    }
+    @Test fun onlyExpectedHttpsUploadEndpoint(){
+        val good="https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=abc"
+        assertEquals(good.substringAfter("https://www.googleapis.com"),DriveLocationPolicy.uploadPath(good))
+        for(bad in listOf(good.replace("https:","http:"),good.replace("www.googleapis.com","evil.example"),
+            good.replace("www.googleapis.com","name@www.googleapis.com"),good+"#x",good.replace("/upload/","/other/"),
+            good.substringBefore("&upload_id="))){
+            assertTrue(runCatching{DriveLocationPolicy.uploadPath(bad)}.isFailure)
+        }
+    }
+}

@@ -390,3 +390,6 @@ Parent `6ba0d4594608590bd55e8734e21df9aedfc747c2`. Completed live export rejects
 
 ## Voice note buffer lifetime and stale recorder callbacks
 Parent `e93940818543e92ee80a447cb341fa39dc18e267`. Wipe discarded/finished draft buffers, use independent scoped send copy wiped on success, failure or cancellation, zero raw recording scratch, ignore callbacks from released recorder/player, handle permission launcher failure. Explicit send may still complete once its blocking local DB operation has committed; no retroactive cancellation claim. Actual standalone Kotlin/JVM coroutine fixture `f316cfdec96013fbc21244c3f27fa72f64b5311e` passed 700 assertions. Android microphone/playback lifecycle tests not run. Main unchanged.
+
+## Fixed Drive appData archive targets and strict upload location
+Parent `936e29153068ec44190e670856486faa96686f09`. Existing chat category filenames preserved; add separate fixed group and completed-file archive targets and size caps. Drive list requires exact target name and distinct validated file IDs; resumable Location accepted only for the expected HTTPS Google API upload path, without credentials/fragments or unexpected ports. Actual standalone JVM policy `d4a497ea9a2f4a8985decac9aa13847b9cb9c96c` passed 72 assertions. No live Drive/OAuth requests or Android build; group/file UI integration pending. Main unchanged.
