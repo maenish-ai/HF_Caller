@@ -171,3 +171,5 @@ Preserve Android 8/API 26+, JDK 17, compile SDK 35, com.hfcaller, HFC1 pairing, 
 
 ## Resume batch 36 — verified group delivery storage merge
 - PR #35 exact-head [Android #116](https://github.com/maenish-ai/HF_Caller/actions/runs/49463310065) first emulator failed resolving Maven HTTP 429; failed-job retry passed. Merged `f04cb41e634381790a56974f804dcbd19e431db1`. PR #37 #117 first and second emulator attempts failed on same external Maven 429 before assertions; build/unit/lint succeeded; requested third attempt without skipping checks. PR #38 retargeted to main and exact-head CI required.
+
+- PR #38 ready against main; trigger exact-head Android CI before merging. Runtime PR #41 remains stacked.
