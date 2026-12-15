@@ -24,6 +24,12 @@ class HfCallerApplication : Application() {
             LargeFileSendStore(applicationContext,identity.pin,{ pin -> store.canCommunicate(pin) }),
             LargeFileReceiveStore(applicationContext,identity.pin,{ pin -> store.canCommunicate(pin) })
         )
-        connection = DirectConnection(identity, store, groups = groups, files = files).also { it.start() }
+        connection = DirectConnection(identity, store, groups = groups, files = files).also {
+            val number=getSharedPreferences("profile",MODE_PRIVATE).getString("number",null)
+            val localDebug=BuildConfig.DEBUG && PhoneServiceClient.configured()==null
+            val enabled=number!=null && (localDebug || PhoneSessionStore(applicationContext).load()?.phoneNumber==number)
+            it.setAccountEnabled(enabled)
+            it.start()
+        }
     }
 }

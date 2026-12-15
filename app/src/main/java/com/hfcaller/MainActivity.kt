@@ -1,6 +1,11 @@
 package com.hfcaller
 
 import android.Manifest
+import android.app.Activity
+import android.app.KeyguardManager
+import android.view.WindowManager
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.darkColorScheme
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -55,6 +60,53 @@ private const val SESSION_REFRESH_RETRY_MS = 60 * 1000L
 
 class MainActivity : ComponentActivity() {
     private lateinit var sessionStore: PhoneSessionStore
+    private val privacyPreferences by lazy { getSharedPreferences("hfcaller_privacy",MODE_PRIVATE) }
+    private var lockEnabled by mutableStateOf(false)
+    private var unlocked by mutableStateOf(false)
+    private var lockError by mutableStateOf("")
+    private var credentialPurpose: CredentialPurpose? = null
+    private enum class CredentialPurpose { UNLOCK, ENABLE, DISABLE }
+
+    private val credentialLauncher=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+        val purpose=credentialPurpose
+        credentialPurpose=null
+        if(result.resultCode==Activity.RESULT_OK && purpose!=null) {
+            when(purpose) {
+                CredentialPurpose.UNLOCK -> { unlocked=true;lockError="" }
+                CredentialPurpose.ENABLE -> {
+                    if(privacyPreferences.edit().putBoolean("device_lock",true).commit()) {
+                        lockEnabled=true;unlocked=true;lockError=""
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else lockError="تعذّر حفظ إعداد القفل."
+                }
+                CredentialPurpose.DISABLE -> {
+                    if(privacyPreferences.edit().putBoolean("device_lock",false).commit()) {
+                        lockEnabled=false;unlocked=true;lockError=""
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else lockError="تعذّر حفظ إعداد القفل."
+                }
+            }
+        } else if(lockEnabled) {
+            unlocked=false
+            lockError="لم يكتمل التحقق من هوية الجهاز."
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun authenticateDevice(purpose:CredentialPurpose) {
+        if(credentialPurpose!=null)return
+        val manager=getSystemService(KeyguardManager::class.java)
+        if(manager?.isDeviceSecure!=true) {
+            lockError="اضبط رمز PIN أو كلمة مرور أو نمط قفل الجهاز من إعدادات النظام أولاً."
+            return
+        }
+        val intent=manager.createConfirmDeviceCredentialIntent("HF_Caller","تحقق من هوية الجهاز لحماية محادثاتك.")
+        if(intent==null) {lockError="تعذّر فتح التحقق من هوية الجهاز.";return}
+        credentialPurpose=purpose
+        try{credentialLauncher.launch(intent)}
+        catch(_:Exception){credentialPurpose=null;lockError="تعذّر بدء التحقق."}
+    }
+
     private val runtime: HfCallerApplication
         get() = application as HfCallerApplication
 
@@ -69,6 +121,7 @@ class MainActivity : ComponentActivity() {
         val number = getSharedPreferences("profile", MODE_PRIVATE).getString("number", null) ?: return
         val verified = sessionStore.load()?.phoneNumber == number
         val localDebug = BuildConfig.DEBUG && PhoneServiceClient.configured() == null
+        runtime.connection.setAccountEnabled(verified || localDebug)
         if ((verified || localDebug) && !ConnectionForegroundService.isRunning) {
             runCatching {
                 ContextCompat.startForegroundService(
@@ -80,6 +133,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        if(lockEnabled)unlocked=false
         isForeground = false
         if (!ConnectionForegroundService.isRunning) runtime.connection.foreground = false
         super.onStop()
@@ -88,6 +142,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sessionStore = PhoneSessionStore(applicationContext)
+        lockEnabled=privacyPreferences.getBoolean("device_lock",false)
+        unlocked=!lockEnabled
+        if(lockEnabled)window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val preferences = getSharedPreferences("profile", MODE_PRIVATE)
 
         setContent {
@@ -103,10 +160,15 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(preferences.getString("name", "").orEmpty())
             }
             var session by remember { mutableStateOf(sessionStore.load()) }
+            var logoutBusy by remember { mutableStateOf(false) }
+            var logoutConfirm by remember { mutableStateOf(false) }
+            var logoutStatus by remember { mutableStateOf("") }
+            val accountScope=rememberCoroutineScope()
 
-            LaunchedEffect(ownNumber, session?.accessToken) {
-                val backgroundReceivingEnabled = ownNumber != null &&
+            LaunchedEffect(ownNumber, session?.accessToken,logoutBusy) {
+                val backgroundReceivingEnabled = !logoutBusy && ownNumber != null &&
                     (session?.phoneNumber == ownNumber || (BuildConfig.DEBUG && serviceClient == null))
+                runtime.connection.setAccountEnabled(backgroundReceivingEnabled)
                 val serviceIntent = Intent(this@MainActivity, ConnectionForegroundService::class.java)
                 when (BackgroundServicePolicy.action(backgroundReceivingEnabled, ConnectionForegroundService.isRunning)) {
                     BackgroundServiceAction.START -> {
@@ -127,7 +189,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(session?.refreshToken, session?.expiresAtMillis, serviceClient, ownNumber) {
+            LaunchedEffect(session?.refreshToken, session?.expiresAtMillis, serviceClient, ownNumber,logoutBusy) {
+                if(logoutBusy)return@LaunchedEffect
                 val client = serviceClient ?: return@LaunchedEffect
                 while (true) {
                     val current = sessionStore.load()
@@ -162,6 +225,7 @@ class MainActivity : ComponentActivity() {
                             session = null
                             break
                         }
+                        if(logoutBusy || sessionStore.load()?.refreshToken!=latest.refreshToken)break
                         sessionStore.save(refreshed)
                         session = refreshed
                         break
@@ -182,10 +246,8 @@ class MainActivity : ComponentActivity() {
             }
 
             MaterialTheme(
-                colorScheme = lightColorScheme(
-                    primary = Color(0xFF06675C),
-                    background = Color(0xFFF7FAFA)
-                )
+                colorScheme = if(isSystemInDarkTheme()) darkColorScheme(primary=Color(0xFF77D8C7))
+                    else lightColorScheme(primary=Color(0xFF06675C),background=Color(0xFFF7FAFA))
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Scaffold { insets ->
@@ -194,6 +256,18 @@ class MainActivity : ComponentActivity() {
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Text("HF_Caller", style = MaterialTheme.typography.headlineMedium)
+                            if(lockError.isNotBlank())Text(lockError,color=MaterialTheme.colorScheme.error)
+                            if(lockEnabled && !unlocked) {
+                                Text("المحادثات مقفلة.")
+                                Button(onClick={authenticateDevice(CredentialPurpose.UNLOCK)}){Text("فتح بقفل الجهاز")}
+                                TextButton(onClick={startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))}){Text("إعدادات أمان الجهاز")}
+                                return@Column
+                            }
+                            if(logoutStatus.isNotBlank())Text(logoutStatus)
+                            if(logoutBusy) {
+                                Text("جارٍ إنهاء الجلسة…")
+                                return@Column
+                            }
                             val number = ownNumber
                             val currentSession = session
                             val needsRegistration = number == null ||
@@ -206,6 +280,7 @@ class MainActivity : ComponentActivity() {
                                     initialPhone = number,
                                     allowLocalDebug = BuildConfig.DEBUG,
                                     saveVerified = { verifiedName, verifiedSession ->
+                                        require(number==null || verifiedSession.phoneNumber==number)
                                         preferences.edit()
                                             .putString("name", verifiedName)
                                             .putString("number", verifiedSession.phoneNumber)
@@ -216,6 +291,7 @@ class MainActivity : ComponentActivity() {
                                         session = verifiedSession
                                     },
                                     saveLocalDebug = { localName, canonical ->
+                                        require(number==null || canonical==number)
                                         preferences.edit()
                                             .putString("name", localName)
                                             .putString("number", canonical)
@@ -228,6 +304,44 @@ class MainActivity : ComponentActivity() {
                                 )
                             } else {
                                 val activeNumber = requireNotNull(number)
+                                Row {
+                                    TextButton(onClick={authenticateDevice(if(lockEnabled)CredentialPurpose.DISABLE else CredentialPurpose.ENABLE)}) {
+                                        Text(if(lockEnabled)"إلغاء قفل التطبيق" else "قفل التطبيق")
+                                    }
+                                    if(lockEnabled)TextButton(onClick={unlocked=false}){Text("قفل الآن")}
+                                    if(currentSession!=null)TextButton(onClick={logoutConfirm=true}){Text("خروج")}
+                                }
+                                if(logoutConfirm && currentSession!=null) androidx.compose.material3.AlertDialog(
+                                    onDismissRequest={logoutConfirm=false},title={Text("إنهاء الجلسة؟")},
+                                    text={Text("سيُلغى نشر هذا الهاتف إن أمكن، وتُنهى الجلسة محلياً. تبقى المحادثات على الهاتف لحسابك نفسه. إذا تعذّر الاتصال قد تبقى جلسة الخدمة حتى تنتهي.")},
+                                    confirmButton={TextButton(onClick={
+                                        logoutConfirm=false;logoutBusy=true
+                                        runtime.connection.setAccountEnabled(false)
+                                        stopService(Intent(this@MainActivity,ConnectionForegroundService::class.java))
+                                        accountScope.launch {
+                                            var revoked=false;var unpublished=false
+                                            try {
+                                                if(serviceClient!=null) {
+                                                    try {
+                                                        serviceClient.unpublishDevice(currentSession.accessToken,runtime.identity.pin)
+                                                        unpublished=true
+                                                        getSharedPreferences("hfcaller_device_publication_v1",MODE_PRIVATE).edit()
+                                                            .remove("host_${runtime.identity.pin}").remove("expires_${runtime.identity.pin}").apply()
+                                                    } catch(cancelled:CancellationException){throw cancelled}
+                                                    catch(_:Exception){}
+                                                    try {
+                                                        serviceClient.logout(currentSession.accessToken)
+                                                        revoked=true
+                                                    } catch(cancelled:CancellationException){throw cancelled}
+                                                    catch(_:Exception){}
+                                                }
+                                            } finally {
+                                                sessionStore.clear();session=null;logoutBusy=false
+                                                logoutStatus=if(revoked && unpublished)"تم إنهاء الجلسة وإلغاء نشر الهاتف."
+                                                    else "تم الخروج محلياً؛ لم يُؤكّد إنهاء كل بيانات الجلسة والنشر على الخدمة."
+                                            }
+                                        }
+                                    }){Text("خروج")}},dismissButton={TextButton(onClick={logoutConfirm=false}){Text("إلغاء")}})
                                 CallerHome(
                                     name = ownName.ifBlank { "HF_Caller" },
                                     ownNumber = activeNumber,
@@ -363,6 +477,7 @@ class MainActivity : ComponentActivity() {
         } else {
             Text("يُرسل إلى خدمة الحسابات الرقم الذي تختار البحث عنه فقط، وليس دفتر جهات الاتصال كاملًا.")
         }
+        if(api!=null && sessionToken!=null)AccountDevicePanel(api,sessionToken,runtime.identity.pin)
         DevicePublicationPanel(
             displayName = ownName,
             identity = runtime.identity,
@@ -481,6 +596,7 @@ private fun ProfileForm(
             code = ""
         },
         label = { Text("رقم الهاتف الدولي مع رمز الدولة، مثال +9627…") },
+        enabled=initialPhone==null && !busy,
         modifier = Modifier.fillMaxWidth(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
         singleLine = true

@@ -50,6 +50,20 @@ internal class DirectConnection(
     private val lock = Any()
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var closed = false
+    @Volatile private var accountEnabled = true
+
+    /** Local session logout stops new authenticated traffic and closes existing sockets.
+     * Manual pairing still works when the app's local/debug mode is explicitly active.
+     */
+    fun setAccountEnabled(enabled:Boolean) {
+        synchronized(lock) {
+            accountEnabled=enabled
+            if(!enabled) {
+                incoming.value?.answer?.complete(false)
+                sockets.forEach { runCatching{it.close()} }
+            }
+        }
+    }
     @Volatile var foreground = false
     private var active: SSLSocket? = null
     val updates = MutableStateFlow(0)
@@ -69,7 +83,7 @@ internal class DirectConnection(
 
     fun start() {
         scope.launch {
-            val context = identity.context { pin -> store.canCommunicate(pin) }
+            val context = identity.context { pin -> accountEnabled && store.canCommunicate(pin) }
             try {
                 context.serverSocketFactory.createServerSocket().use { server ->
                     synchronized(lock) {
@@ -107,7 +121,7 @@ internal class DirectConnection(
 
     /** Periodic retry is shared by the UI and the foreground receiver. */
     fun retryPending() {
-        if (closed) return
+        if (closed || !accountEnabled) return
         scope.launch {
             val peers = store.peers()
             val linkedPins = peers.mapTo(hashSetOf()) { it.pin }
@@ -340,11 +354,11 @@ internal class DirectConnection(
     }
 
     private fun connect(peer: Peer): SSLSocket {
-        require(store.canCommunicate(peer.pin))
-        val factory = identity.context { it == peer.pin && store.canCommunicate(it) }.socketFactory
+        require(accountEnabled && store.canCommunicate(peer.pin))
+        val factory = identity.context { accountEnabled && it == peer.pin && store.canCommunicate(it) }.socketFactory
         val socket = factory.createSocket() as SSLSocket
         synchronized(lock) {
-            if (closed) {
+            if (closed || !accountEnabled) {
                 socket.close()
                 throw IOException("Connection stopped")
             }
@@ -373,7 +387,7 @@ internal class DirectConnection(
         socket.startHandshake()
         val certificate = socket.session.peerCertificates.first() as java.security.cert.X509Certificate
         val pin = PeerIdentity.fingerprint(certificate)
-        if(!store.canCommunicate(pin)) return
+        if(!accountEnabled || !store.canCommunicate(pin)) return
         val peer = store.peers().firstOrNull { it.pin == pin } ?: return
         val input = DataInputStream(socket.inputStream)
         val output = DataOutputStream(socket.outputStream)
@@ -448,7 +462,7 @@ internal class DirectConnection(
     }
 
     private fun claim(socket: SSLSocket): Boolean = synchronized(lock) {
-        if (active != null || closed || !foreground) return@synchronized false
+        if (active != null || closed || !accountEnabled || !foreground) return@synchronized false
         muted.value = false
         active = socket
         true
@@ -496,7 +510,7 @@ internal class DirectConnection(
                 val writer = scope.launch {
                     val bytes = ByteArray(640)
                     try {
-                        while (!socket.isClosed && store.canCommunicate(remotePin)) {
+                        while (!socket.isClosed && accountEnabled && store.canCommunicate(remotePin)) {
                             val count = recorder.read(bytes, 0, bytes.size)
                             if (count <= 0) break
                             PcmMutePolicy.apply(bytes, count, muted.value)
@@ -509,7 +523,7 @@ internal class DirectConnection(
                 }
                 try {
                     val bytes = ByteArray(640)
-                    while (!socket.isClosed && store.canCommunicate(remotePin)) {
+                    while (!socket.isClosed && accountEnabled && store.canCommunicate(remotePin)) {
                         input.readFully(bytes)
                         if (speaker.write(bytes, 0, bytes.size) < 0) break
                     }

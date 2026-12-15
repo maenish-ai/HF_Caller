@@ -107,6 +107,28 @@ internal class PhoneServiceClient(baseUrl: String) {
         ).also { require(it.phoneNumber == phoneNumber) }
     }
 
+    suspend fun logout(accessToken:String) {
+        require(accessToken.length in 20..4096)
+        post("/v1/session/logout",JSONObject(),accessToken,expectNoContent=true)
+    }
+
+    suspend fun ownDevices(accessToken:String):List<AccountDevice> {
+        require(accessToken.length in 20..4096)
+        val rows=post("/v1/devices/list",JSONObject(),accessToken).getJSONArray("devices")
+        require(rows.length()<=5)
+        return (0 until rows.length()).map { index ->
+            val row=rows.getJSONObject(index)
+            AccountDevice(row.getString("deviceId"),row.getBoolean("published"),row.getLong("expiresInSeconds"))
+                .also { DeviceAccountPolicy.validate(it) }
+        }.also { devices -> require(devices.map{it.pin}==devices.map{it.pin}.sorted().distinct()) }
+    }
+
+    suspend fun revokeDevice(accessToken:String,pin:String) {
+        require(accessToken.length in 20..4096)
+        DevicePublicationPolicy.requireDeviceId(pin)
+        post("/v1/devices/remove",JSONObject().put("deviceId",pin),accessToken,expectNoContent=true)
+    }
+
     suspend fun membershipRole(accessToken: String): AdminIdentity {
         val result = post("/v1/admin/me", JSONObject(), accessToken)
         return AdminPolicy.identity(result.getString("memberId"), result.getString("role"))
