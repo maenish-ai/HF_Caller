@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
+from identity_policy import display_name as validated_display_name
+
 
 class MembershipError(Exception):
     """Safe generic policy rejection; callers must not expose enumeration details."""
@@ -105,10 +107,10 @@ class MembershipStore:
 
     @staticmethod
     def _name(display_name: str) -> str:
-        name = display_name.strip()
-        if not 1 <= len(name) <= 100 or any(ord(c) < 32 or ord(c) == 127 for c in name):
-            raise MembershipError("Invalid display name")
-        return name
+        try:
+            return validated_display_name(display_name)
+        except ValueError:
+            raise MembershipError("Invalid display name") from None
 
     @staticmethod
     def _member(db, member_id: str):
