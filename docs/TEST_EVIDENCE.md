@@ -214,3 +214,5 @@
 - Completed-file Drive UI source and 30 static resource checks passed. Actual Android build, Google authorization, provider transfers and restore not executed.
 
 - IdentityPolicyTest actual local `python -m unittest -v`: 3 tests passed, exact Git blobs `6a16e18f696295f874c57f54462a282069c5a233` and `ec353c47968ab6ade0bdea107dc5d561880ed4b9` verified after upload. Covers 5 valid values, 7 invalid values and 237 control/surrogate placements. New verification and local-service integration regressions authored only; no full backend, Android, physical or OAuth test claimed for this batch. Implementation head `3b46aafd3c1e48015888a076d6b070e7bd7fe550`.
+
+- Implementation `05cec219466a1ca8ba886e10aac096cd2e8403b1`: local Python/SQLite reduced-schema fixture PASS (10 assertions for role-trigger scoping, consumed-record preservation, no resurrection, proof deletion on rotation/revocation, stale/expired/duplicate logout and unrelated-session isolation; 1 IPv6 classification assertion). New full backend regression tests authored but not run; local Git checkout blocked by DNS. No Android/physical/production testing claimed.
