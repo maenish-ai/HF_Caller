@@ -206,3 +206,5 @@
 - Actual standalone JVM Drive target/location validation `d4a497ea9a2f4a8985decac9aa13847b9cb9c96c`: PASS 72 assertions. No live Google service or Android integration exercised.
 
 - Actual standalone JVM DriveDownloadInput `826d434a697b8703f95f6f507769557148dc9ef9`: PASS 390 assertions for declared/unknown lengths, bounds, EOF, malformed stream and latched failure. No live service test.
+
+- Shared Drive launcher: four static scope/stage checks passed; Android ActivityResult/Google authorization not run. Existing guard regression retained.

@@ -396,3 +396,6 @@ Parent `936e29153068ec44190e670856486faa96686f09`. Existing chat category filena
 
 ## Exact bounded Drive download stream
 Parent `47c6fee38f3b49cc2ba510731171b598ebc92417`. Restore reads through a fail-latched input bound by target maximum and declared Content-Length when available; verifies real EOF and rejects short, extra, stalled or invalid-progress reads. Request identity content encoding; all current transactional restore parsers verify EOF before committing. Actual standalone JVM `826d434a697b8703f95f6f507769557148dc9ef9` passed 390 assertions. No actual HTTP/OAuth/Android test. Main unchanged.
+
+## Shared explicit Drive authorization launcher
+Parent `519cbc0eaa78b172f5938749e40d7be0d3c39226`. Extract account picker and appData-only authorization/resolution into reusable Compose launcher guarded by exact operation ticket; existing chat backup uses it. Callbacks use latest handlers and guard checks, no stored OAuth credentials. Static source review and 4 scope/stage checks performed; Android activity-result/OAuth lifecycle not executed. Main unchanged.

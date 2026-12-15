@@ -1,10 +1,6 @@
 package com.hfcaller
 
-import android.accounts.Account
-import android.accounts.AccountManager
-import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,9 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.google.android.gms.auth.api.identity.AuthorizationRequest
-import com.google.android.gms.auth.api.identity.Identity
-import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -98,40 +91,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
         }
     }
 
-    val authorization=Identity.getAuthorizationClient(context)
-    val authorize=rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()){result->
-        val ticket=guard.current(BackupStage.RESOLUTION)?:return@rememberLauncherForActivityResult
-        if(result.resultCode==Activity.RESULT_OK){
-            val token=runCatching{authorization.getAuthorizationResultFromIntent(result.data).accessToken}.getOrNull()
-            drive(ticket,BackupStage.RESOLUTION,token)
-        }else cancelRequest(ticket,context.getString(R.string.backup_drive_cancel))
-    }
-    val chooseAccount=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
-        val ticket=guard.current(BackupStage.ACCOUNT)?:return@rememberLauncherForActivityResult
-        val name=result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
-        if(result.resultCode!=Activity.RESULT_OK || name.isNullOrBlank())cancelRequest(ticket)
-        else if(guard.advance(ticket,BackupStage.ACCOUNT,BackupStage.AUTHORIZE)){
-            try{
-                val request=AuthorizationRequest.builder().setAccount(Account(name,"com.google"))
-                    .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.appdata"))).build()
-                authorization.authorize(request).addOnSuccessListener{result->
-                    if(guard.current(BackupStage.AUTHORIZE)===ticket){
-                        val pending=result.pendingIntent
-                        if(result.hasResolution()){
-                            if(pending==null)cancelRequest(ticket,context.getString(R.string.backup_drive_auth_error))
-                            else if(guard.advance(ticket,BackupStage.AUTHORIZE,BackupStage.RESOLUTION)){
-                                try{authorize.launch(IntentSenderRequest.Builder(pending.intentSender).build())}
-                                catch(_:Exception){cancelRequest(ticket,context.getString(R.string.backup_drive_resolution))}
-                            }
-                        }else drive(ticket,BackupStage.AUTHORIZE,result.accessToken)
-                    }
-                }.addOnFailureListener{
-                    if(guard.current(BackupStage.AUTHORIZE)===ticket)
-                        cancelRequest(ticket,context.getString(R.string.backup_drive_fallback))
-                }
-            }catch(_:Exception){cancelRequest(ticket,context.getString(R.string.backup_drive_error))}
-        }
-    }
+    val chooseDrive=rememberBackupDriveLauncher(guard,::drive,::cancelRequest)
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
         val ticket=guard.current(BackupStage.SAVE)?:return@rememberLauncherForActivityResult
         if(uri==null)cancelRequest(ticket)
@@ -198,9 +158,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
                     val ticket=guard.begin(restoring,mode,BackupStage.ACCOUNT,password,repeatPassword)
                     if(ticket!=null){
                         busy=true
-                        try{
-                            chooseAccount.launch(AccountManager.newChooseAccountIntent(null,null,arrayOf("com.google"),null,null,null,null))
-                        }catch(_:Exception){cancelRequest(ticket,context.getString(R.string.backup_picker_error))}
+                        chooseDrive(ticket)
                     }
                 }) { Text("Google Drive") }
             },
