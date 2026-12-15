@@ -98,6 +98,14 @@ internal class DirectConnection(
     val remoteVideo=MutableStateFlow<VideoImage?>(null)
     private val cameraEnabled=MutableStateFlow(false)
     val videoCameraEnabled=cameraEnabled.asStateFlow()
+    private val cameraFacing=MutableStateFlow(CameraFacing.FRONT)
+    val videoCameraFacing=cameraFacing.asStateFlow()
+    fun switchVideoCamera()=synchronized(lock){
+        if(activeVideo && videoActive.value && videoForeground && !closed){
+            cameraFacing.value=if(cameraFacing.value==CameraFacing.FRONT)CameraFacing.BACK else CameraFacing.FRONT
+            localVideo.value=null
+        }
+    }
     val supportsVideo:Boolean get()=mediaContext?.let(VideoCallMedia::hasCamera)==true
 
     fun setVideoForeground(visible:Boolean) {
@@ -123,7 +131,11 @@ internal class DirectConnection(
     }
 
     fun toggleVideoCamera()=synchronized(lock){
-        if(activeVideo && videoActive.value && videoForeground && !closed)cameraEnabled.value=!cameraEnabled.value
+        if(activeVideo && videoActive.value && videoForeground && !closed){
+            if(cameraEnabled.value){cameraEnabled.value=false;localVideo.value=null}
+            else if(mediaContext?.let(VideoCallMedia::cameraPermitted)==true)cameraEnabled.value=true
+            else status.value="إذن الكاميرا غير متاح."
+        }
     }
 
     val updates = MutableStateFlow(0)
@@ -548,7 +560,7 @@ internal class DirectConnection(
             if(closed || !accountEnabled || !foreground || !videoForeground || active!=null ||
                 conference.value!=null || incomingGroup.value!==request || !groupPermission(offer.video))return null
             val session=GroupConference(offer,roster.roster.title,members,identity.pin,context,scope,
-                {videoForeground && accountEnabled && !closed && authorization.permitted() && groupPermission(offer.video)},
+                {videoForeground && accountEnabled && !closed && authorization.permitted() && VideoCallMedia.microphonePermitted(context)},
                 {muted.value})
             incomingGroup.value=null
             muted.value=false;callQuality.value=CallQuality.UNKNOWN;audioRoute.value=AudioRouteChoice.DEFAULT
@@ -692,11 +704,12 @@ internal class DirectConnection(
         if(video) {
             val context=requireNotNull(mediaContext)
             require(videoForeground && VideoCallMedia.permitted(context))
-            videoActive.value=true;cameraEnabled.value=true
+            cameraFacing.value=VideoCameraSource.defaultFacing(context)
+            cameraEnabled.value=false;videoActive.value=true
             status.value="مكالمة فيديو نشطة"
             VideoCallMedia.run(context,socket,scope,
                 {videoForeground && accountEnabled && !closed && !socket.isClosed && authorization.permitted()},
-                {muted.value},{cameraEnabled.value},{cameraEnabled.value=false},
+                {muted.value},{cameraEnabled.value},{cameraFacing.value},{cameraEnabled.value=false},
                 {localVideo.value=it},{remoteVideo.value=it},monitor::audioArrived)
         } else {
             status.value="مكالمة صوتية نشطة"
@@ -897,7 +910,9 @@ internal class DirectConnection(
 
     @SuppressLint("MissingPermission")
     private fun audio(socket: SSLSocket,authorization:MediaAuthorization,monitor:CallGapMonitor) {
-        require(authorization.permitted())
+        val context=mediaContext
+        fun live()=!socket.isClosed && accountEnabled && authorization.permitted() && (context==null || VideoCallMedia.microphonePermitted(context))
+        require(live())
         val rate = 16_000
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val inputBuffer = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, encoding)
@@ -912,6 +927,7 @@ internal class DirectConnection(
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                 .setBufferSizeInBytes(outputBuffer.coerceAtLeast(1280)).build()
             try {
+                require(recorder.state==AudioRecord.STATE_INITIALIZED && speaker.state==AudioTrack.STATE_INITIALIZED && live())
                 socket.soTimeout = 12_000
                 val input = DataInputStream(socket.inputStream)
                 val output = socket.outputStream
@@ -920,11 +936,11 @@ internal class DirectConnection(
                 val writer = scope.launch {
                     val bytes = ByteArray(640)
                     try {
-                        while (!socket.isClosed && accountEnabled && authorization.permitted()) {
-                            val count = recorder.read(bytes, 0, bytes.size)
-                            if (count <= 0) break
-                            PcmMutePolicy.apply(bytes, count, muted.value)
-                            output.write(bytes, 0, count)
+                        while (live()) {
+                            if(!CallMediaPolicy.complete(bytes.size,::live){offset,count->recorder.read(bytes,offset,count)})break
+                            PcmMutePolicy.apply(bytes, bytes.size, muted.value)
+                            if(!live())break
+                            output.write(bytes)
                         }
                     } catch (_: Exception) {
                     } finally {
@@ -933,10 +949,11 @@ internal class DirectConnection(
                 }
                 try {
                     val bytes = ByteArray(640)
-                    while (!socket.isClosed && accountEnabled && authorization.permitted()) {
+                    while (live()) {
                         input.readFully(bytes)
+                        if(!live())break
                         monitor.audioArrived()
-                        if (speaker.write(bytes, 0, bytes.size) < 0) break
+                        if(!CallMediaPolicy.complete(bytes.size,::live){offset,count->speaker.write(bytes,offset,count)})break
                     }
                 } finally {
                     socket.close()

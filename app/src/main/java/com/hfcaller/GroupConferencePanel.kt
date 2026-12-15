@@ -15,13 +15,18 @@ internal fun GroupConferencePanel(session:GroupConference,peers:List<Peer>,end:(
     val frames by session.remoteVideo.collectAsState()
     val local by session.localVideo.collectAsState()
     val camera by session.cameraEnabled.collectAsState()
+    val facing by session.cameraFacing.collectAsState()
     val names=peers.associate{it.pin to it.name}
     Column {
         Text(session.title,style=MaterialTheme.typography.titleLarge)
         Text("اتصالات مباشرة: "+connected.size+" / "+(session.members.size-1))
         Text("المكالمة تنتهي عند مغادرة التطبيق أو قفله. لا تُمرّر وسائط الأعضاء عبر أي هاتف آخر.")
         TextButton(onClick=end){Text("مغادرة المكالمة")}
-        if(session.offer.video)TextButton(onClick=session::toggleCamera){Text(if(camera)"إيقاف الكاميرا" else "تشغيل الكاميرا")}
+        if(session.offer.video){
+            TextButton(onClick=session::toggleCamera){Text(if(camera)"إيقاف الكاميرا" else "تشغيل الكاميرا")}
+            TextButton(onClick=session::switchCamera){Text(if(facing==CameraFacing.FRONT)"الكاميرا الأمامية · تبديل" else "الكاميرا الخلفية · تبديل")}
+            Text("تبدأ الكاميرا متوقفة حتى تختار تشغيلها.")
+        }
         LazyColumn(Modifier.heightIn(max=450.dp)){
             items(connected.sorted(),key={it}){pin->
                 val name=names[pin]?:pin.take(10)

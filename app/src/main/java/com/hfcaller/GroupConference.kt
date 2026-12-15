@@ -24,6 +24,7 @@ import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLSocket
 
 /** One microphone and one local mixer; only locally captured media goes out each direct link. */
@@ -44,11 +45,21 @@ internal class GroupConference(
     val connected=MutableStateFlow<Set<String>>(emptySet())
     val remoteVideo=MutableStateFlow<Map<String,VideoImage>>(emptyMap())
     val localVideo=MutableStateFlow<VideoImage?>(null)
-    val cameraEnabled=MutableStateFlow(offer.video)
+    val cameraEnabled=MutableStateFlow(false)
+    val cameraFacing=MutableStateFlow(VideoCameraSource.defaultFacing(context))
+    private val cameraGeneration=AtomicLong(0)
     val running:Boolean get()=!stopped.get()
     fun hasLink(pin:String)=links.containsKey(pin)
-    private fun permitted()=running && allowed()
-    fun toggleCamera(){if(offer.video && permitted())cameraEnabled.update{!it}}
+    private fun permitted()=running && allowed() && VideoCallMedia.microphonePermitted(context)
+    fun toggleCamera(){if(offer.video && permitted()){
+        if(cameraEnabled.value){cameraEnabled.value=false;clearCameraFrames()}
+        else if(VideoCallMedia.cameraPermitted(context))cameraEnabled.value=true
+    }}
+    fun switchCamera(){if(offer.video && permitted()){
+        cameraFacing.update{if(it==CameraFacing.FRONT)CameraFacing.BACK else CameraFacing.FRONT}
+        clearCameraFrames()
+    }}
+    private fun clearCameraFrames(){cameraGeneration.incrementAndGet();localVideo.value=null;links.values.forEach{it.video.set(null);it.cameraOff.set(true)}}
 
     /** Socket already negotiated the identical locally accepted descriptor and certificate pin. */
     fun link(pin:String,socket:SSLSocket,input:DataInputStream,output:DataOutputStream,confirm:()->Unit={}) {
@@ -67,7 +78,7 @@ internal class GroupConference(
                         VideoCallProtocol.write(output,CallMediaPacket.Audio(pcm))
                         if(link.cameraOff.getAndSet(false))VideoCallProtocol.write(output,CallMediaPacket.CameraOff)
                         val image=link.video.getAndSet(null)
-                        if(offer.video && cameraEnabled.value && image!=null && permitted())
+                        if(offer.video && cameraEnabled.value && VideoCallMedia.cameraPermitted(context) && image!=null && permitted())
                             VideoCallProtocol.write(output,CallMediaPacket.Video(image))
                         output.flush()
                     }
@@ -75,7 +86,9 @@ internal class GroupConference(
             }
             try {
                 while(permitted() && !socket.isClosed) {
-                    when(val packet=VideoCallProtocol.read(input)) {
+                    val packet=VideoCallProtocol.read(input)
+                    if(!permitted())break
+                    when(packet) {
                         is CallMediaPacket.Audio -> link.incoming.trySend(packet.pcm)
                         is CallMediaPacket.Video -> {
                             require(offer.video && VideoCallMedia.boundedImage(packet.image))
@@ -104,7 +117,7 @@ internal class GroupConference(
             while(permitted() && connected.value.isEmpty() && SystemClock.elapsedRealtime()<deadline)delay(100)
             if(!permitted() || connected.value.isEmpty())return
             require(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
-            require(!offer.video || VideoCallMedia.permitted(context))
+            require(!offer.video || VideoCallMedia.hasCamera(context))
             val rate=16_000;val encoding=AudioFormat.ENCODING_PCM_16BIT
             val inSize=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,encoding)
             val outSize=AudioTrack.getMinBufferSize(rate,AudioFormat.CHANNEL_OUT_MONO,encoding)
@@ -122,44 +135,55 @@ internal class GroupConference(
             require(play.state==AudioTrack.STATE_INITIALIZED)
             require(permitted());onStarted()
             rec.startRecording();play.play()
-            var previousCamera=false
+            var previousCamera:CameraFacing?=null
+            var recording=true
             var disconnectedAt=0L
             while(permitted()) {
                 val now=SystemClock.elapsedRealtime()
                 if(connected.value.isEmpty()) {
                     if(disconnectedAt==0L)disconnectedAt=now
+                    if(recording){rec.stop();recording=false}
+                    if(camera!=null){clearCameraFrames();camera?.close();camera=null;previousCamera=null}
+                    // Require explicit camera re-enable after loss of all accepted links.
+                    cameraEnabled.value=false
                     if(now-disconnectedAt>15_000L)break
-                } else disconnectedAt=0L
-                val want=offer.video && cameraEnabled.value && connected.value.isNotEmpty()
+                    delay(100);continue
+                } else {
+                    disconnectedAt=0L
+                    if(!recording){require(permitted());rec.startRecording();recording=true}
+                }
+                if(cameraEnabled.value && !VideoCallMedia.cameraPermitted(context)){cameraEnabled.value=false;clearCameraFrames()}
+                val want=if(offer.video && cameraEnabled.value && VideoCallMedia.cameraPermitted(context))cameraFacing.value else null
                 if(want!=previousCamera) {
-                    previousCamera=want
-                    if(want) {
+                    clearCameraFrames()
+                    val token=cameraGeneration.get()
+                    camera?.close();camera=null;previousCamera=want
+                    if(want!=null) {
                         try {
-                            camera=VideoCameraSource.open(context,{image->
-                                if(permitted() && cameraEnabled.value) {
+                            camera=VideoCameraSource.open(context,want,{image->
+                                if(cameraGeneration.get()==token && permitted() && connected.value.isNotEmpty() && cameraEnabled.value && cameraFacing.value==want && VideoCallMedia.cameraPermitted(context)) {
                                     localVideo.value=image
                                     links.values.forEach{it.video.set(image)}
                                 }
-                            },{cameraEnabled.value=false})
+                            },{if(cameraGeneration.get()==token)cameraEnabled.value=false})
                         } catch(_:Exception){cameraEnabled.value=false}
-                    } else {
-                        camera?.close();camera=null;localVideo.value=null
-                        links.values.forEach{it.video.set(null);it.cameraOff.set(true)}
                     }
                 }
                 val pcm=ByteArray(VideoCallProtocol.PCM_SIZE)
-                var offset=0
-                while(offset<pcm.size && permitted()){
-                    val count=rec.read(pcm,offset,pcm.size-offset)
-                    require(count>0);offset+=count
+                fun live()=permitted() && connected.value.isNotEmpty()
+                if(!CallMediaPolicy.complete(pcm.size,::live){offset,count->rec.read(pcm,offset,count)}){
+                    if(permitted() && connected.value.isEmpty())continue
+                    break
                 }
-                if(!permitted())break
                 PcmMutePolicy.apply(pcm,pcm.size,muted())
                 // Bounded queues drop stale audio rather than blocking microphone on a slow link.
                 links.values.forEach{it.outgoing.trySend(pcm)}
                 val remote=links.values.mapNotNull{it.incoming.tryReceive().getOrNull()}
                 val mixed=GroupPcmMixer.mix(remote)
-                if(play.write(mixed,0,mixed.size)<0)break
+                if(!CallMediaPolicy.complete(mixed.size,::live){offset,count->play.write(mixed,offset,count)}){
+                    if(permitted() && connected.value.isEmpty())continue
+                    break
+                }
             }
         }finally{
             close()
@@ -170,7 +194,7 @@ internal class GroupConference(
     }
     override fun close(){
         if(stopped.compareAndSet(false,true)){
-            cameraEnabled.value=false
+            cameraEnabled.value=false;clearCameraFrames()
             links.values.forEach{it.close()}
             connected.value=emptySet();remoteVideo.value=emptyMap();localVideo.value=null
         }

@@ -96,3 +96,5 @@
 - Group roster encrypted outbox persistence/removal fan-out and wire ACK source tests authored, not executed. Local SQLite mute smoke rerun: five assertions passed. No Android or physical device results for current tree.
 
 - Standalone Kotlin/JVM smoke of GroupRosterWire from `bf4393300edd1b874c3d8d92efb03747f6f58da4` with PendingRoster/codec-limit stubs passed framing, commit-before-ACK, exact ACK digest, corrupted ACK rejection. Independent-group retry instrumentation source added, not run. No Android CI.
+
+- Actual local Kotlin/JVM compile and standalone execution of CallMediaPolicy source (Git blob 0398840509c38762eba71c3373bea263a6c958d1): PASS 45 assertions (32 front/back rotation combinations, invalid rotation, crop validation, short transfer, cancellation/authorization). JUnit source added; Android integration, lint, emulator and physical tests not executed. Prior mute/roster smoke statements have no independently reproduced execution log in this session; do not use them as current acceptance evidence.

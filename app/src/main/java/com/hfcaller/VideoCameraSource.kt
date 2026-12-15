@@ -14,6 +14,8 @@ import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.view.Surface
+import android.view.WindowManager
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 
@@ -22,7 +24,7 @@ internal class VideoCameraSource private constructor(
     private val manager:CameraManager,
     private val cameraId:String,
     width:Int,height:Int,
-    private val rotation:Int,
+    private val rotation:()->Int,
     private val frame:(VideoImage)->Unit,
     private val failed:()->Unit
 ):Closeable {
@@ -44,7 +46,7 @@ internal class VideoCameraSource private constructor(
                 if(!closed && now-lastFrame>=200L) {
                     lastFrame=now
                     val bytes=runCatching{jpeg(image)}.getOrNull()
-                    if(bytes!=null && !closed)frame(VideoImage(bytes,rotation))
+                    if(bytes!=null && !closed)frame(VideoImage(bytes,rotation()))
                 }
             } finally {image.close()}
         },handler)
@@ -98,7 +100,7 @@ internal class VideoCameraSource private constructor(
 
     companion object {
         @SuppressLint("MissingPermission")
-        fun open(context:Context,frame:(VideoImage)->Unit,failed:()->Unit):VideoCameraSource {
+        fun open(context:Context,facing:CameraFacing,frame:(VideoImage)->Unit,failed:()->Unit):VideoCameraSource {
             val manager=requireNotNull(context.getSystemService(CameraManager::class.java))
             val selected=manager.cameraIdList.mapNotNull{id->
                 val c=manager.getCameraCharacteristics(id)
@@ -107,18 +109,35 @@ internal class VideoCameraSource private constructor(
                     it.width in 160..640 && it.height in 120..480 && it.width%2==0 && it.height%2==0
                 }?.maxByOrNull{it.width*it.height}?:return@mapNotNull null
                 Triple(id,c,size)
-            }.sortedByDescending{it.second.get(CameraCharacteristics.LENS_FACING)==CameraCharacteristics.LENS_FACING_FRONT}
-                .firstOrNull()?:error("No bounded camera format")
-            val rotation=selected.second.get(CameraCharacteristics.SENSOR_ORIENTATION)?:0
-            require(rotation in listOf(0,90,180,270))
-            return VideoCameraSource(manager,selected.first,selected.third.width,selected.third.height,rotation,frame,failed)
+            }.filter{
+                val front=it.second.get(CameraCharacteristics.LENS_FACING)==CameraCharacteristics.LENS_FACING_FRONT
+                front==(facing==CameraFacing.FRONT)
+            }.firstOrNull()?:error("No bounded camera format for selected facing")
+            val sensor=selected.second.get(CameraCharacteristics.SENSOR_ORIENTATION)?:0
+            require(sensor in listOf(0,90,180,270))
+            val front=selected.second.get(CameraCharacteristics.LENS_FACING)==CameraCharacteristics.LENS_FACING_FRONT
+            return VideoCameraSource(manager,selected.first,selected.third.width,selected.third.height,
+                {CallMediaPolicy.rotation(sensor,displayDegrees(context),front)},frame,failed)
                 .also { try{it.start()}catch(failure:Exception){it.close();throw failure} }
         }
 
+        @Suppress("DEPRECATION")
+        private fun displayDegrees(context:Context):Int = when(runCatching{
+            context.getSystemService(WindowManager::class.java)?.defaultDisplay?.rotation
+        }.getOrNull()) {
+            Surface.ROTATION_90->90;Surface.ROTATION_180->180;Surface.ROTATION_270->270;else->0
+        }
+
+        fun defaultFacing(context:Context):CameraFacing = if(runCatching{
+            val manager=requireNotNull(context.getSystemService(CameraManager::class.java))
+            manager.cameraIdList.any{id->manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING)==CameraCharacteristics.LENS_FACING_FRONT}
+        }.getOrDefault(false))CameraFacing.FRONT else CameraFacing.BACK
+
         private fun jpeg(image:Image):ByteArray? {
-            val w=image.width;val h=image.height
-            require(w in 160..640 && h in 120..480 && w%2==0 && h%2==0)
-            require(image.cropRect==Rect(0,0,w,h) && image.planes.size==3)
+            val crop=image.cropRect
+            require(CallMediaPolicy.validCrop(image.width,image.height,crop.left,crop.top,crop.right,crop.bottom))
+            require(image.planes.size==3)
+            val w=crop.width();val h=crop.height()
             val nv21=ByteArray(w*h*3/2)
             val y=image.planes[0];val u=image.planes[1];val v=image.planes[2]
             fun sample(plane:Image.Plane,x:Int,row:Int):Byte {
@@ -128,9 +147,9 @@ internal class VideoCameraSource private constructor(
                 return buffer.get(index)
             }
             var index=0
-            for(row in 0 until h)for(x in 0 until w)nv21[index++]=sample(y,x,row)
+            for(row in 0 until h)for(x in 0 until w)nv21[index++]=sample(y,x+crop.left,row+crop.top)
             for(row in 0 until h/2)for(x in 0 until w/2) {
-                nv21[index++]=sample(v,x,row);nv21[index++]=sample(u,x,row)
+                nv21[index++]=sample(v,x+crop.left/2,row+crop.top/2);nv21[index++]=sample(u,x+crop.left/2,row+crop.top/2)
             }
             val out=ByteArrayOutputStream()
             if(!YuvImage(nv21,ImageFormat.NV21,w,h,null).compressToJpeg(Rect(0,0,w,h),55,out))return null

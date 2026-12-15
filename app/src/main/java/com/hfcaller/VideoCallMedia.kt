@@ -16,13 +16,14 @@ import kotlinx.coroutines.runBlocking
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLSocket
 
 internal object VideoCallMedia {
     fun hasCamera(context:Context)=context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
-    fun permitted(context:Context)=hasCamera(context) &&
-        context.checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED &&
-        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
+    fun cameraPermitted(context:Context)=hasCamera(context) && context.checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED
+    fun microphonePermitted(context:Context)=context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
+    fun permitted(context:Context)=cameraPermitted(context) && microphonePermitted(context)
 
     /** A frame may be decoded only after dimensions are checked, not merely its encoded length. */
     fun boundedImage(image:VideoImage):Boolean {
@@ -34,7 +35,7 @@ internal object VideoCallMedia {
 
     @SuppressLint("MissingPermission")
     fun run(context:Context,socket:SSLSocket,scope:CoroutineScope,allowed:()->Boolean,
-            muted:()->Boolean,cameraEnabled:()->Boolean,disableCamera:()->Unit,
+            muted:()->Boolean,cameraEnabled:()->Boolean,cameraFacing:()->CameraFacing,disableCamera:()->Unit,
             local:(VideoImage?)->Unit,remote:(VideoImage?)->Unit,audioArrived:()->Unit) {
         require(permitted(context) && allowed())
         val rate=16_000;val encoding=AudioFormat.ENCODING_PCM_16BIT
@@ -57,50 +58,49 @@ internal object VideoCallMedia {
                 val output=DataOutputStream(socket.outputStream)
                 recorder.startRecording();speaker.play()
                 val latest=AtomicReference<VideoImage?>(null)
+                val generation=AtomicLong(0)
+                fun live()=allowed() && microphonePermitted(context) && !socket.isClosed
                 val writer=scope.launch {
                     var camera:VideoCameraSource?=null
-                    var previous=false
+                    var previous:CameraFacing?=null
                     try {
                         val pcm=ByteArray(VideoCallProtocol.PCM_SIZE)
-                        while(!socket.isClosed && allowed()) {
-                            val wanted=cameraEnabled()
+                        while(live()) {
+                            if(cameraEnabled() && !cameraPermitted(context))disableCamera()
+                            val wanted=if(cameraEnabled() && cameraPermitted(context))cameraFacing()else null
                             if(wanted!=previous) {
+                                val token=generation.incrementAndGet()
+                                camera?.close();camera=null;latest.set(null);local(null)
+                                if(previous!=null)VideoCallProtocol.write(output,CallMediaPacket.CameraOff)
                                 previous=wanted
-                                if(wanted) {
+                                if(wanted!=null) {
                                     try {
-                                        camera=VideoCameraSource.open(context,{image->
-                                            if(allowed() && cameraEnabled()) {latest.set(image);local(image)}
-                                        },{disableCamera()})
+                                        camera=VideoCameraSource.open(context,wanted,{image->
+                                            if(generation.get()==token && live() && cameraPermitted(context) && cameraEnabled() && cameraFacing()==wanted) {latest.set(image);local(image)}
+                                        },{if(generation.get()==token)disableCamera()})
                                     } catch(_:Exception){disableCamera()}
-                                } else {
-                                    camera?.close();camera=null;latest.set(null);local(null)
-                                    VideoCallProtocol.write(output,CallMediaPacket.CameraOff)
                                 }
                             }
-                            var offset=0
-                            while(offset<pcm.size) {
-                                val count=recorder.read(pcm,offset,pcm.size-offset)
-                                if(count<=0)error("Audio capture stopped")
-                                offset+=count
-                            }
-                            if(!allowed())break
+                            if(!CallMediaPolicy.complete(pcm.size,::live){offset,count->recorder.read(pcm,offset,count)})break
                             PcmMutePolicy.apply(pcm,pcm.size,muted())
                             VideoCallProtocol.write(output,CallMediaPacket.Audio(pcm))
                             val image=latest.getAndSet(null)
-                            if(image!=null && cameraEnabled() && allowed())VideoCallProtocol.write(output,CallMediaPacket.Video(image))
+                            if(image!=null && cameraEnabled() && cameraPermitted(context) && cameraFacing()==previous && live())VideoCallProtocol.write(output,CallMediaPacket.Video(image))
                             output.flush()
                         }
                     } catch(_:Exception) {
                     } finally {
-                        camera?.close();latest.set(null);local(null);runCatching{socket.close()}
+                        generation.incrementAndGet();camera?.close();latest.set(null);local(null);runCatching{socket.close()}
                     }
                 }
                 try {
-                    while(!socket.isClosed && allowed()) {
-                        when(val packet=VideoCallProtocol.read(input)) {
+                    while(live()) {
+                        val packet=VideoCallProtocol.read(input)
+                        if(!live())break
+                        when(packet) {
                             is CallMediaPacket.Audio -> {
                                 audioArrived()
-                                if(speaker.write(packet.pcm,0,packet.pcm.size)<0)break
+                                if(!CallMediaPolicy.complete(packet.pcm.size,::live){offset,count->speaker.write(packet.pcm,offset,count)})break
                             }
                             is CallMediaPacket.Video -> {
                                 require(boundedImage(packet.image))
