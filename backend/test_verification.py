@@ -127,6 +127,21 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(self.verify.confirm(receipt.challenge_id,
                                             self.provider.codes[self.phone]).state, "active")
 
+    def test_resend_replaces_challenge_at_capacity(self):
+        self.verify = VerificationCoordinator(self.store, self.provider, b"x" * 32,
+                                              lambda: self.clock, capacity=1)
+        first = self.start()
+        old_code = self.provider.codes[self.phone]
+        self.clock += self.verify.RESEND
+        second = self.start()
+        self.assertNotEqual(first, second)
+        self.assertEqual(len(self.verify._challenges), 1)
+        with self.assertRaises(VerificationError):
+            self.verify.confirm(first, old_code)
+        with self.assertRaises(VerificationError):
+            self.start("+12025550101", "192.0.2.1")
+        self.assertEqual(self.verify.confirm(second, self.provider.codes[self.phone]).state, "active")
+
 
 if __name__ == "__main__":
     unittest.main()
