@@ -24,7 +24,7 @@ class HfCallerApplication : Application() {
             LargeFileSendStore(applicationContext,identity.pin,{ pin -> store.canCommunicate(pin) }),
             LargeFileReceiveStore(applicationContext,identity.pin,{ pin -> store.canCommunicate(pin) })
         )
-        connection = DirectConnection(identity, store, groups = groups, files = files).also {
+        connection = DirectConnection(identity, store, groups = groups, files = files, mediaContext=applicationContext).also {
             val number=getSharedPreferences("profile",MODE_PRIVATE).getString("number",null)
             val localDebug=BuildConfig.DEBUG && PhoneServiceClient.configured()==null
             val enabled=number!=null && (localDebug || PhoneSessionStore(applicationContext).load()?.phoneNumber==number)

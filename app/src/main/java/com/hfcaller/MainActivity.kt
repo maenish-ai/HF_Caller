@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         isForeground = true
         runtime.connection.foreground = true
+        runtime.connection.setVideoForeground(!lockEnabled || unlocked)
         ensureBackgroundService()
     }
 
@@ -133,6 +134,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        runtime.connection.setVideoForeground(false)
         if(lockEnabled)unlocked=false
         isForeground = false
         if (!ConnectionForegroundService.isRunning) runtime.connection.foreground = false
@@ -164,6 +166,9 @@ class MainActivity : ComponentActivity() {
             var logoutConfirm by remember { mutableStateOf(false) }
             var logoutStatus by remember { mutableStateOf("") }
             val accountScope=rememberCoroutineScope()
+            LaunchedEffect(lockEnabled,unlocked) {
+                runtime.connection.setVideoForeground(isForeground && (!lockEnabled || unlocked))
+            }
 
             LaunchedEffect(ownNumber, session?.accessToken,logoutBusy) {
                 val backgroundReceivingEnabled = !logoutBusy && ownNumber != null &&

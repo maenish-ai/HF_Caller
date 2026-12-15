@@ -1,6 +1,7 @@
 package com.hfcaller
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -36,7 +37,8 @@ internal class DirectConnection(
     private val store: ChatStore,
     private val port: Int = CALLER_PORT,
     private val groups: GroupStore? = null,
-    private val files: LargeFileRuntime? = null
+    private val files: LargeFileRuntime? = null,
+    private val mediaContext: Context? = null
 ) : Closeable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sockets = ConcurrentHashMap.newKeySet<SSLSocket>()
@@ -66,6 +68,29 @@ internal class DirectConnection(
     }
     @Volatile var foreground = false
     private var active: SSLSocket? = null
+    private var activeVideo=false
+    @Volatile private var videoForeground=false
+    val videoActive=MutableStateFlow(false)
+    val localVideo=MutableStateFlow<VideoImage?>(null)
+    val remoteVideo=MutableStateFlow<VideoImage?>(null)
+    private val cameraEnabled=MutableStateFlow(false)
+    val videoCameraEnabled=cameraEnabled.asStateFlow()
+    val supportsVideo:Boolean get()=mediaContext?.let(VideoCallMedia::hasCamera)==true
+
+    fun setVideoForeground(visible:Boolean) {
+        synchronized(lock) {
+            videoForeground=visible
+            if(!visible && activeVideo) {
+                cameraEnabled.value=false
+                incoming.value?.takeIf{it.video}?.answer?.complete(false)
+                runCatching{active?.close()}
+            }
+        }
+    }
+    fun toggleVideoCamera()=synchronized(lock){
+        if(activeVideo && videoActive.value && videoForeground && !closed)cameraEnabled.value=!cameraEnabled.value
+    }
+
     val updates = MutableStateFlow(0)
     val available = MutableStateFlow<Boolean?>(null)
     val status = MutableStateFlow("")
@@ -79,7 +104,7 @@ internal class DirectConnection(
         if (active != null && callActive.value && !closed) muted.value = !muted.value
     }
 
-    data class IncomingCall(val peer: Peer, val answer: CompletableDeferred<Boolean>)
+    data class IncomingCall(val peer: Peer, val answer: CompletableDeferred<Boolean>,val video:Boolean=false)
 
     fun start() {
         scope.launch {
@@ -315,6 +340,40 @@ internal class DirectConnection(
         }
     }
 
+    fun callVideo(peer:Peer) {
+        val context=mediaContext?:return
+        if(!videoForeground || !VideoCallMedia.permitted(context))return
+        scope.launch {
+            try {
+                val current=store.peers().firstOrNull{it.pin==peer.pin}?:return@launch
+                withPeer(current){socket->
+                    if(!claim(socket,true))return@withPeer
+                    try {
+                        socket.soTimeout=RING_TIMEOUT+5000
+                        val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
+                        output.writeInt(MAGIC);output.writeByte(VideoCallProtocol.OPERATION);output.flush()
+                        require(input.readUnsignedByte()==VideoCallProtocol.READY && input.readUnsignedByte()==VideoCallProtocol.VERSION)
+                        status.value="جارٍ الاتصال بالفيديو بـ ${peer.name}…"
+                        if(input.readUnsignedByte()==ACCEPTED && videoForeground && accountEnabled) {
+                            startVideo(context,socket,peer.pin)
+                        } else status.value="لم تُقبل مكالمة الفيديو."
+                    } finally{release(socket)}
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){if(!closed)status.value="تعذّرت مكالمة الفيديو أو انتهت."}
+        }
+    }
+
+    private fun startVideo(context:Context,socket:SSLSocket,pin:String) {
+        require(videoForeground && accountEnabled && store.canCommunicate(pin) && VideoCallMedia.permitted(context))
+        callActive.value=true;videoActive.value=true;cameraEnabled.value=true
+        status.value="مكالمة فيديو نشطة"
+        VideoCallMedia.run(context,socket,scope,
+            {videoForeground && accountEnabled && !closed && !socket.isClosed},
+            {muted.value},{cameraEnabled.value},{cameraEnabled.value=false},
+            {localVideo.value=it},{remoteVideo.value=it})
+    }
+
     fun call(peer: Peer) {
         scope.launch {
             try {
@@ -433,6 +492,27 @@ internal class DirectConnection(
                 LargeFileWire.receive(input,output,runtime.receive,pin)
                 refresh()
             }
+            VideoCallProtocol.OPERATION -> {
+                val context=mediaContext?:return
+                if(!supportsVideo)return
+                output.writeByte(VideoCallProtocol.READY);output.writeByte(VideoCallProtocol.VERSION);output.flush()
+                if(!claim(socket,true)) {
+                    output.writeByte(REJECTED);output.flush();return
+                }
+                val request=IncomingCall(peer,CompletableDeferred(),video=true)
+                incoming.value=request
+                try {
+                    val accepted=runBlocking{withTimeoutOrNull(RING_TIMEOUT.toLong()){request.answer.await()}}==true
+                    incoming.compareAndSet(request,null)
+                    val permitted=accepted && videoForeground && accountEnabled && store.canCommunicate(pin) && VideoCallMedia.permitted(context)
+                    output.writeByte(if(permitted)ACCEPTED else REJECTED);output.flush()
+                    if(permitted)startVideo(context,socket,pin)
+                }finally{
+                    incoming.compareAndSet(request,null)
+                    release(socket)
+                    if(!closed)status.value="انتهت مكالمة الفيديو."
+                }
+            }
             CALL -> {
                 if (!claim(socket)) {
                     output.writeByte(REJECTED)
@@ -461,9 +541,10 @@ internal class DirectConnection(
         }
     }
 
-    private fun claim(socket: SSLSocket): Boolean = synchronized(lock) {
-        if (active != null || closed || !accountEnabled || !foreground) return@synchronized false
+    private fun claim(socket: SSLSocket,video:Boolean=false): Boolean = synchronized(lock) {
+        if (active != null || closed || !accountEnabled || !foreground || (video && !videoForeground)) return@synchronized false
         muted.value = false
+        activeVideo=video
         active = socket
         true
     }
@@ -472,6 +553,11 @@ internal class DirectConnection(
         synchronized(lock) {
             if (active == socket) {
                 active = null
+                activeVideo=false
+                videoActive.value=false
+                cameraEnabled.value=false
+                localVideo.value=null
+                remoteVideo.value=null
                 callActive.value = false
                 muted.value = false
             }

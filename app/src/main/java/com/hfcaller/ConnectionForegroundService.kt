@@ -110,7 +110,7 @@ class ConnectionForegroundService : Service() {
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle("HF_Caller")
             .setContentText(
-                if (activeCall) "مكالمة صوتية نشطة"
+                if (activeCall) "مكالمة نشطة"
                 else "الاستقبال المباشر للمكالمات والرسائل يعمل"
             )
             .setContentIntent(openPending)

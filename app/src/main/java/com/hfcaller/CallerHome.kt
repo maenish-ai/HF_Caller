@@ -66,6 +66,7 @@ internal fun CallerHome(
     val updates by connection.updates.collectAsState()
     val listenerAvailable by connection.available.collectAsState()
     val callActive by connection.callActive.collectAsState()
+    val videoActive by connection.videoActive.collectAsState()
     val microphoneMuted by connection.microphoneMuted.collectAsState()
     val incoming by connection.incoming.collectAsState()
     val connectionStatus by connection.status.collectAsState()
@@ -136,6 +137,22 @@ internal fun CallerHome(
         } else if (!granted) error = "اسمح بالميكروفون لإجراء المكالمات."
     }
 
+    val videoPermissions=arrayOf(Manifest.permission.CAMERA,microphone)
+    fun videoGranted()=videoPermissions.all{context.checkSelfPermission(it)==PackageManager.PERMISSION_GRANTED}
+    var pendingVideoPin by remember {mutableStateOf<String?>(null)}
+    var pendingVideoRequest by remember {mutableStateOf<DirectConnection.IncomingCall?>(null)}
+    val videoPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){_ ->
+        val target=pendingVideoPin;pendingVideoPin=null
+        if(target!=null && videoGranted())scope.launch{
+            val peer=withContext(Dispatchers.IO){store.peers().firstOrNull{it.pin==target}}
+            if(peer!=null)connection.callVideo(peer)
+        } else error="اسمح بالكاميرا والميكروفون لمكالمة الفيديو."
+    }
+    val acceptVideoPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){_ ->
+        val request=pendingVideoRequest;pendingVideoRequest=null
+        if(request!=null && connection.incoming.value===request)request.answer.complete(videoGranted())
+    }
+
     LaunchedEffect(updates) {
         peers = withContext(Dispatchers.IO) { store.peers() }
     }
@@ -162,6 +179,11 @@ internal fun CallerHome(
             }
             TextButton(onClick = connection::endCall) { Text("إنهاء المكالمة") }
         }
+    }
+
+    if(videoActive) {
+        VideoCallPanel(connection)
+        return
     }
 
     val filePanelPeer=peers.firstOrNull { it.pin==filePanelPin }
@@ -235,6 +257,15 @@ internal fun CallerHome(
                     catch (_: Exception) { pendingOutgoingPin = null; error = "تعذّر طلب إذن الميكروفون." }
                 }
             },
+            callVideo = {
+                if(videoGranted())connection.callVideo(selected)
+                else if(pendingVideoPin==null){
+                    pendingVideoPin=selected.pin
+                    try{videoPermission.launch(videoPermissions)}
+                    catch(_:Exception){pendingVideoPin=null;error="تعذّر طلب إذن الفيديو."}
+                }
+            },
+            videoSupported=connection.supportsVideo,
             loadDraft = {
                 draftMutex.withLock { withContext(Dispatchers.IO) { store.draft(selected.pin) } }
             },
@@ -343,11 +374,18 @@ internal fun CallerHome(
     incoming?.let { request ->
         AlertDialog(
             onDismissRequest = { request.answer.complete(false) },
-            title = { Text("مكالمة واردة") },
+            title = { Text(if(request.video)"مكالمة فيديو واردة" else "مكالمة واردة") },
             text = { Text(request.peer.name) },
             confirmButton = {
                 Button(onClick = {
-                    if (context.checkSelfPermission(microphone) == PackageManager.PERMISSION_GRANTED) request.answer.complete(true)
+                    if(request.video) {
+                        if(videoGranted())request.answer.complete(true)
+                        else if(pendingVideoRequest==null) {
+                            pendingVideoRequest=request
+                            try{acceptVideoPermission.launch(videoPermissions)}
+                            catch(_:Exception){pendingVideoRequest=null;request.answer.complete(false)}
+                        }
+                    } else if (context.checkSelfPermission(microphone) == PackageManager.PERMISSION_GRANTED) request.answer.complete(true)
                     else if (pendingIncoming == null) {
                         pendingIncoming = request
                         try { acceptPermission.launch(microphone) }
@@ -367,6 +405,7 @@ private fun ChatScreen(
     forward: suspend (Message,String)->Unit, back: () -> Unit,
     updateAddress: () -> Unit, addImage: () -> Unit, addFile: () -> Unit,
     voiceAllowed: Boolean, sendVoice: suspend (ByteArray) -> Unit, call: () -> Unit,
+    callVideo:()->Unit,videoSupported:Boolean,
     loadDraft: suspend () -> String, saveDraft: (String) -> Unit,
     send: suspend (String) -> Boolean, unlink: () -> Unit
 ) {
@@ -453,6 +492,7 @@ private fun ChatScreen(
     Row {
         TextButton(onClick = back) { Text("رجوع") }
         TextButton(enabled=writable,onClick = call) { Text("اتصال صوتي") }
+        if(videoSupported)TextButton(enabled=writable,onClick=callVideo){Text("فيديو")}
         TextButton(onClick = updateAddress) { Text("تحديث الربط") }
     }
     Text(peer.name, style = MaterialTheme.typography.titleLarge)
