@@ -3,6 +3,7 @@ package com.hfcaller
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CancellationException
@@ -16,6 +17,7 @@ internal fun AccountPrivacyPanel(
     onDiscoverable: (Boolean) -> Unit,
     onLeasesCleared: () -> Unit
 ) {
+    val context=LocalContext.current
     val scope = rememberCoroutineScope()
     var expanded by remember(token) { mutableStateOf(false) }
     var profile by remember(token) { mutableStateOf<AccountProfile?>(null) }
@@ -40,21 +42,21 @@ internal fun AccountPrivacyPanel(
         if (busy) return
         busy = true
         scope.launch {
-            try { message = if (show(api.ownProfile(token))) "" else "اسم الحساب القديم يحتاج تصحيحاً. أدخل اسماً صالحاً ثم احفظه." }
+            try { message = if (show(api.ownProfile(token))) "" else context.getString(R.string.profile_repair) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { profile = null; message = "تعذّر تحميل إعدادات الحساب." }
+            catch (_: Exception) { profile = null; message = context.getString(R.string.profile_load_error) }
             finally { busy = false }
         }
     }
     LaunchedEffect(token) { load() }
     Column {
-        TextButton(onClick = { expanded = !expanded }) { Text("الملف الشخصي والخصوصية") }
+        TextButton(onClick = { expanded = !expanded }) { Text(context.getString(R.string.profile_privacy)) }
         if (expanded) {
             val current = profile
-            TextButton(enabled = !busy, onClick = { load() }) { Text("تحديث من الخدمة") }
+            TextButton(enabled = !busy, onClick = { load() }) { Text(context.getString(R.string.profile_refresh)) }
             if (current != null) {
                 OutlinedTextField(name, { name = it.take(200) }, enabled = !busy,
-                    label = { Text("اسم العرض") }, singleLine = true)
+                    label = { Text(context.getString(R.string.profile_name)) }, singleLine = true)
                 Text(stringResource(R.string.profile_avatar_preview,AccountProfilePolicy.avatarGlyph(avatar,name)),
                     style=MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.profile_avatar_scope),style=MaterialTheme.typography.labelSmall)
@@ -69,41 +71,41 @@ internal fun AccountPrivacyPanel(
                     }
                 }
                 TextButton(enabled = !busy, onClick = { discoverable = !discoverable }) {
-                    Text(if (discoverable) "الظهور بالدليل: مفعّل" else "الظهور بالدليل: معطّل")
+                    Text(if (discoverable) context.getString(R.string.profile_visible) else context.getString(R.string.profile_hidden))
                 }
-                Text("إخفاء الحساب يلغي عناوين النشر الحالية. إعادة الظهور لا تنشر أي جهاز تلقائياً ولا تلغي الربط اليدوي.")
+                Text(context.getString(R.string.profile_visibility_note))
                 val draft = AccountProfile(name.trim(), discoverable, current.revision,avatar)
                 Button(enabled = !busy && draft != current && runCatching { AccountProfilePolicy.validate(draft) }.isSuccess,
                     onClick = {
                         busy = true
                         scope.launch {
-                            try { show(api.updateProfile(token, draft,avatarChanged=avatar!=current.avatar)); message = "تم حفظ إعدادات الحساب." }
+                            try { show(api.updateProfile(token, draft,avatarChanged=avatar!=current.avatar)); message = context.getString(R.string.profile_saved) }
                             catch (cancelled: CancellationException) { throw cancelled }
                             catch (failure: PhoneServiceException) {
-                                if (failure.httpStatus == 409) { profile = null; message = "تغيّرت الإعدادات على جهاز آخر. حدّثها أولاً." }
-                                else message = "لم تؤكّد الخدمة حفظ الإعدادات."
+                                if (failure.httpStatus == 409) { profile = null; message = context.getString(R.string.profile_conflict) }
+                                else message = context.getString(R.string.profile_save_error)
                             }
-                            catch (_: Exception) { message = "لم تؤكّد الخدمة حفظ الإعدادات." }
+                            catch (_: Exception) { message = context.getString(R.string.profile_save_error) }
                             finally { busy = false }
                         }
-                    }) { Text("حفظ التغييرات") }
-                TextButton(enabled = !busy, onClick = { confirm = true }) { Text("إنهاء جلسات الأجهزة الأخرى") }
+                    }) { Text(context.getString(R.string.profile_save)) }
+                TextButton(enabled = !busy, onClick = { confirm = true }) { Text(context.getString(R.string.profile_revoke_others)) }
             }
             if (message.isNotBlank()) Text(message)
         }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
-        title = { Text("إنهاء الجلسات الأخرى؟") },
-        text = { Text("تبقى جلستك الحالية. تلغى الجلسات الأخرى وعناوين نشر جميع أجهزتك، لكن لا تُحذف المحادثات ولا تُلغى مفاتيح الربط اليدوي.") },
+        title = { Text(context.getString(R.string.profile_revoke_title)) },
+        text = { Text(context.getString(R.string.profile_revoke_note)) },
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
                 confirm = false; busy = true
                 scope.launch {
-                    try { api.revokeOtherSessions(token); onLeasesCleared(); message = "أكدت الخدمة إنهاء الجلسات الأخرى وإلغاء النشر." }
+                    try { api.revokeOtherSessions(token); onLeasesCleared(); message = context.getString(R.string.profile_revoke_success) }
                     catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { message = "لم تؤكّد الخدمة إنهاء الجلسات الأخرى." }
+                    catch (_: Exception) { message = context.getString(R.string.profile_revoke_error) }
                     finally { busy = false }
                 }
-            }) { Text("إنهاء الجلسات") }
-        }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("رجوع") } })
+            }) { Text(context.getString(R.string.profile_revoke)) }
+        }, dismissButton = { TextButton(onClick = { confirm = false }) { Text(context.getString(R.string.ui_back)) } })
 }

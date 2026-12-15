@@ -63,23 +63,23 @@ internal fun DevicePublicationPanel(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("نشر هذا الهاتف في دليل الحسابات", style = MaterialTheme.typography.titleMedium)
+        Text(context.getString(R.string.publish_title), style = MaterialTheme.typography.titleMedium)
         Text(
-            "النشر اختياري. عند النشر سيظهر عنوان الاتصال للأشخاص الذين يعثرون على حسابك عبر رقمك. لا تنشر عنوانًا إلا إذا كنت متأكدًا من إمكانية الوصول إليه؛ التطبيق لا يخمّن عنوانًا عامًا ولا يفتح منافذ الشبكة."
+            context.getString(R.string.publish_note)
         )
-        if (accountDiscoverable == false) Text("الظهور في دليل الحسابات معطّل؛ فعّله أولاً إذا أردت نشر الجهاز.")
+        if (accountDiscoverable == false) Text(context.getString(R.string.publish_hidden))
         if (!authenticated) {
-            Text("يلزم إعداد خدمة HTTPS وتوثيق رقم الهاتف قبل نشر الجهاز.")
+            Text(context.getString(R.string.publish_auth))
         }
         OutlinedTextField(
             value = host,
             onValueChange = { host = it.take(253) },
-            label = { Text("عنوان IP أو اسم نطاق، دون منفذ") },
+            label = { Text(context.getString(R.string.publish_host)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
         Text(
-            "عنوان مثل 192.168.x.x يعمل عادةً على شبكة Wi‑Fi نفسها فقط. للوصول من شبكة أخرى تحتاج عنوانًا عامًا أو إعداد شبكة مناسبًا. تأكد من إمكانية الوصول قبل النشر.",
+            context.getString(R.string.publish_network_note),
             style = MaterialTheme.typography.bodySmall
         )
         Button(
@@ -102,11 +102,11 @@ internal fun DevicePublicationPanel(
                             .apply()
                         publishedHost = receipt.host
                         expiresAtMillis = receipt.expiresAtMillis
-                        status = "تم نشر الجهاز. صلاحية النشر محدودة ويجب تجديده بعد انتهائها."
+                        status = context.getString(R.string.publish_success)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        status = failure.message ?: "تعذّر نشر الجهاز."
+                        status = context.getString(R.string.publish_error)
                     } finally {
                         busy = false
                     }
@@ -115,21 +115,20 @@ internal fun DevicePublicationPanel(
         ) {
             Text(
                 when {
-                    busy -> "جارٍ النشر…"
-                    isPublished -> "تحديث عنوان الجهاز"
-                    else -> "نشر الجهاز"
+                    busy -> context.getString(R.string.publish_busy)
+                    isPublished -> context.getString(R.string.publish_update)
+                    else -> context.getString(R.string.publish_action)
                 }
             )
         }
         if (isPublished) {
             Text(
-                "آخر نشر مؤكّد محلياً: " + publishedHost + " حتى " +
-                    java.text.DateFormat.getDateTimeInstance().format(java.util.Date(expiresAtMillis)) + "."
+                context.getString(R.string.publish_receipt,publishedHost,java.text.DateFormat.getDateTimeInstance().format(java.util.Date(expiresAtMillis)))
             )
         } else if (expiresAtMillis > 0L) {
-            Text("انتهت صلاحية النشر السابق. يمكنك نشر الجهاز مجددًا.")
+            Text(context.getString(R.string.publish_expired))
         } else {
-            Text("لا يوجد نشر مؤكّد محفوظ محلياً لهذا الهاتف.")
+            Text(context.getString(R.string.publish_none))
         }
         TextButton(
             enabled = authenticated && !busy,
@@ -147,18 +146,18 @@ internal fun DevicePublicationPanel(
                             .apply()
                         publishedHost = ""
                         expiresAtMillis = 0L
-                        status = "تم إلغاء نشر هذا الهاتف."
+                        status = context.getString(R.string.unpublish_success)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        status = failure.message ?: "تعذّر إلغاء نشر الجهاز."
+                        status = context.getString(R.string.unpublish_error)
                     } finally {
                         busy = false
                     }
                 }
             }
         ) {
-            Text("إلغاء نشر هذا الهاتف")
+            Text(context.getString(R.string.unpublish_action))
         }
         if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
     }

@@ -345,3 +345,6 @@ Parent `9a66c298a4ddca5836335f678b1dcc4a0592f9f6`. Add an idempotent account_ava
 
 ## Account avatar selector and legacy API compatibility
 Parent `2e98983e484db3e2e597b9939f3a697dbaa5d921`. Android profile model validates the six fixed presets, safe Unicode initial preview and optional server field. Only sends avatar on explicit change, preserving legacy server update shape for unchanged avatar. Own-profile selector with bilingual labels and clear no-photo/no-directory disclosure. Actual standalone JVM AccountProfilePolicy `744252ba7c563dd4e1dda60cfb3b2dab5b2ac90f`: 95 assertions passed, static 16 resource pair/placeholder checks passed. Backend/Android end-to-end and photo avatars/contact discovery presentation remain pending. Main unchanged.
+
+## Localized account privacy, publication and individual backups
+Parent `66043fe331d241898af40f8e5f6bb6a1dbd94a86`. 61 new Arabic/English resource pairs; localized profile, publication and backup dialogs and results; publication failure no longer displays arbitrary exception text. Static resource/reference/placeholder checks passed 122. Android compilation and UI not run. Main unchanged.

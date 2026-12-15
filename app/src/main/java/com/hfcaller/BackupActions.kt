@@ -57,7 +57,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
     fun runBackup(ticket:BackupRequestGuard.Ticket,stage:BackupStage,operation:suspend(CharArray)->Unit) {
         if(guard.current(stage)!==ticket)return
         if(!BackupRequestGuard.validSecret(ticket.restoring,password,repeatPassword)){
-            cancelRequest(ticket,"أُلغيت العملية لأن عبارة الاسترداد لم تعد متاحة.");return
+            cancelRequest(ticket,context.getString(R.string.backup_secret_lost));return
         }
         if(!guard.advance(ticket,stage,BackupStage.RUNNING))return
         val secret=password.toCharArray()
@@ -67,13 +67,13 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
                 withContext(Dispatchers.IO){operation(secret)}
                 if(guard.current(BackupStage.RUNNING)===ticket){
                     if(ticket.restoring)refresh()
-                    status=if(ticket.restoring)"تمت استعادة النسخة." else "تم حفظ النسخة المشفّرة."
+                    status=if(ticket.restoring)context.getString(R.string.backup_restored) else context.getString(R.string.backup_saved)
                 }
             }catch(cancelled:CancellationException){throw cancelled}
             catch(_:Exception){
                 if(guard.current(BackupStage.RUNNING)===ticket)
-                    status=if(ticket.restoring)"تعذّرت الاستعادة. تحقّق من الحساب ونوع النسخة وعبارة الاسترداد."
-                        else "تعذّر حفظ النسخة. جرّب ملفًا محليًا أو اختر نوع بيانات أصغر."
+                    status=if(ticket.restoring)context.getString(R.string.backup_restore_error)
+                        else context.getString(R.string.backup_save_error)
             }finally{
                 secret.fill('\u0000')
                 if(guard.finish(ticket))busy=false
@@ -84,7 +84,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
     fun drive(ticket:BackupRequestGuard.Ticket,stage:BackupStage,token:String?) {
         if(guard.current(stage)!==ticket)return
         if(token.isNullOrBlank()){
-            cancelRequest(ticket,"تعذّر تفويض Google Drive.");return
+            cancelRequest(ticket,context.getString(R.string.backup_drive_auth_error));return
         }
         runBackup(ticket,stage){secret->
             val driveBackup=DriveBackup(token)
@@ -103,7 +103,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
         if(result.resultCode==Activity.RESULT_OK){
             val token=runCatching{authorization.getAuthorizationResultFromIntent(result.data).accessToken}.getOrNull()
             drive(ticket,BackupStage.RESOLUTION,token)
-        }else cancelRequest(ticket,"لم يتم ربط حساب Google Drive.")
+        }else cancelRequest(ticket,context.getString(R.string.backup_drive_cancel))
     }
     val chooseAccount=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
         val ticket=guard.current(BackupStage.ACCOUNT)?:return@rememberLauncherForActivityResult
@@ -117,18 +117,18 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
                     if(guard.current(BackupStage.AUTHORIZE)===ticket){
                         val pending=result.pendingIntent
                         if(result.hasResolution()){
-                            if(pending==null)cancelRequest(ticket,"تعذّر تفويض Google Drive.")
+                            if(pending==null)cancelRequest(ticket,context.getString(R.string.backup_drive_auth_error))
                             else if(guard.advance(ticket,BackupStage.AUTHORIZE,BackupStage.RESOLUTION)){
                                 try{authorize.launch(IntentSenderRequest.Builder(pending.intentSender).build())}
-                                catch(_:Exception){cancelRequest(ticket,"تعذّر فتح التفويض.")}
+                                catch(_:Exception){cancelRequest(ticket,context.getString(R.string.backup_drive_resolution))}
                             }
                         }else drive(ticket,BackupStage.AUTHORIZE,result.accessToken)
                     }
                 }.addOnFailureListener{
                     if(guard.current(BackupStage.AUTHORIZE)===ticket)
-                        cancelRequest(ticket,"تعذّر ربط Drive. يمكنك اختيار ملف من الهاتف.")
+                        cancelRequest(ticket,context.getString(R.string.backup_drive_fallback))
                 }
-            }catch(_:Exception){cancelRequest(ticket,"تعذّر ربط Drive.")}
+            }catch(_:Exception){cancelRequest(ticket,context.getString(R.string.backup_drive_error))}
         }
     }
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
@@ -157,38 +157,38 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
     }
 
     Row {
-        TextButton(enabled = !busy, onClick = { restoring = false; visible = true }) { Text("نسخ احتياطي") }
-        TextButton(enabled = !busy, onClick = { restoring = true; visible = true }) { Text("استعادة") }
+        TextButton(enabled = !busy, onClick = { restoring = false; visible = true }) { Text(context.getString(R.string.backup_action)) }
+        TextButton(enabled = !busy, onClick = { restoring = true; visible = true }) { Text(context.getString(R.string.restore_action)) }
     }
-    if (busy) Text("جارٍ تجهيز النسخة أو انتظار التفويض…")
+    if (busy) Text(context.getString(R.string.backup_busy))
     if (status.isNotBlank()) Text(status)
     if (visible) {
         val ready = BackupRequestGuard.validSecret(restoring,password,repeatPassword)
         AlertDialog(
             onDismissRequest = { if (!busy) { visible = false; password = ""; repeatPassword = "" } },
-            title = { Text(if (restoring) "استعادة نسخة مشفّرة" else "نسخة احتياطية مشفّرة") },
+            title = { Text(if (restoring) context.getString(R.string.backup_restore_title) else context.getString(R.string.backup_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (restoring) "في Drive اختر الحساب ونوع النسخة نفسها. النسختان v4 وv5 لا تعيدان الربط تلقائياً. في v5 تُستعاد الرسائل المعلّقة كسجل ولا تُعاد جدولة أوامر الإرسال القديمة؛ النسخ الأقدم تحتفظ بسلوكها السابق."
-                        else "نسخة v5 تحفظ المحادثات الفردية وتعديلات النص والحذف ومواعيد الحذف المحلي القائمة. النسخة الكاملة تشمل المسودات والتنظيم والكتم والحظر والتثبيت وسجل المكالمات والردود والتفاعلات والإيصالات المحفوظة غير المعلّقة. على هوية أخرى تُستعاد المحادثات كسجل وسجل المكالمات والمواعيد القائمة فقط. لا تشمل المجموعات أو مخزن الملفات الكبيرة ولا تُفعّل إعدادات الإرسال أو الحذف للمحادثات المستقبلية."
+                        if (restoring) context.getString(R.string.backup_restore_note)
+                        else context.getString(R.string.backup_scope_note)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(1 to "رسائل", 2 to "صور", 3 to "كل المحادثات الفردية").forEach { (value, title) ->
+                        listOf(1 to context.getString(R.string.backup_messages), 2 to context.getString(R.string.backup_images), 3 to context.getString(R.string.backup_full)).forEach { (value, title) ->
                             FilterChip(selected = mode == value, enabled=!busy,onClick = { mode = value }, label = { Text(title) })
                         }
                     }
                     OutlinedTextField(
                         password, { password = it.take(128) },enabled=!busy,
-                        label = { Text("عبارة الاسترداد") }, singleLine = true,
+                        label = { Text(context.getString(R.string.backup_phrase)) }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation()
                     )
                     if (!restoring) OutlinedTextField(
                         repeatPassword, { repeatPassword = it.take(128) },enabled=!busy,
-                        label = { Text("أعد إدخال العبارة") }, singleLine = true,
+                        label = { Text(context.getString(R.string.backup_repeat)) }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation()
                     )
-                    Text("12 حرفًا على الأقل. حدّ النسخة الواحدة 24 ميغابايت.",
+                    Text(context.getString(R.string.backup_limits),
                         style = MaterialTheme.typography.bodySmall)
                 }
             },
@@ -199,7 +199,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
                         busy=true
                         try{
                             chooseAccount.launch(AccountManager.newChooseAccountIntent(null,null,arrayOf("com.google"),null,null,null,null))
-                        }catch(_:Exception){cancelRequest(ticket,"تعذّر فتح منتقي حسابات Google.")}
+                        }catch(_:Exception){cancelRequest(ticket,context.getString(R.string.backup_picker_error))}
                     }
                 }) { Text("Google Drive") }
             },
@@ -212,9 +212,9 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
                         try{
                             if(ticket.restoring)load.launch(arrayOf("*/*"))
                             else save.launch("HF_Caller-${System.currentTimeMillis()}.hfc")
-                        }catch(_:Exception){cancelRequest(ticket,"تعذّر فتح اختيار الملف.")}
+                        }catch(_:Exception){cancelRequest(ticket,context.getString(R.string.file_picker_error))}
                     }
-                }) { Text("ملف") }
+                }) { Text(context.getString(R.string.backup_file)) }
             }
         )
     }
