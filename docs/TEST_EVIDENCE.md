@@ -176,3 +176,5 @@
 - Static source/resource verification: 122 checks for 61 new bilingual pairs. No Android tests executed in this batch.
 
 - Static archive/storage/transfer source and resource verification: 302 checks over 90 new pairs; Android aapt/Compose not run.
+
+- Actual standalone Kotlin/JVM NetworkChangePolicy `e231f83a90febbdb4b72cb5541e423695315e749`: 1300 assertions passed (duplicate callbacks, stale loss and replacement). Android callback/manifest not compiled here.

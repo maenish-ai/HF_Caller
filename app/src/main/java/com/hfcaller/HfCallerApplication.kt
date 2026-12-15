@@ -15,6 +15,8 @@ class HfCallerApplication : Application() {
     internal lateinit var connection: DirectConnection
         private set
 
+    private var networkMonitor:DefaultNetworkMonitor?=null
+
     override fun onCreate() {
         super.onCreate()
         identity = PeerIdentity()
@@ -32,5 +34,6 @@ class HfCallerApplication : Application() {
             it.setAccountEnabled(enabled,if(localDebug)null else session?.expiresAtMillis)
             it.start()
         }
+        networkMonitor=DefaultNetworkMonitor(this,connection).also{it.start()}
     }
 }

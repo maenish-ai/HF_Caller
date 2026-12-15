@@ -201,6 +201,13 @@ internal class DirectConnection(
 
     val updates = MutableStateFlow(0)
     val available = MutableStateFlow<Boolean?>(null)
+    private val observedNetwork=MutableStateFlow(NetworkObservation.UNKNOWN)
+    val networkObservation=observedNetwork.asStateFlow()
+    fun onDefaultNetworkChanged(observation:NetworkObservation){
+        if(closed)return
+        observedNetwork.value=observation
+        if(observation==NetworkObservation.AVAILABLE && accountEnabled)retryPending()
+    }
     val status = MutableStateFlow("")
     val incoming = MutableStateFlow<IncomingCall?>(null)
     val receivedMessages = MutableSharedFlow<Peer>(extraBufferCapacity = 16)

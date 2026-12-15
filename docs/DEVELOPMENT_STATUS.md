@@ -351,3 +351,6 @@ Parent `66043fe331d241898af40f8e5f6bb6a1dbd94a86`. 61 new Arabic/English resourc
 
 ## Localized archive, storage, gallery and transfer panels
 Parent `9172a992c4cd5e2869de2b210dd7a666891937d8`. 90 new Arabic/English resource pairs for four panels including formatted transfer counts and storage usage. Static reference and placeholder verification passed 302 checks. No Android compilation or UI tests executed. Main unchanged.
+
+## Default-network transition retry hints
+Parent `50e829952c6ee794d136701495a91c2986fc6b78`. Android default-network callback feeds a deduplicated process-local observation; new network triggers existing bounded retry scanner only when account/foreground gate permits. No Internet probe, NAT/port change or inference of peer reachability. UI distinguishes default network absence from listener failure. Actual standalone Kotlin/JVM NetworkChangePolicy `e231f83a90febbdb4b72cb5541e423695315e749` passed 1300 assertions; Android callback/transition tests not run. Main unchanged.

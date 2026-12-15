@@ -65,6 +65,7 @@ internal fun CallerHome(
     val context = LocalContext.current
     val updates by connection.updates.collectAsState()
     val listenerAvailable by connection.available.collectAsState()
+    val network by connection.networkObservation.collectAsState()
     val callActive by connection.callActive.collectAsState()
     val videoActive by connection.videoActive.collectAsState()
     val audioRoute by connection.audioRoute.collectAsState()
@@ -223,7 +224,8 @@ internal fun CallerHome(
         else if(selected!=null) selectedNumber=null
         else showingConversations=false
     }
-    if (listenerAvailable == false) Text("تعذّر استقبال الاتصالات على هذا الهاتف.")
+    if (listenerAvailable == false) Text(context.getString(R.string.network_listener_error))
+    if(network==NetworkObservation.UNAVAILABLE)Text(context.getString(R.string.network_default_missing),style=MaterialTheme.typography.bodySmall)
     if (connectionStatus.isNotBlank()) Text(connectionStatus)
     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
     if (callActive && incoming == null) {

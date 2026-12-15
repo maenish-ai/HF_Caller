@@ -249,4 +249,6 @@
     <string name="transfer_title">ملفات كبيرة · %1$s</string>
     <string name="transfer_acked_count">الأجزاء المؤكدة: %1$d/%2$d</string>
     <string name="transfer_received_count">الأجزاء المحفوظة: %1$d/%2$d</string>
+    <string name="network_listener_error">تعذّر استقبال الاتصالات على هذا الهاتف.</string>
+    <string name="network_default_missing">لا توجد شبكة افتراضية مرصودة حالياً. قد تبقى شبكة محلية مباشرة متاحة.</string>
 </resources>
