@@ -16,6 +16,8 @@ class AccountSessionInventoryPolicyTest {
         assertEquals(page, AccountSessionInventoryPolicy.validate("", page))
         val last = AccountSessionPage(listOf(row(21)), null)
         assertEquals(last, AccountSessionInventoryPolicy.validate(id(20), last))
+        val expiring = AccountSessionPage(listOf(rows[0].copy(accessExpiresInSeconds = 0)), null)
+        assertEquals(expiring, AccountSessionInventoryPolicy.validate("", expiring))
         assertFalse(AccountSessionInventoryPolicy.canRevoke(rows[0]))
         assertTrue(AccountSessionInventoryPolicy.canRevoke(rows[1]))
         assertEquals(AccountSessionPage(emptyList(), null),
