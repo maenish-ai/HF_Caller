@@ -11,7 +11,7 @@ internal class ScreenShareRuntime {
         internal val answer=CompletableDeferred<Boolean>()
         internal val resources=mutableListOf<Closeable>()
     }
-    data class View(val lease:Lease,val accepted:Boolean)
+    data class View(val lease:Lease,val accepted:Boolean,val frame:ByteArray?=null)
     private val lock=Any()
     private val consent=ScreenShareConsent()
     private var current:Lease?=null
@@ -51,10 +51,14 @@ internal class ScreenShareRuntime {
     fun accepted(lease:Lease):Boolean=synchronized(lock){
         if(current!==lease)return@synchronized false
         if(!lease.outgoing && lease.answer.getCompletedOrFalse()!=true)return@synchronized false
-        mutableView.value=View(lease,true);true
+        if(mutableView.value?.accepted!=true)mutableView.value=View(lease,true)
+        true
     }
     fun publish(lease:Lease,jpeg:ByteArray?)=synchronized(lock){
-        if(current===lease && !lease.outgoing && mutableView.value?.accepted==true)mutableFrame.value=jpeg
+        if(current===lease && !lease.outgoing && mutableView.value?.accepted==true){
+            mutableView.value=View(lease,true,jpeg)
+            mutableFrame.value=jpeg
+        }
     }
     fun finish(lease:Lease)=stopMatching{it===lease}
     fun stopIncoming()=stopMatching{!it.outgoing}

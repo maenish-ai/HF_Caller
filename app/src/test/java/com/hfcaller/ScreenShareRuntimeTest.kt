@@ -5,6 +5,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScreenShareRuntimeTest {
+    @Test fun publishedFrameBelongsToExactAcceptedView(){
+        val a="a".repeat(64);val b="b".repeat(64)
+        val runtime=ScreenShareRuntime()
+        val old=runtime.claimIncoming(java.util.UUID.randomUUID().toString(),a,"A")!!
+        runtime.answer(old,true);runtime.accepted(old)
+        val image=byteArrayOf(7)
+        runtime.publish(old,image)
+        assertSame(image,runtime.view.value?.frame)
+        runtime.finish(old)
+        val fresh=runtime.claimIncoming(java.util.UUID.randomUUID().toString(),b,"B")!!
+        runtime.answer(fresh,true);runtime.accepted(fresh)
+        runtime.publish(old,image)
+        assertSame(fresh,runtime.view.value?.lease)
+        assertNull(runtime.view.value?.frame)
+        val next=byteArrayOf(8)
+        runtime.publish(fresh,next);runtime.accepted(fresh)
+        assertSame(next,runtime.view.value?.frame)
+    }
+
     @Test fun stopBeforeTransportCancelsOnlyTheMatchingConsent(){
         val a="a".repeat(64);val b="b".repeat(64)
         val runtime=ScreenShareRuntime()

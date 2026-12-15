@@ -64,9 +64,9 @@ internal fun ScreenShareButton(connection:DirectConnection,peer:Peer,enabled:Boo
 @Composable
 internal fun ScreenShareStatusPanel(connection:DirectConnection):Boolean{
     val state by connection.screenShare.view.collectAsState()
-    val frame by connection.screenShare.frame.collectAsState()
     val current=state?:return false
     val lease=current.lease
+    val frame=current.frame
     if(!lease.outgoing && !current.accepted){
         AlertDialog(onDismissRequest={connection.screenShare.answer(lease,false)},
             title={Text("طلب عرض شاشة وارد")},

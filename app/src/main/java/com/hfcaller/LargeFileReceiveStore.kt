@@ -245,6 +245,14 @@ internal class LargeFileReceiveStore(
         scan(db, entry, output)
     }
 
+    /** Validate the reviewed complete file before opening the chosen output provider. */
+    fun exportReviewed(reviewed:LargeFileManifest,open:()->OutputStream)=transaction{db->
+        val entry=requireNotNull(read(db,reviewed.senderPin,reviewed.transferId))
+        require(entry.state==FileReceiveState.COMPLETE && entry.manifest==reviewed)
+        scan(db,entry)
+        open().use{scan(db,entry,it)}
+    }
+
     /** Cancel/delete content, releasing quota; retain manifest tombstone to prevent silent replay. */
     fun cancel(sender: String, id: String) = transaction { db ->
         requireNotNull(read(db, sender, id))

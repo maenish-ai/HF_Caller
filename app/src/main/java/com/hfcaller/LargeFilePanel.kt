@@ -30,6 +30,7 @@ internal fun LargeFilePanel(peer:Peer, runtime:LargeFileRuntime, connection:Dire
     var status by remember { mutableStateOf("") }
     var export by remember { mutableStateOf<LargeFileManifest?>(null) }
     var archive by remember { mutableStateOf<LargeFileManifest?>(null) }
+    var picking by remember(peer.pin){mutableStateOf(false)}
 
     fun action(block:suspend ()->Unit) {
         if(busy)return
@@ -43,7 +44,8 @@ internal fun LargeFilePanel(peer:Peer, runtime:LargeFileRuntime, connection:Dire
     }
 
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if(uri!=null) action {
+        val requested=picking;picking=false
+        if(requested && uri!=null) action {
             withContext(Dispatchers.IO) {
                 val resolver=context.contentResolver
                 val meta=resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE),
@@ -63,8 +65,8 @@ internal fun LargeFilePanel(peer:Peer, runtime:LargeFileRuntime, connection:Dire
         export=null
         if(uri!=null && m!=null) action {
             withContext(Dispatchers.IO) {
-                requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use {
-                    runtime.receive.export(m.senderPin,m.transferId,it)
+                runtime.receive.exportReviewed(m){
+                    requireNotNull(context.contentResolver.openOutputStream(uri,"wt"))
                 }
             }
         }
@@ -81,8 +83,11 @@ internal fun LargeFilePanel(peer:Peer, runtime:LargeFileRuntime, connection:Dire
         return
     }
     Row {
-        TextButton(enabled=!busy,onClick=close){Text("رجوع")}
-        TextButton(enabled=!busy,onClick={picker.launch("*/*")}){Text("اختيار ملف")}
+        TextButton(enabled=!busy && !picking && export==null,onClick=close){Text("رجوع")}
+        TextButton(enabled=!busy && !picking && export==null,onClick={
+            picking=true
+            try{picker.launch("*/*")}catch(_:Exception){picking=false;status="تعذّر فتح اختيار الملف."}
+        }){Text("اختيار ملف")}
     }
     Text("ملفات كبيرة · ${peer.name}",style=MaterialTheme.typography.titleLarge)
     Text("حتى 32 MiB. اختر ملفاً ثم اضغط عرض/استئناف. يجب قبول الملف في شاشة المستلم أولاً.")
@@ -132,10 +137,11 @@ internal fun LargeFilePanel(peer:Peer, runtime:LargeFileRuntime, connection:Dire
                     if(item.state==FileReceiveState.OFFERED)Button(enabled=!busy,onClick={
                         action{withContext(Dispatchers.IO){runtime.receive.accept(m)}}
                     }){Text("قبول")}
-                    if(item.state==FileReceiveState.COMPLETE)TextButton(enabled=!busy && export==null,onClick={
-                        export=m;exporter.launch(m.name)
+                    if(item.state==FileReceiveState.COMPLETE)TextButton(enabled=!busy && !picking && export==null,onClick={
+                        export=m
+                        try{exporter.launch(m.name)}catch(_:Exception){export=null;status="تعذّر فتح الحفظ."}
                     }){Text("حفظ الملف")}
-                    if(item.state==FileReceiveState.COMPLETE)TextButton(enabled=!busy && export==null,onClick={archive=m}){
+                    if(item.state==FileReceiveState.COMPLETE)TextButton(enabled=!busy && !picking && export==null,onClick={archive=m}){
                         Text("نسخة مشفّرة")
                     }
                     if(item.state!=FileReceiveState.CANCELLED)TextButton(enabled=!busy,onClick={
