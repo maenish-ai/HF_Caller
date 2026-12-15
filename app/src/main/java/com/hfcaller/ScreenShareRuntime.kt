@@ -58,7 +58,11 @@ internal class ScreenShareRuntime {
     }
     fun finish(lease:Lease)=stopMatching{it===lease}
     fun stopIncoming()=stopMatching{!it.outgoing}
-    fun stopOutgoing(id:String)=stopMatching{it.outgoing && it.id==id}
+    /** Cancel the consent and detach its lease atomically, including before transport starts. */
+    fun stopOutgoing(id:String){
+        val removed=synchronized(lock){consent.cancel(id);detach{it.outgoing && it.id==id}}
+        release(removed)
+    }
     fun stopActive()=stopMatching{true}
     fun stopAll(){
         val removed=synchronized(lock){consent.clear();detach{true}}

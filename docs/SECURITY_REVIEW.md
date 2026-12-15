@@ -32,3 +32,5 @@ Preserve pinned mutual TLS, Android Keystore identity, HFC1 pairing and authenti
 
 ## Screen sharing boundary
 Dedicated pinned mTLS operation; selected peer and one-use OS consent bound in process memory; authenticated receiver must explicitly accept before projection starts. Nonexported nonsticky service with mediaProjection type, visible stop notification, no audio capture/recording, no FLAG_SECURE bypass or virtual display secure flag. Frame sizes/dimensions and sequence ACK checked; memory-only latest frame; revoke, screen off, device/app lock, account/pairing invalidation and disconnect stop the lease. Android lifecycle, FGS permission and OEM behavior must be verified on API 26–35+ hardware before acceptance; no group share or independent audit claimed.
+
+- Screen-share stop atomically cancels matching pending consent as well as active lease; service invalidates running ID before release, unique session-specific stop intents, immediate screen-off callback with interactive/keyguard fallback. No claim of Android timing acceptance or zero already-in-flight frames.

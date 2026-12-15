@@ -7,7 +7,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -15,6 +18,7 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,11 +34,33 @@ class ScreenShareService:Service() {
     @Volatile private var runningId:String?=null
     private val keyguard get()=getSystemService(KeyguardManager::class.java)
     private val power get()=getSystemService(PowerManager::class.java)
+    private var registered=false
+    private val screenOff=object:BroadcastReceiver(){
+        override fun onReceive(context:Context?,intent:Intent?){
+            if(intent?.action==Intent.ACTION_SCREEN_OFF)runningId?.let(::stopSession)
+        }
+    }
+
+    override fun onCreate(){
+        super.onCreate()
+        registered=runCatching{
+            ContextCompat.registerReceiver(this,screenOff,IntentFilter(Intent.ACTION_SCREEN_OFF),ContextCompat.RECEIVER_NOT_EXPORTED)
+        }.isSuccess
+    }
+
+    private fun stopSession(id:String){
+        if(runningId!=id)return
+        // Revoke the service grant before closing resources; no asynchronous restart window.
+        runningId=null
+        connection.screenShare.stopOutgoing(id)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
 
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
         val id=intent?.getStringExtra(EXTRA_ID)
         if(intent?.action==STOP){
-            if(id!=null && runningId==id){connection.screenShare.stopOutgoing(id);stopSelf()}
+            if(id!=null)stopSession(id)
             return START_NOT_STICKY
         }
         if(runningId!=null){
@@ -81,8 +107,7 @@ class ScreenShareService:Service() {
             finally{
                 withContext(NonCancellable+Dispatchers.Main){
                     if(runningId==id){
-                        runningId=null
-                        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()
+                        stopSession(id)
                     }
                 }
             }
@@ -95,7 +120,7 @@ class ScreenShareService:Service() {
             flags=Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         },PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop=PendingIntent.getService(this,602,Intent(this,ScreenShareService::class.java).apply{
-            action=STOP;putExtra(EXTRA_ID,id)
+            action=STOP;data=Uri.parse("hfcaller://screen-share/stop/$id");putExtra(EXTRA_ID,id)
         },PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentTitle("HF_Caller · مشاركة الشاشة")
@@ -106,7 +131,8 @@ class ScreenShareService:Service() {
 
     override fun onDestroy(){
         val id=runningId;runningId=null
-        if(id!=null){connection.screenShare.cancelConsent(id);connection.screenShare.stopOutgoing(id)}
+        if(id!=null)connection.screenShare.stopOutgoing(id)
+        if(registered){runCatching{unregisterReceiver(screenOff)};registered=false}
         scope.cancel()
         super.onDestroy()
     }

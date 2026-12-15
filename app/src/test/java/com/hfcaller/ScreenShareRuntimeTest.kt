@@ -5,6 +5,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScreenShareRuntimeTest {
+    @Test fun stopBeforeTransportCancelsOnlyTheMatchingConsent(){
+        val a="a".repeat(64);val b="b".repeat(64)
+        val runtime=ScreenShareRuntime()
+        val first=runtime.prepare(a,100)!!
+        runtime.stopOutgoing(first.id)
+        assertNull(runtime.claimOutgoing(first.id,a,"A",101))
+        val second=runtime.prepare(b,102)!!
+        runtime.stopOutgoing(first.id)
+        val lease=runtime.claimOutgoing(second.id,b,"B",103)!!
+        runtime.stopOutgoing(first.id)
+        assertTrue(runtime.isCurrent(lease))
+        runtime.stopOutgoing(second.id)
+        assertNull(runtime.view.value)
+    }
+
     @Test fun stoppedLeasesCannotAffectLaterSessions(){
         val a="a".repeat(64);val b="b".repeat(64)
         val runtime=ScreenShareRuntime()

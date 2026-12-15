@@ -33,7 +33,7 @@ internal fun ScreenShareButton(connection:DirectConnection,peer:Peer,enabled:Boo
     val consent=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
         val request=pending;pending=null
         if(request!=null){
-            if(result.resultCode==Activity.RESULT_OK && result.data!=null){
+            if(result.resultCode==Activity.RESULT_OK && result.data!=null && request.pin==peer.pin && enabled){
                 try{ContextCompat.startForegroundService(context,ScreenShareService.intent(context,request,requireNotNull(result.data)))}
                 catch(_:Exception){connection.screenShare.cancelConsent(request.id);error="تعذّر تشغيل مشاركة الشاشة."}
             }else{connection.screenShare.cancelConsent(request.id);error="لم تُمنح موافقة مشاركة الشاشة."}

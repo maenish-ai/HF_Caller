@@ -138,3 +138,5 @@
 - ScreenShareRuntime actual tested blob `03675778993880e9abcfd36d400414d51c9bda42` matched GitHub. Authenticated sender/recipient synthetic-frame Android instrumentation authored (not run). No MediaProjection/OEM device test performed.
 
 - Actual local standalone Kotlin/JVM BackupReplayPolicy blob `e542d1604e1db67476a57acd12e77a7638ebbe6a`: PASS 288 assertions across versions 3–5 and boolean combinations. Android repeated-import/block/unblock regression authored only.
+
+- Actual local JVM/coroutines ScreenShareRuntime `7c691898610e8a2aea48f8c22808f53c6200a493`: 1,600 assertions in 200 concurrent stop/claim races, stale IDs and inbound lease isolation. Android screen-off broadcast/PendingIntent/FGS behavior not executed.
