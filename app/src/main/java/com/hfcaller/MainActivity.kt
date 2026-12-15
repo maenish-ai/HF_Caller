@@ -490,11 +490,13 @@ class MainActivity : ComponentActivity() {
             Text("يُرسل إلى خدمة الحسابات الرقم الذي تختار البحث عنه فقط، وليس دفتر جهات الاتصال كاملًا.")
         }
         if(api!=null && sessionToken!=null) {
-            AccountPrivacyPanel(api, sessionToken, onProfileName, { accountDiscoverable = it }, {
-                getSharedPreferences("hfcaller_device_publication_v1", MODE_PRIVATE).edit()
-                    .remove("host_${runtime.identity.pin}").remove("expires_${runtime.identity.pin}").apply()
-                publicationEpoch++
-            })
+            androidx.compose.runtime.key(sessionToken) {
+                AccountPrivacyPanel(api, sessionToken, onProfileName, { accountDiscoverable = it }, {
+                    getSharedPreferences("hfcaller_device_publication_v1", MODE_PRIVATE).edit()
+                        .remove("host_${runtime.identity.pin}").remove("expires_${runtime.identity.pin}").apply()
+                    publicationEpoch++
+                })
+            }
             AccountDevicePanel(api,sessionToken,runtime.identity.pin)
         }
         androidx.compose.runtime.key(sessionToken, publicationEpoch) {

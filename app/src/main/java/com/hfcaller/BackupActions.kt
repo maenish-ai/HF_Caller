@@ -161,10 +161,10 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (restoring) "في Drive اختر الحساب ونوع النسخة نفسها."
-                        else "احفظ عبارة الاسترداد. نسخة v3 تحفظ سجل المحادثات وتعديلات النص والحذف. على هاتف آخر تُستعاد كسجل فقط، ويلزم الربط مجدداً."
+                        else "احفظ عبارة الاسترداد. نسخة v3 تحفظ سجل المحادثات الفردية وتعديلات النص والحذف. لا تشمل مخزن الملفات الكبيرة أو المجموعات. على هاتف آخر تُستعاد كسجل فقط، ويلزم الربط مجدداً."
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(1 to "رسائل", 2 to "صور", 3 to "الكل والملفات").forEach { (value, title) ->
+                        listOf(1 to "رسائل", 2 to "صور", 3 to "كل المحادثات الفردية").forEach { (value, title) ->
                             FilterChip(selected = mode == value, onClick = { mode = value }, label = { Text(title) })
                         }
                     }

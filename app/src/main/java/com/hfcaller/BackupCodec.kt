@@ -1,7 +1,6 @@
 package com.hfcaller
 
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.InputStream
@@ -15,6 +14,7 @@ import javax.crypto.spec.SecretKeySpec
 
 internal object BackupCodec {
     const val MAX_BYTES = 24 * 1024 * 1024
+    const val MAX_ENCRYPTED_BYTES = MAX_BYTES + 4 + 16 + 12 + 16
     private const val MAGIC = 0x48464231
     private const val MAGIC_V2 = 0x48464232
     private const val MAGIC_V3 = 0x48464233
@@ -30,37 +30,47 @@ internal object BackupCodec {
         val random = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
-        val data = LimitedBuffer()
-        DataOutputStream(data).use(records)
-        val plain = data.toByteArray()
+        val data = LimitedBuffer(MAX_BYTES)
+        val magic = when (formatVersion) { 1 -> MAGIC; 2 -> MAGIC_V2; else -> MAGIC_V3 }
+        val encrypted = try {
+            DataOutputStream(data).use(records)
+            data.finish(cipher(Cipher.ENCRYPT_MODE, password, salt, nonce, magic))
+        } finally {
+            data.clear()
+        }
         try {
-            val magic = when(formatVersion){1->MAGIC;2->MAGIC_V2;else->MAGIC_V3}
-            val cipher = cipher(Cipher.ENCRYPT_MODE, password, salt, nonce, magic)
             DataOutputStream(destination).use {
                 it.writeInt(magic)
                 it.write(salt)
                 it.write(nonce)
-                it.write(cipher.doFinal(plain))
+                it.write(encrypted)
             }
         } finally {
-            plain.fill(0)
+            encrypted.fill(0)
         }
     }
 
     fun read(source: InputStream, password: CharArray, records: (DataInputStream) -> Unit) =
-        readVersioned(source,password){_,input->records(input)}
+        readVersioned(source, password) { _, input -> records(input) }
 
-    fun readVersioned(source:InputStream,password:CharArray,records:(Int,DataInputStream)->Unit){
+    fun readVersioned(source: InputStream, password: CharArray, records: (Int, DataInputStream) -> Unit) {
         DataInputStream(source).use {
             val magic = it.readInt()
             require(magic in setOf(MAGIC, MAGIC_V2, MAGIC_V3))
             val salt = ByteArray(SALT_BYTES).apply(it::readFully)
             val nonce = ByteArray(NONCE_BYTES).apply(it::readFully)
             val buffer = LimitedBuffer(MAX_BYTES + 16)
-            it.copyTo(buffer)
-            val plain = cipher(Cipher.DECRYPT_MODE, password, salt, nonce, magic).doFinal(buffer.toByteArray())
+            val plain = try {
+                it.copyTo(buffer)
+                buffer.finish(cipher(Cipher.DECRYPT_MODE, password, salt, nonce, magic))
+            } finally {
+                buffer.clear()
+            }
             try {
-                DataInputStream(ByteArrayInputStream(plain)).use{data->records(when(magic){MAGIC->1;MAGIC_V2->2;else->3},data)}
+                // Never pass bytes to a record parser until GCM authentication succeeds.
+                DataInputStream(ByteArrayInputStream(plain)).use { data ->
+                    records(when (magic) { MAGIC -> 1; MAGIC_V2 -> 2; else -> 3 }, data)
+                }
             } finally {
                 plain.fill(0)
             }
@@ -85,15 +95,39 @@ internal object BackupCodec {
         }
     }
 
-    private class LimitedBuffer(private val limit: Int = MAX_BYTES) : ByteArrayOutputStream() {
-        override fun write(value: Int) {
-            require(count < limit)
-            super.write(value)
+    /** Bounded backing capacity; no toByteArray copy of the full plaintext/ciphertext.
+     * Old backing arrays and the current buffer are wiped on replacement/exit. */
+    private class LimitedBuffer(private val limit: Int) : OutputStream() {
+        private var bytes = ByteArray(minOf(8192, limit))
+        private var size = 0
+
+        private fun reserve(length: Int) {
+            require(length in 0..(limit - size))
+            val needed = size + length
+            if (needed <= bytes.size) return
+            val next = ByteArray(maxOf(needed, minOf(limit, bytes.size * 2)))
+            bytes.copyInto(next, endIndex = size)
+            bytes.fill(0)
+            bytes = next
         }
 
-        override fun write(bytes: ByteArray, offset: Int, length: Int) {
-            require(length <= limit - count)
-            super.write(bytes, offset, length)
+        override fun write(value: Int) {
+            reserve(1)
+            bytes[size++] = value.toByte()
+        }
+
+        override fun write(source: ByteArray, offset: Int, length: Int) {
+            require(offset >= 0 && length >= 0 && offset <= source.size && length <= source.size - offset)
+            reserve(length)
+            source.copyInto(bytes, size, offset, offset + length)
+            size += length
+        }
+
+        fun finish(cipher: Cipher): ByteArray = cipher.doFinal(bytes, 0, size)
+
+        fun clear() {
+            bytes.fill(0)
+            size = 0
         }
     }
 }

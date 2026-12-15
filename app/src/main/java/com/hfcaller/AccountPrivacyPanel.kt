@@ -22,16 +22,21 @@ internal fun AccountPrivacyPanel(
     var busy by remember(token) { mutableStateOf(false) }
     var confirm by remember(token) { mutableStateOf(false) }
     var message by remember(token) { mutableStateOf("") }
-    fun show(value: AccountProfile) {
-        profile = value; name = value.displayName; discoverable = value.discoverable
-        onName(value.displayName); onDiscoverable(value.discoverable)
+    fun show(value: AccountProfile): Boolean {
+        profile = value
+        val safe = runCatching { AccountProfilePolicy.validate(value) }.isSuccess
+        name = if (safe) value.displayName else ""
+        discoverable = value.discoverable
+        if (safe) onName(value.displayName)
+        onDiscoverable(value.discoverable)
         if (!value.discoverable) onLeasesCleared()
+        return safe
     }
     fun load() {
         if (busy) return
         busy = true
         scope.launch {
-            try { show(api.ownProfile(token)); message = "" }
+            try { message = if (show(api.ownProfile(token))) "" else "اسم الحساب القديم يحتاج تصحيحاً. أدخل اسماً صالحاً ثم احفظه." }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { profile = null; message = "تعذّر تحميل إعدادات الحساب." }
             finally { busy = false }

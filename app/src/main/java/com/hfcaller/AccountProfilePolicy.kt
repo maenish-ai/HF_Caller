@@ -4,10 +4,16 @@ internal data class AccountProfile(val displayName: String, val discoverable: Bo
 
 internal object AccountProfilePolicy {
     private const val MAX_REVISION = 9007199254740991L
-    fun validate(profile: AccountProfile) {
+    fun validateEnvelope(profile: AccountProfile) {
         val name = profile.displayName
-        require(name == name.trim() && name.codePointCount(0, name.length) in 1..100)
+        require(name.codePointCount(0, name.length) in 1..100)
         require(profile.revision in 0L..MAX_REVISION)
+    }
+
+    fun validate(profile: AccountProfile) {
+        validateEnvelope(profile)
+        val name = profile.displayName
+        require(name == name.trim())
         var index = 0
         while (index < name.length) {
             val cp = name.codePointAt(index)

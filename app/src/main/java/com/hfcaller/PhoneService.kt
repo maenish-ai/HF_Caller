@@ -112,16 +112,18 @@ internal class PhoneServiceClient(baseUrl: String) {
         post("/v1/session/logout",JSONObject(),accessToken,expectNoContent=true)
     }
 
-    private fun readProfile(response: JSONObject): AccountProfile {
+    private fun readProfile(response: JSONObject, allowLegacyName: Boolean = false): AccountProfile {
         val name = response.get("displayName")
         val visible = response.get("discoverable")
         val revision = response.get("revision")
         require(name is String && visible is Boolean && (revision is Int || revision is Long))
-        return AccountProfile(name, visible, (revision as Number).toLong()).also { AccountProfilePolicy.validate(it) }
+        return AccountProfile(name, visible, (revision as Number).toLong()).also {
+            if (allowLegacyName) AccountProfilePolicy.validateEnvelope(it) else AccountProfilePolicy.validate(it)
+        }
     }
 
     suspend fun ownProfile(accessToken: String): AccountProfile =
-        readProfile(post("/v1/profile/me", JSONObject(), accessToken))
+        readProfile(post("/v1/profile/me", JSONObject(), accessToken), allowLegacyName = true)
 
     suspend fun updateProfile(accessToken: String, profile: AccountProfile): AccountProfile {
         AccountProfilePolicy.validate(profile)

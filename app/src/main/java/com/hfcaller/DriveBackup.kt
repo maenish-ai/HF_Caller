@@ -7,6 +7,7 @@ import java.net.URLEncoder
 
 internal class DriveBackup(private val accessToken: String) {
     fun upload(mode: Int, bytes: ByteArray) {
+        require(mode in 1..3 && bytes.size in 48..BackupCodec.MAX_ENCRYPTED_BYTES)
         val metadata = JSONObject().put("name", fileName(mode))
             .put("parents", org.json.JSONArray().put("appDataFolder"))
             .toString().toByteArray(Charsets.UTF_8)
@@ -33,8 +34,12 @@ internal class DriveBackup(private val accessToken: String) {
     }
 
     fun restore(mode: Int, consume: (java.io.InputStream) -> Unit) {
+        require(mode in 1..3)
         val id = list(fileName(mode)).firstOrNull() ?: error("No backup")
         request("/drive/v3/files/${encode(id)}?alt=media", "GET") { connection ->
+            check(connection.responseCode == 200)
+            val length = connection.contentLengthLong
+            require(length == -1L || length in 48L..BackupCodec.MAX_ENCRYPTED_BYTES.toLong())
             connection.inputStream.use(consume)
         }
     }
@@ -42,8 +47,25 @@ internal class DriveBackup(private val accessToken: String) {
     private fun list(name: String): List<String> {
         val query = encode("name = '$name' and trashed = false")
         return request("/drive/v3/files?spaces=appDataFolder&q=$query&orderBy=createdTime%20desc&fields=files(id)&pageSize=100", "GET") {
-            val files = JSONObject(it.inputStream.bufferedReader().use { reader -> reader.readText() }).getJSONArray("files")
-            List(files.length()) { index -> files.getJSONObject(index).getString("id") }
+            check(it.responseCode == 200)
+            val response = it.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(4096)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    require(count > 0 && count <= 128 * 1024 - output.size())
+                    output.write(buffer, 0, count)
+                }
+                output.toString("UTF-8")
+            }
+            val files = JSONObject(response).getJSONArray("files")
+            require(files.length() <= 100)
+            List(files.length()) { index ->
+                files.getJSONObject(index).getString("id").also { id ->
+                    require(id.matches(Regex("[A-Za-z0-9_-]{1,512}")))
+                }
+            }
         }
     }
 
