@@ -6,6 +6,7 @@ import re
 
 from device_api import BadRequest, DeviceApi, Response, _object
 from membership import MembershipError
+from identity_policy import display_name
 from sessions import SessionStore
 from verification import VerificationCoordinator, VerificationError
 
@@ -63,9 +64,7 @@ class AccountApi:
                 code, name = payload["code"], payload["displayName"]
                 if not isinstance(code, str) or not re.fullmatch(r"[0-9]{6}", code):
                     raise BadRequest("Invalid code")
-                if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100 or any(
-                        ord(c) < 32 or 127 <= ord(c) <= 159 for c in name):
-                    raise BadRequest("Invalid display name")
+                name = display_name(name)
                 invite = self._secret(payload["invitation"]) if "invitation" in payload else None
                 result = self.verifier.confirm(challenge, code, invite, name)
                 if result.state == "pending":
