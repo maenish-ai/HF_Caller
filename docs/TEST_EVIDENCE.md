@@ -140,3 +140,5 @@
 - Actual local standalone Kotlin/JVM BackupReplayPolicy blob `e542d1604e1db67476a57acd12e77a7638ebbe6a`: PASS 288 assertions across versions 3–5 and boolean combinations. Android repeated-import/block/unblock regression authored only.
 
 - Actual local JVM/coroutines ScreenShareRuntime `7c691898610e8a2aea48f8c22808f53c6200a493`: 1,600 assertions in 200 concurrent stop/claim races, stale IDs and inbound lease isolation. Android screen-off broadcast/PendingIntent/FGS behavior not executed.
+
+- Actual local standalone Kotlin/JVM GroupArchiveCodec `548c79d93a0cfda3aee9d5dbf80c736935c69f69`: 501 assertions passed (roundtrips, every truncation offset of sample, ordering, size and identity validation). GroupStore v7 migration and Android encryption/restore not yet executed.

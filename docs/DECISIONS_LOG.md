@@ -68,3 +68,6 @@ Use a separate HFC1 authenticated, receiver-accepted operation to avoid changing
 
 ## ADR — HFB5 imports are not outbound instructions
 A newly imported undelivered outgoing original remains historical even if current pairing is valid; newly imported mutation controls are never requeued. Preserve existing local queue rows and legacy HFB3/HFB4 semantics. Explicitly forwarding old history remains a new user action.
+
+## ADR — Separate group history archives
+Group text backup is password-authenticated HFGA data inside the existing encrypted backup envelope, one selected group per file. Source identity + group ID scope read-only restored history in separate tables; encrypted title/body, bounded rows, conflict-safe transaction. No restoration of group trust, membership, roster witnesses, delivery/roster outboxes or ability to send from an archive. Signed live invitation and explicit acceptance remain the only membership path. Separate file workflow avoids pretending two databases share a transaction.

@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
 import java.security.MessageDigest
+import java.io.DataInputStream
+import java.io.DataOutputStream
 
 internal data class GroupHistoryText(val sender: String, val id: String, val body: String, val time: Long,
                                      val delivered: Int, val recipients: Int)
@@ -33,7 +35,7 @@ internal class GroupStore(
     private val localPin: String,
     private val isPaired: (String) -> Boolean,
     name: String = "hfcaller_groups.db"
-) : SQLiteOpenHelper(context, name, null, 6) {
+) : SQLiteOpenHelper(context, name, null, 7) {
     private val protection=LocalRecordCipher("groups:"+name+":"+localPin)
     override fun onConfigure(db:SQLiteDatabase){
         super.onConfigure(db)
@@ -42,7 +44,8 @@ internal class GroupStore(
     override fun onOpen(db:SQLiteDatabase){
         super.onOpen(db)
         val exists=db.rawQuery("""SELECT EXISTS(SELECT 1 FROM groups) OR EXISTS(SELECT 1 FROM group_text)
-            OR EXISTS(SELECT 1 FROM group_roster_outbox) OR EXISTS(SELECT 1 FROM group_roster_recovery)""",null)
+            OR EXISTS(SELECT 1 FROM group_roster_outbox) OR EXISTS(SELECT 1 FROM group_roster_recovery)
+            OR EXISTS(SELECT 1 FROM group_archives) OR EXISTS(SELECT 1 FROM group_archive_text)""",null)
             .use{check(it.moveToFirst());it.getInt(0)!=0}
         if(exists)protection.requireExistingKey()
     }
@@ -65,6 +68,18 @@ internal class GroupStore(
         createMuteTable(db)
         createRosterOutbox(db)
         createRecoveryTable(db)
+        createArchiveTables(db)
+    }
+
+    private fun createArchiveTables(db:SQLiteDatabase){
+        db.execSQL("""CREATE TABLE IF NOT EXISTS group_archives(
+            source TEXT NOT NULL,group_id TEXT NOT NULL,owner TEXT NOT NULL,revision INTEGER NOT NULL,title BLOB NOT NULL,
+            PRIMARY KEY(source,group_id))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS group_archive_text(
+            source TEXT NOT NULL,group_id TEXT NOT NULL,sender TEXT NOT NULL,message_id TEXT NOT NULL,
+            revision INTEGER NOT NULL,created INTEGER NOT NULL,body BLOB NOT NULL,
+            PRIMARY KEY(source,group_id,sender,message_id))""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS group_archive_chronology ON group_archive_text(source,group_id,created,sender,message_id)")
     }
 
     private fun createRecoveryTable(db: SQLiteDatabase) {
@@ -99,10 +114,11 @@ internal class GroupStore(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
-        require(previous in 1..5 && current==6)
+        require(previous in 1..6 && current==7)
         createMuteTable(db)
         createRosterOutbox(db)
         createRecoveryTable(db)
+        createArchiveTables(db)
         if(previous>=3)return // Existing ciphertext must not be encrypted a second time.
         if(previous==1)createDeliveryTables(db)
         var last=Long.MIN_VALUE
@@ -211,6 +227,112 @@ internal class GroupStore(
                     text(id,cursor.getString(0),cursor.getString(1),cursor.getBlob(2)),cursor.getLong(3),cursor.getInt(4),cursor.getInt(5)))
             }.asReversed()
         }
+    }
+
+    /** Export only the explicitly selected group's history; no invitation or delivery queue. */
+    fun writeLiveArchive(output:DataOutputStream,id:String)=transaction{db->
+        require(validId(id))
+        val roster=requireNotNull(read(db,id)).verified.roster
+        val header=GroupArchiveHeader(localPin,id,roster.ownerPin,roster.revision,roster.title)
+        db.rawQuery("SELECT sender,message_id,revision,created,body FROM group_text WHERE group_id=? ORDER BY sender,message_id",arrayOf(id)).use{cursor->
+            GroupArchiveCodec.write(output,header,sequence{
+                while(cursor.moveToNext()){
+                    val sender=cursor.getString(0);val messageId=cursor.getString(1)
+                    yield(GroupArchiveMessage(sender,messageId,cursor.getLong(2),cursor.getLong(3),
+                        text(id,sender,messageId,cursor.getBlob(4))))
+                }
+            })
+        }
+    }
+
+    private fun archiveTitle(source:String,id:String,owner:String,revision:Long,raw:ByteArray):String =
+        protection.open(raw,"archive-title",source,id,owner,revision.toString()).let{clear->
+            try{clear.toString(Charsets.UTF_8)}finally{clear.fill(0)}
+        }
+    private fun archiveBody(source:String,id:String,sender:String,messageId:String,revision:Long,time:Long,raw:ByteArray):String =
+        protection.open(raw,"archive-body",source,id,sender,messageId,revision.toString(),time.toString()).let{clear->
+            try{clear.toString(Charsets.UTF_8)}finally{clear.fill(0)}
+        }
+    private fun archiveHeader(db:SQLiteDatabase,source:String,id:String):GroupArchiveHeader? =
+        db.rawQuery("SELECT owner,revision,title FROM group_archives WHERE source=? AND group_id=?",arrayOf(source,id)).use{c->
+            if(!c.moveToFirst())null else GroupArchiveHeader(source,id,c.getString(0),c.getLong(1),
+                archiveTitle(source,id,c.getString(0),c.getLong(1),c.getBlob(2)))
+        }
+    fun archives():List<GroupArchiveHeader> = transaction{db->
+        db.rawQuery("SELECT source,group_id,owner,revision,title FROM group_archives ORDER BY source,group_id",null).use{c->
+            buildList{
+                while(c.moveToNext())add(GroupArchiveHeader(c.getString(0),c.getString(1),c.getString(2),c.getLong(3),
+                    archiveTitle(c.getString(0),c.getString(1),c.getString(2),c.getLong(3),c.getBlob(4))))
+            }
+        }
+    }
+    private fun archivedMessage(header:GroupArchiveHeader,cursor:android.database.Cursor):GroupArchiveMessage =
+        GroupArchiveMessage(cursor.getString(0),cursor.getString(1),cursor.getLong(2),cursor.getLong(3),
+            archiveBody(header.source,header.groupId,cursor.getString(0),cursor.getString(1),cursor.getLong(2),cursor.getLong(3),cursor.getBlob(4)))
+
+    fun archivedHistory(header:GroupArchiveHeader,page:Int=0):List<GroupArchiveMessage> = transaction{db->
+        require(page in 0..5 && archiveHeader(db,header.source,header.groupId)==header)
+        db.rawQuery("""SELECT sender,message_id,revision,created,body FROM group_archive_text
+            WHERE source=? AND group_id=? ORDER BY created DESC,sender DESC,message_id DESC LIMIT 50 OFFSET ${page*50}""",
+            arrayOf(header.source,header.groupId)).use{c->buildList{while(c.moveToNext())add(archivedMessage(header,c))}.asReversed()}
+    }
+
+    fun writeArchivedGroup(output:DataOutputStream,header:GroupArchiveHeader)=transaction{db->
+        require(archiveHeader(db,header.source,header.groupId)==header)
+        db.rawQuery("""SELECT sender,message_id,revision,created,body FROM group_archive_text
+            WHERE source=? AND group_id=? ORDER BY sender,message_id""",arrayOf(header.source,header.groupId)).use{c->
+            GroupArchiveCodec.write(output,header,sequence{while(c.moveToNext())yield(archivedMessage(header,c))})
+        }
+    }
+
+    /** Password-authenticated archive only: NEVER call offer/createOwned/accept or queueText here. */
+    fun restoreArchive(input:DataInputStream)=transaction{db->
+        GroupArchiveCodec.read(input,{h->
+            val args=arrayOf(h.source,h.groupId)
+            val existing=archiveHeader(db,h.source,h.groupId)
+            if(existing!=null){
+                require(existing.owner==h.owner)
+                if(existing.revision==h.revision)require(existing.title==h.title)
+            }else{
+                require(db.rawQuery("SELECT count(*) FROM group_archives",null).use{check(it.moveToFirst());it.getInt(0)}<MAX_GROUPS)
+            }
+            if(existing==null || h.revision>existing.revision){
+                val title=h.title.toByteArray(Charsets.UTF_8)
+                try{
+                    val values=ContentValues().apply{
+                        put("source",h.source);put("group_id",h.groupId);put("owner",h.owner);put("revision",h.revision)
+                        put("title",protection.seal(title,"archive-title",h.source,h.groupId,h.owner,h.revision.toString()))
+                    }
+                    if(existing==null)check(db.insertOrThrow("group_archives",null,values)!=-1L)
+                    else check(db.update("group_archives",values,"source=? AND group_id=?",args)==1)
+                }finally{title.fill(0)}
+            }
+        },{h,m->
+            val args=arrayOf(h.source,h.groupId,m.sender,m.id)
+            val existing=db.rawQuery("""SELECT sender,message_id,revision,created,body FROM group_archive_text
+                WHERE source=? AND group_id=? AND sender=? AND message_id=?""",args).use{c->
+                if(c.moveToFirst())archivedMessage(h,c)else null
+            }
+            if(existing!=null)require(existing==m)
+            else{
+                require(db.rawQuery("SELECT count(*) FROM group_archive_text",null).use{check(it.moveToFirst());it.getInt(0)}<MAX_TEXT_ROWS)
+                require(db.rawQuery("SELECT count(*) FROM group_archive_text WHERE source=? AND group_id=?",
+                    arrayOf(h.source,h.groupId)).use{check(it.moveToFirst());it.getInt(0)}<GroupArchiveCodec.MAX_MESSAGES)
+                val bytes=m.body.toByteArray(Charsets.UTF_8)
+                try{check(db.insertOrThrow("group_archive_text",null,ContentValues().apply{
+                    put("source",h.source);put("group_id",h.groupId);put("sender",m.sender);put("message_id",m.id)
+                    put("revision",m.revision);put("created",m.time)
+                    put("body",protection.seal(bytes,"archive-body",h.source,h.groupId,m.sender,m.id,m.revision.toString(),m.time.toString()))
+                })!=-1L)}finally{bytes.fill(0)}
+            }
+        })
+    }
+
+    fun deleteArchive(header:GroupArchiveHeader)=transaction{db->
+        require(archiveHeader(db,header.source,header.groupId)==header)
+        val args=arrayOf(header.source,header.groupId)
+        db.delete("group_archive_text","source=? AND group_id=?",args)
+        check(db.delete("group_archives","source=? AND group_id=?",args)==1)
     }
 
     private fun <T> transaction(block: (SQLiteDatabase) -> T): T {
