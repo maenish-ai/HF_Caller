@@ -91,6 +91,23 @@ class SessionTests(unittest.TestCase):
         with self.assertRaises(MembershipError):
             self.store.refresh(current.refresh_token)
 
+    def test_authenticated_logout_after_rotation_and_expiry(self):
+        first = self.issue()
+        current = self.store.refresh(first.refresh_token)
+        with self.assertRaises(MembershipError):
+            self.store.logout_authenticated(first.access_token)
+        self.assertEqual(self.store.authenticate(current.access_token), self.member)
+        self.store.logout_authenticated(current.access_token)
+        with self.assertRaises(MembershipError):
+            self.store.logout_authenticated(current.access_token)
+        with self.assertRaises(MembershipError):
+            self.store.refresh(current.refresh_token)
+        next_session = self.store.issue_verified("+12025550101")
+        self.now += self.store.ACCESS_TTL
+        with self.assertRaises(MembershipError):
+            self.store.logout_authenticated(next_session.access_token)
+        self.assertEqual(self.store.refresh(next_session.refresh_token).member_id, self.member)
+
 
 if __name__ == "__main__":
     unittest.main()
