@@ -34,3 +34,12 @@ Use owner-signed canonical roster metadata over the existing P-256 identity, wit
 
 ## ADR — Group roster gap and tombstone storage
 Retain at most 128 group rows including tombstones and 16 future-revision digest witnesses per group. Require exact reviewed explicit acceptance; block on conflicting current/witnessed revisions or witness-cap overflow rather than silent eviction. Separate database, no HFB1/HFB2 format change or backend upload. Review recovery before production group release.
+
+## ADR — Initial resumable file staging
+Use 32 MiB bounded files and 64 KiB independently verifiable chunks, exact manifest and TLS identity binding, local SQLite chunk staging with explicit acceptance, 64 MiB logical reserved-byte cap and retained cancellation tombstones. Reject on quota/cap rather than silently evict. Preserve existing HFA1/HFB1/HFB2; separate sender persistence, transport negotiation, physical interruption and backup acceptance required.
+
+## ADR — Group wire and outgoing file staging
+Use one bounded group frame per negotiated operation; ACK carries exact frame digest only after durable commit. Keep sender file snapshots local with per-recipient quota and manifest/chunk/completion acknowledgement transitions. No automatic fallback, server content or live listener changes until integration tests.
+
+## ADR — Initial manual direct group and file workflows
+Stage app-owned GroupStore and file stores behind distinct negotiated HFC1 operations 4/5. Explicit group invite sharing/import with selected paired owner, current signed roster and local acceptance. Explicit file staging/offer/accept/resume/pause/export. Manual controls and bounded concurrency, no server content or fallback. Defer automatic roster distribution and background retry, remote cancellation and backup integration until tested; do not claim instant offline revocation.

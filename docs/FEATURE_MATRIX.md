@@ -29,6 +29,17 @@
 | Foreground voice notes | Merged; Android CI passed | PR #30 #101; physical microphone and playback acceptance pending |
 | Signed group roster foundation | Merged; Android CI passed | PR #31 #104; no group content delivery yet |
 
-| Durable private group roster store | Implemented; CI pending | PR #32; no transport/UI |
-| Group text packet codec | Implemented; stacked CI pending | PR #33; no live transport |
-| Media/call request peer binding | Implemented; CI pending | PR #34 #106 |
+| Durable private group roster store | Merged; Android CI passed | PR #32 #109 retry; no transport/UI |
+| Group text packet codec | Merged; Android CI passed | PR #33 #113; no live transport |
+| Media/call request peer binding | Merged; Android CI passed | PR #34 #106 |
+
+| Group text delivery database | Merged; Android CI passed | PR #35 #116 retry; runtime staged |
+| Large file manifest and chunk codec | Merged; Android CI passed | PR #36 #111; 32 MiB/64 KiB, no transport |
+| Durable large file receive staging | Implemented; stacked CI pending | PR #37; no sender/network/UI |
+
+| Group negotiated wire adapter | Implemented; Android CI pending | PR #38 #119; runtime staged |
+| Outgoing resumable file snapshot | Implemented; stacked CI pending | PR #39; no network/UI |
+
+| Large-file negotiated wire exchange | Implemented; stacked CI pending | PR #40; offer/chunk/finish |
+| Direct private group runtime and UI | Implemented in development; untested | PR #41; manual invitation/update, text/delivery; physical acceptance pending |
+| Direct large-file runtime and UI | Implemented in development; untested | PR #42; manual transfer/accept/pause/export; physical acceptance pending |
