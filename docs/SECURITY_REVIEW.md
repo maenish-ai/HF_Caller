@@ -46,3 +46,5 @@ Dedicated pinned mTLS operation; selected peer and one-use OS consent bound in p
 - Direct video capture now uses generation-checked latest-only slot and socket/revision-bound preview/failure/quality callbacks, with revision invalidation on background/release. No claim of revoking already in-flight video frames. Android camera hardware acceptance pending.
 
 - Group camera publication, removal and shutdown use a shared state lock, with authorization checks outside it; no camera control packets on audio-only links, explicit camera re-enable after all peers disconnect. Physical media acceptance remains required.
+
+- Own-profile avatar is an optional bounded preset, not an uploaded photo or external link. Same authenticated account scope/revision/transaction and default legacy response shape. No exposure through directory or access to another member’s avatar. Full API integration review pending.

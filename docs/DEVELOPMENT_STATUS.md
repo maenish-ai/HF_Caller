@@ -339,3 +339,6 @@ Parent `7ca2b641c1050f537a25c0bdc5073fe7fdc8dcf4`. Added 17 Arabic/English resou
 
 ## Localized screen sharing consent and notification
 Parent `82416d0801ce5c6d369450203f12016ea45c0224`. Added 25 matching Arabic/English resources for permission, recipient review, session status, content description, notification and stop action. Pending consent cancelled when selected peer panel leaves composition. Static resource key/placeholder/reference verification passed 77 checks; Android resource compilation, UI and permission lifecycle pending. Main unchanged.
+
+## Account-owned bounded avatar presets
+Parent `9a66c298a4ddca5836335f678b1dcc4a0592f9f6`. Add an idempotent account_avatars table and optional own-profile update field with six allowlisted presets (initials default). Preserve old update payloads and default response shape, same profile revision CAS and transaction/audit rollback. No photo upload, external URL, public profile enumeration or contact discovery exposure. Actual isolated Python/SQLite ProfileApi regression (stubbed auth/store adapters) passed 60 assertions including 37 prior tests, invalid types/values, member isolation, revision conflict, rollback, old-client preservation and reset. Exact tested blob `f40f514b75c4396c1be5b98b6ea41db5586ad855`. Full backend suite and Android UI integration pending. Main unchanged.

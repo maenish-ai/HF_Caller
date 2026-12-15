@@ -168,3 +168,5 @@
 - Static camera locale verification: 34 checks across 17 pairs/references passed; Android aapt/Compose not run.
 
 - Static screen-share localization: 77 checks over 25 bilingual resource pairs/references passed. Android aapt/Compose not run.
+
+- Actual local Python/SQLite ProfileApi avatar extension `f40f514b75c4396c1be5b98b6ea41db5586ad855`: 60 assertions passed (37 prior, 23 new; stubbed auth/store dependencies). Full backend integration/Android not executed.

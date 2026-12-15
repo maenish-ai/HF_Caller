@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS account_privacy (
     discoverable INTEGER NOT NULL CHECK(discoverable IN (0,1)),
     revision INTEGER NOT NULL CHECK(revision>=0)
 );
+CREATE TABLE IF NOT EXISTS account_avatars (
+    member_id TEXT PRIMARY KEY REFERENCES members(id),
+    avatar TEXT NOT NULL CHECK(avatar IN ('circle','star','shield','leaf','sun'))
+);
 CREATE TABLE IF NOT EXISTS devices (
     fingerprint TEXT PRIMARY KEY,
     member_id TEXT NOT NULL REFERENCES members(id),

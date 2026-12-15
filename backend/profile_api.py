@@ -17,13 +17,17 @@ class ProfileApi:
     @staticmethod
     def _profile(db, member):
         row = db.execute("""SELECT m.display_name,COALESCE(p.discoverable,1) AS discoverable,
-                          COALESCE(p.revision,0) AS revision FROM members m
-                          LEFT JOIN account_privacy p ON p.member_id=m.id WHERE m.id=?""",
+                          COALESCE(p.revision,0) AS revision,COALESCE(a.avatar,'initials') AS avatar FROM members m
+                          LEFT JOIN account_privacy p ON p.member_id=m.id
+                          LEFT JOIN account_avatars a ON a.member_id=m.id WHERE m.id=?""",
                          (member,)).fetchone()
         if row is None:
             raise MembershipError("Not authorized")
-        return {"displayName": row["display_name"], "discoverable": bool(row["discoverable"]),
-                "revision": row["revision"]}
+        result = {"displayName": row["display_name"], "discoverable": bool(row["discoverable"]),
+                  "revision": row["revision"]}
+        if row["avatar"] != "initials":
+            result["avatar"] = row["avatar"]
+        return result
 
     @staticmethod
     def _name(value):
@@ -58,14 +62,20 @@ class ProfileApi:
                     DeviceApi._fields(data)
                     return Response(200, current)
                 if path.endswith("/update"):
-                    DeviceApi._fields(data, "displayName", "discoverable", "expectedRevision")
+                    has_avatar = isinstance(data, dict) and "avatar" in data
+                    fields = ("displayName", "discoverable", "expectedRevision")
+                    DeviceApi._fields(data, *fields, *(("avatar",) if has_avatar else ()))
+                    avatar = data.get("avatar", current.get("avatar", "initials"))
+                    if not isinstance(avatar, str) or avatar not in ("initials", "circle", "star", "shield", "leaf", "sun"):
+                        raise BadRequest("Invalid avatar")
                     name = self._name(data["displayName"])
                     visible, revision = data["discoverable"], data["expectedRevision"]
                     if type(visible) is not bool or type(revision) is not int or not 0 <= revision < 2**53:
                         raise BadRequest("Invalid profile")
                     if revision != current["revision"]:
                         return Response(409, {"error": "Profile changed; reload"})
-                    if name == current["displayName"] and visible == current["discoverable"]:
+                    if (name == current["displayName"] and visible == current["discoverable"] and
+                            avatar == current.get("avatar", "initials")):
                         return Response(200, current)
                     if revision == 2**53 - 1:
                         raise MembershipError("Profile unavailable")
@@ -73,6 +83,12 @@ class ProfileApi:
                     db.execute("""INSERT INTO account_privacy(member_id,discoverable,revision) VALUES(?,?,?)
                                ON CONFLICT(member_id) DO UPDATE SET discoverable=excluded.discoverable,
                                revision=excluded.revision""", (member, int(visible), revision + 1))
+                    if has_avatar:
+                        if avatar == "initials":
+                            db.execute("DELETE FROM account_avatars WHERE member_id=?", (member,))
+                        else:
+                            db.execute("""INSERT INTO account_avatars(member_id,avatar) VALUES(?,?)
+                                       ON CONFLICT(member_id) DO UPDATE SET avatar=excluded.avatar""", (member, avatar))
                     if not visible:
                         db.execute("UPDATE devices SET host=NULL,published_until=0 WHERE member_id=?", (member,))
                     self.store._audit(db, "profile_updated", member, None)
