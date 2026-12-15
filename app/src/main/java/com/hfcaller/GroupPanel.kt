@@ -69,7 +69,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
             TextButton(enabled=!busy,onClick={ title=""; members=emptySet(); editing=null; create=true }) { Text("إنشاء") }
             TextButton(enabled=!busy,onClick={ code=""; owner=null; importing=true }) { Text("استيراد دعوة") }
         }
-        Text("يتطلب إرسال الرسائل أن تكون جميع هواتف الأعضاء مرتبطة ببعضها. شارك الدعوة عبر وسيلة موثوقة.")
+        Text("يتطلب إرسال الرسائل ربط هواتف الأعضاء ببعضها. تُرسل الدعوات الموقّعة للأعضاء المختارين مباشرةً، ولا تُقبل تلقائياً.")
         LazyColumn(Modifier.heightIn(max=300.dp)) {
             items(localGroups,key={ it.verified.roster.groupId }) { group ->
                 TextButton(onClick={ selected=group.verified.roster.groupId }) {
@@ -144,7 +144,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                         connection.sendGroup(roster.groupId)
                     }
                 }) { Text("إرسال") }
-                TextButton(enabled=!busy,onClick={connection.sendGroup(roster.groupId)}) { Text("إعادة المحاولة") }
+                TextButton(enabled=!busy,onClick={connection.retryPending();connection.sendGroup(roster.groupId)}) { Text("إعادة المحاولة") }
             }
         }
     }
@@ -152,7 +152,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
         title={Text(if(editing==null) "إنشاء مجموعة خاصة" else "تعديل المجموعة")},
         text={
             Column {
-                if(editing!=null) Text("شارك الإصدار الجديد يدوياً مع الأعضاء الحاليين والسابقين. لا تصل الإزالة فوراً للأجهزة غير المتصلة.")
+                if(editing!=null) Text("تُرسل التحديثات الموقّعة مباشرةً للأعضاء الحاليين والمزالين عند الاتصال. لا تصل الإزالة فوراً للأجهزة غير المتصلة؛ احتفظ بخيار مشاركة الدعوة يدوياً.")
                 OutlinedTextField(title,{title=it.take(80)},label={Text("اسم المجموعة")})
                 LazyColumn(Modifier.heightIn(max=200.dp)) {
                     items(peers,key={it.pin}) { peer ->
@@ -182,6 +182,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                         roster.groupId
                     }
                     create=false; editing=null; selected=id
+                    connection.retryPending()
                 }
             }) { Text(if(editing==null) "إنشاء" else "حفظ التعديل") }
         },dismissButton={TextButton(enabled=!busy,onClick={create=false}){Text("إلغاء")}})

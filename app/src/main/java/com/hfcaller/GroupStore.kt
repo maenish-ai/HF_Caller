@@ -10,6 +10,7 @@ import java.security.MessageDigest
 internal data class GroupHistoryText(val sender: String, val id: String, val body: String, val time: Long,
                                      val delivered: Int, val recipients: Int)
 internal data class GroupReceiveResult(val inserted: Boolean, val shouldNotify: Boolean)
+internal data class PendingRoster(val groupId: String, val recipient: String, val revision: Long, val frame: ByteArray)
 internal data class PendingGroupText(val messageId: String, val revision: Long, val frame: ByteArray)
 
 internal enum class GroupLocalState { PENDING, ACTIVE, REMOVED, DECLINED }
@@ -32,7 +33,7 @@ internal class GroupStore(
     private val localPin: String,
     private val isPaired: (String) -> Boolean,
     name: String = "hfcaller_groups.db"
-) : SQLiteOpenHelper(context, name, null, 4) {
+) : SQLiteOpenHelper(context, name, null, 5) {
     private val protection=LocalRecordCipher("groups:"+name+":"+localPin)
     override fun onConfigure(db:SQLiteDatabase){
         super.onConfigure(db)
@@ -61,6 +62,14 @@ internal class GroupStore(
         )""")
         createDeliveryTables(db)
         createMuteTable(db)
+        createRosterOutbox(db)
+    }
+
+    private fun createRosterOutbox(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS group_roster_outbox (
+            group_id TEXT NOT NULL, recipient TEXT NOT NULL, revision INTEGER NOT NULL,
+            envelope BLOB NOT NULL, PRIMARY KEY(group_id,recipient,revision)
+        )""")
     }
 
     private fun createMuteTable(db: SQLiteDatabase) {
@@ -82,9 +91,10 @@ internal class GroupStore(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
-        require(previous in 1..3 && current==4)
+        require(previous in 1..4 && current==5)
         createMuteTable(db)
-        if(previous==3)return // Existing ciphertext must not be encrypted a second time.
+        createRosterOutbox(db)
+        if(previous>=3)return // Existing ciphertext must not be encrypted a second time.
         if(previous==1)createDeliveryTables(db)
         var last=Long.MIN_VALUE
         while(true){
@@ -278,6 +288,7 @@ internal class GroupStore(
                 require(count < MAX_GROUPS)
                 store(db, envelope, next, if (creating) GroupLocalState.ACTIVE else GroupLocalState.PENDING,
                     roster.revision, false)
+                if(creating) enqueueRoster(db, roster, envelope, roster.memberPins.toSet())
                 return@transaction RosterResult.STORED
             }
             require(!creating && previous.verified.roster.ownerPin == owner)
@@ -303,10 +314,54 @@ internal class GroupStore(
                 else -> previous.state
             }
             store(db, envelope, next, state, maxOf(previous.requiredRevision, roster.revision), false)
+            if(owner==localPin) enqueueRoster(db,roster,envelope,(old.memberPins+roster.memberPins).toSet())
             db.delete("roster_witnesses", "group_id=? AND revision<=?",
                 arrayOf(roster.groupId, roster.revision.toString()))
             RosterResult.STORED
         }
+    }
+
+    /** Durable owner-only fan-out. Removed members receive their removal revision, never later
+     * revisions while absent. Do not invent missing history for pre-upgrade groups. */
+    private fun enqueueRoster(db: SQLiteDatabase, roster: GroupRoster, frame: ByteArray, recipients: Set<String>) {
+        require(roster.ownerPin==localPin)
+        for(recipient in recipients.filter{it!=localPin}) {
+            val count=db.rawQuery("SELECT count(*) FROM group_roster_outbox",null).use{check(it.moveToFirst());it.getInt(0)}
+            require(count<MAX_ROSTER_OUTBOX) { "Roster outbox full; deliver pending updates first" }
+            check(db.insertOrThrow("group_roster_outbox",null,ContentValues().apply{
+                put("group_id",roster.groupId);put("recipient",recipient);put("revision",roster.revision)
+                put("envelope",protection.seal(frame,"roster-outbox",roster.groupId,recipient,roster.revision.toString()))
+            })!=-1L)
+        }
+    }
+
+    fun pendingRosterRecipients():Set<String> = transaction{db->
+        db.rawQuery("SELECT DISTINCT recipient FROM group_roster_outbox ORDER BY recipient",null).use{c->
+            buildSet{while(c.moveToNext())if(trusted(c.getString(0)))add(c.getString(0))}
+        }
+    }
+
+    fun nextRoster(recipient:String):PendingRoster? = transaction{db->
+        require(recipient!=localPin && trusted(recipient))
+        db.rawQuery("SELECT group_id,revision,envelope FROM group_roster_outbox WHERE recipient=? ORDER BY group_id,revision LIMIT 1",arrayOf(recipient)).use{c->
+            if(!c.moveToFirst())null else {
+                val id=c.getString(0);val rev=c.getLong(1)
+                val frame=protection.open(c.getBlob(2),"roster-outbox",id,recipient,rev.toString())
+                val verified=GroupRosterCodec.verify(frame,localPin).roster
+                require(verified.groupId==id && verified.revision==rev)
+                PendingRoster(id,recipient,rev,frame)
+            }
+        }
+    }
+
+    fun acknowledgeRoster(pending:PendingRoster,digest:ByteArray) = transaction{db->
+        require(pending.recipient!=localPin && trusted(pending.recipient) && digest.size==32)
+        val args=arrayOf(pending.groupId,pending.recipient,pending.revision.toString())
+        val frame=db.rawQuery("SELECT envelope FROM group_roster_outbox WHERE group_id=? AND recipient=? AND revision=?",args).use{c->
+            require(c.moveToFirst());protection.open(c.getBlob(0),"roster-outbox",pending.groupId,pending.recipient,pending.revision.toString())
+        }
+        require(MessageDigest.isEqual(frame,pending.frame) && MessageDigest.isEqual(digest,MessageDigest.getInstance("SHA-256").digest(frame)))
+        check(db.delete("group_roster_outbox","group_id=? AND recipient=? AND revision=?",args)==1)
     }
 
     /** Caller must pass the exact verified offer that the user explicitly reviewed. */
@@ -494,6 +549,7 @@ internal class GroupStore(
         const val MAX_TEXT_ROWS = 2048
         const val MAX_TEXT_PER_GROUP = 256
         const val MAX_GROUPS = 128 // includes retained tombstones; no silent eviction
+        const val MAX_ROSTER_OUTBOX = 4096 // bounded signed revisions; no silent eviction
         const val MAX_GAP_WITNESSES = 16 // overflow suspends group for reviewed recovery
     }
 }

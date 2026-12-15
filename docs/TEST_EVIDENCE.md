@@ -92,3 +92,5 @@
 - Group notification mute persistence, duplicate silence, history retention and schema v3→v4 ciphertext-preserving migration instrumentation tests authored; not executed. No new comprehensive CI.
 
 - Local SQLite group mute smoke: 5 assertions passed; not an Android test. Added remote file cancellation store and pinned-TLS loopback regression tests; authored only, not executed. No consolidated CI.
+
+- Group roster encrypted outbox persistence/removal fan-out and wire ACK source tests authored, not executed. Local SQLite mute smoke rerun: five assertions passed. No Android or physical device results for current tree.

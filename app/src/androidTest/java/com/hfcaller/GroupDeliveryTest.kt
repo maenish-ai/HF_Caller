@@ -88,6 +88,31 @@ class GroupDeliveryTest {
         } finally { context.deleteDatabase(name) }
     }
 
+    @Test fun ownerRosterOutboxSurvivesReopenAndDoesNotSendNewRevisionToRemovedMember() {
+        val name="roster-outbox-${UUID.randomUUID()}"
+        try {
+            GroupStore(context,pin,{it==first || it==second},name).use{store->
+                store.createOwned(sign(1))
+                store.updateOwned(sign(2,listOf(pin,second)))
+                store.updateOwned(sign(3,listOf(pin,second)))
+                assertEquals(setOf(first,second),store.pendingRosterRecipients())
+                val initial=store.nextRoster(first)!!
+                assertEquals(1L,initial.revision)
+                assertTrue(runCatching{store.acknowledgeRoster(initial,ByteArray(32))}.isFailure)
+                store.acknowledgeRoster(initial,digest(initial.frame))
+            }
+            GroupStore(context,pin,{it==first || it==second},name).use{store->
+                val removal=store.nextRoster(first)!!
+                assertEquals(2L,removal.revision)
+                assertFalse(first in GroupRosterCodec.verify(removal.frame,pin).roster.memberPins)
+                store.acknowledgeRoster(removal,digest(removal.frame))
+                assertNull(store.nextRoster(first))
+                for(rev in 1L..3L){val next=store.nextRoster(second)!!;assertEquals(rev,next.revision);store.acknowledgeRoster(next,digest(next.frame))}
+                assertTrue(store.pendingRosterRecipients().isEmpty())
+            }
+        }finally{context.deleteDatabase(name)}
+    }
+
     @Test fun mutePersistsAcrossReopenAndRosterChangeWithoutSuppressingDelivery() {
         val name = "group-mute-${UUID.randomUUID()}"
         try {
@@ -125,6 +150,7 @@ class GroupDeliveryTest {
                 store.createOwned(sign(1))
                 store.queueText(id, "encrypted history")
                 store.writableDatabase.execSQL("DROP TABLE group_mute")
+                store.writableDatabase.execSQL("DROP TABLE group_roster_outbox")
                 store.writableDatabase.version = 3
             }
             GroupStore(context, pin, { it == first || it == second }, name).use { store ->
@@ -145,6 +171,7 @@ class GroupDeliveryTest {
                 store.writableDatabase.execSQL("DROP TABLE group_delivery")
                 store.writableDatabase.execSQL("DROP TABLE group_text")
                 store.writableDatabase.execSQL("DROP TABLE group_mute")
+                store.writableDatabase.execSQL("DROP TABLE group_roster_outbox")
                 store.writableDatabase.version = 1
             }
             GroupStore(context, pin, { it == first || it == second }, name).use { store ->

@@ -59,6 +59,9 @@ internal class DirectConnection(
     private val groupSending = ConcurrentHashMap.newKeySet<String>()
     private val groupRetry=ConcurrentHashMap<Pair<String,String>,DeliveryRetryState>()
     private val groupSlots = Semaphore(2)
+    private val rosterSending=ConcurrentHashMap.newKeySet<String>()
+    private val rosterRetry=ConcurrentHashMap<String,DeliveryRetryState>()
+    private val rosterSlots=Semaphore(2)
     private val lock = Any()
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var closed = false
@@ -196,6 +199,9 @@ internal class DirectConnection(
             peers.filter{it.pin in signals && store.canCommunicate(it.pin)}.forEach{sendSignals(it.pin,true)}
             val mutations=store.pendingMutationPins()
             peers.filter { it.pin in mutations && store.canCommunicate(it.pin) }.forEach { sendMutations(it.pin,true) }
+            val rosterPins=runCatching{groups?.pendingRosterRecipients().orEmpty()}.getOrDefault(emptySet())
+            rosterRetry.keys.retainAll(rosterPins.intersect(linkedPins))
+            peers.filter{it.pin in rosterPins && store.canCommunicate(it.pin)}.forEach{sendRosters(it.pin,true)}
             val groupIds=runCatching{groups?.pendingGroupIds().orEmpty()}.getOrDefault(emptySet())
             groupRetry.keys.removeAll{it.first !in groupIds || it.second !in linkedPins}
             groupIds.forEach{sendGroup(it,true)}
@@ -333,6 +339,36 @@ internal class DirectConnection(
             } finally {
                 sending.remove(peer.pin)
             }
+        }
+    }
+
+    /** Bounded direct owner-roster retry, independent from group text delivery. */
+    fun sendRosters(pin:String,automatic:Boolean=false) {
+        val groupStore=groups?:return
+        if(closed || !accountEnabled || !store.canCommunicate(pin) || !rosterSending.add(pin))return
+        if(!rosterSlots.tryAcquire()){rosterSending.remove(pin);return}
+        scope.launch {
+            try {
+                if(automatic && rosterRetry[pin]?.canRetry(SystemClock.elapsedRealtime())==false)return@launch
+                repeat(16) {
+                    if(closed || !accountEnabled || !store.canCommunicate(pin))return@launch
+                    if(groupStore.nextRoster(pin)==null)return@launch
+                    val peer=store.peers().firstOrNull{it.pin==pin}?:return@launch
+                    val sent=withPeer(peer){socket->
+                        val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
+                        output.writeInt(MAGIC);output.writeByte(GroupRosterWire.OPERATION);output.flush()
+                        GroupRosterWire.send(input,output,{
+                            if(accountEnabled && store.canCommunicate(pin))groupStore.nextRoster(pin)else null
+                        }){pending,digest->groupStore.acknowledgeRoster(pending,digest)}
+                    }
+                    if(!sent)return@launch
+                    rosterRetry.remove(pin);refresh()
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){if(!closed && accountEnabled){
+                rosterRetry[pin]=(rosterRetry[pin]?:DeliveryRetryState()).failed(SystemClock.elapsedRealtime())
+                if(!automatic)status.value="بقيت تحديثات عضوية معلّقة."
+            }}finally{rosterSending.remove(pin);rosterSlots.release();refresh()}
         }
     }
 
@@ -784,6 +820,17 @@ internal class DirectConnection(
             }
             MessageMutationCodec.OPERATION -> {
                 MessageMutationCodec.receive(input,output){frame->store.receiveMutation(pin,identity.pin,frame)}
+                refresh()
+            }
+            GroupRosterWire.OPERATION -> {
+                val groupStore=groups?:return
+                GroupRosterWire.receive(input,output){frame->
+                    require(accountEnabled && store.canCommunicate(pin))
+                    val result=groupStore.offer(frame,pin)
+                    // A gap/conflict persists fail-closed, but cannot clear the sender's pending revision.
+                    refresh()
+                    require(result in setOf(RosterResult.STORED,RosterResult.UNCHANGED,RosterResult.STALE))
+                }
                 refresh()
             }
             GroupWire.OPERATION -> {
