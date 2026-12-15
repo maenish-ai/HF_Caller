@@ -1028,7 +1028,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                         val outgoing=input.readBoolean();val delivered=input.readBoolean();val time=input.readLong()
                         val size=input.readInt();require(validPayloadSize(kind,size))
                         val bytes=ByteArray(size).apply(input::readFully);requireValidPayload(kind,bytes)
-                        val archived=input.readBoolean()||!sameIdentity||(withMetadata && !canCommunicate(pin))
+                        val archived=BackupReplayPolicy.historical(version,input.readBoolean(),sameIdentity,
+                            if(version>=4)canCommunicate(pin)else true,outgoing,delivered)
                         val tomb=deleted(db,pin,outgoing,id)
                         if(tomb!=null){require(tomb.first==kind&&MessageDigest.isEqual(tomb.second,digest(bytes)))}
                         else if(!hasOriginal(db,pin,id,outgoing)){
@@ -1088,8 +1089,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                             check(db.insertWithOnConflict("message_mutations",null,ContentValues().apply{
                                 put("peer",pin);put("outgoing",if(outgoing)1 else 0);put("id",id)
                                 put("revision",revision);put("action",action);put("body",protectMutation(pin,outgoing,id,body));put("base_digest",base);put("frame_digest",frame)
-                                put("pending",if(sameIdentity&&outgoing&&pending&&!isHistorical(db,pin,outgoing,id)&&
-                                    (!withMetadata||canCommunicate(pin)))1 else 0)
+                                put("pending",if(BackupReplayPolicy.restorePendingMutation(version,sameIdentity,outgoing,pending,
+                                    isHistorical(db,pin,outgoing,id),if(version>=4)canCommunicate(pin)else true))1 else 0)
                             },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
                         }else if(old.revision==revision)require(MessageDigest.isEqual(old.frame,frame))
                     }

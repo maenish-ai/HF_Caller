@@ -65,3 +65,6 @@ Preserve existing absolute message deadlines, never extend a known earlier deadl
 
 ## ADR — Dedicated one-to-one screen sharing operation
 Use a separate HFC1 authenticated, receiver-accepted operation to avoid changing existing audio/video/group negotiation. Explicit OS MediaProjection consent each session, process-local binding to selected pin, foreground service and stop controls; no capture before peer acceptance, no recording or secure-content bypass. Bounded frame/ACK flow. Group screen sharing is not implied by the initial direct feature.
+
+## ADR — HFB5 imports are not outbound instructions
+A newly imported undelivered outgoing original remains historical even if current pairing is valid; newly imported mutation controls are never requeued. Preserve existing local queue rows and legacy HFB3/HFB4 semantics. Explicitly forwarding old history remains a new user action.
