@@ -70,8 +70,16 @@ internal class DirectConnection(
     @Volatile private var closed = false
     @Volatile private var accountGrant = AccountTrafficGrant.create(true,null,0,0)
     private var expiryJob: Job? = null
-    fun isAccountTrafficAllowed(): Boolean =
-        accountGrant.permits(System.currentTimeMillis(),SystemClock.elapsedRealtime())
+    @Volatile private var expiredGrant: AccountTrafficGrant? = null
+    fun isAccountTrafficAllowed(): Boolean {
+        val grant=accountGrant
+        if(grant===expiredGrant || !grant.enabled)return false
+        if(grant.permits(System.currentTimeMillis(),SystemClock.elapsedRealtime()))return true
+        synchronized(lock) {
+            if(accountGrant===grant)expiredGrant=grant
+        }
+        return false
+    }
 
     private val accountEnabled: Boolean
         get() = isAccountTrafficAllowed() && (!requireForegroundReceiver || foreground)
@@ -95,6 +103,8 @@ internal class DirectConnection(
                 return
             }
             expiryJob?.cancel();expiryJob=null
+            val keepExpired=expiredGrant===accountGrant && next.wallExpiry!=null && next.wallExpiry==accountGrant.wallExpiry
+            expiredGrant=if(keepExpired)next else null
             accountGrant=next
             if(!isAccountTrafficAllowed())stopTrafficLocked()
             else if(next.monotonicDeadline!=null) {
@@ -334,11 +344,11 @@ internal class DirectConnection(
     fun send(peer: Peer) = send(peer, automatic = false)
 
     private fun send(peer: Peer, automatic: Boolean) {
-        if (closed || !sending.add(peer.pin)) return
+        if (closed || !accountEnabled || !sending.add(peer.pin)) return
         scope.launch {
             try {
                 if (automatic && retryStates[peer.pin]?.canRetry(SystemClock.elapsedRealtime()) == false) return@launch
-                while (!closed) {
+                while (!closed && accountEnabled) {
                     // Do not reuse a stale endpoint or send queued data to an unlinked identity.
                     val current = store.peers().firstOrNull { it.pin == peer.pin } ?: break
                     // Legacy text/images must never be blocked by a file awaiting an upgraded peer.

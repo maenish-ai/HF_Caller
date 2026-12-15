@@ -13,8 +13,9 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Stores only the opaque authentication session, encrypted with a device-bound Keystore key. */
-internal class PhoneSessionStore(context: Context) {
-    private val preferences = context.getSharedPreferences("hfcaller_auth_v1", Context.MODE_PRIVATE)
+internal class PhoneSessionStore(context: Context, preferenceName: String = "hfcaller_auth_v1",
+                                 private val keyAlias: String = KEY_ALIAS) {
+    private val preferences = context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
 
     fun save(session: PhoneSession) = synchronized(keyLock) {
         require(PhoneSessionPolicy.isValid(session))
@@ -27,6 +28,7 @@ internal class PhoneSessionStore(context: Context) {
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key(create = !preferences.contains(SESSION_KEY)))
+            require(cipher.iv.size == NONCE_BYTES)
             val encrypted = cipher.doFinal(plain)
             try {
                 val packed = ByteBuffer.allocate(cipher.iv.size + encrypted.size)
@@ -47,8 +49,9 @@ internal class PhoneSessionStore(context: Context) {
     }
 
     fun load(): PhoneSession? = synchronized(keyLock) {
-        val encoded = preferences.getString(SESSION_KEY, null) ?: return null
-        return try {
+        try {
+            val encoded = preferences.getString(SESSION_KEY, null) ?: return@synchronized null
+            require(encoded.length in 1..MAX_ENCODED_LENGTH)
             val packed = Base64.decode(encoded, Base64.NO_WRAP)
             try {
                 require(packed.size > NONCE_BYTES + TAG_BYTES)
@@ -88,12 +91,12 @@ internal class PhoneSessionStore(context: Context) {
 
     private fun key(create: Boolean): SecretKey {
         val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        if (store.containsAlias(KEY_ALIAS)) return store.getKey(KEY_ALIAS, null) as SecretKey
+        if (store.containsAlias(keyAlias)) return store.getKey(keyAlias, null) as SecretKey
         check(create) { "Session key unavailable" }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
+                keyAlias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -111,5 +114,6 @@ internal class PhoneSessionStore(context: Context) {
         private const val SESSION_KEY = "encrypted_session"
         private const val NONCE_BYTES = 12
         private const val TAG_BYTES = 16
+        private const val MAX_ENCODED_LENGTH = 96 * 1024
     }
 }

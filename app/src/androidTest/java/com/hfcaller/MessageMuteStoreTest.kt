@@ -35,6 +35,30 @@ class MessageMuteStoreTest {
         } finally { context.deleteDatabase(name) }
     }
 
+    @Test fun exactMessageRetryDoesNotCountAsNewInsertion() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="receive-idempotent-${UUID.randomUUID()}"
+        val peer=Peer("A","+12025550101","127.0.0.1","a".repeat(64))
+        val id=UUID.randomUUID().toString()
+        val bytes="reply".toByteArray()
+        try {
+            ChatStore(context,name).use{store->
+                store.pair(peer)
+                assertTrue(store.receiveInserted(peer.pin,id,DirectConnection.TEXT,bytes))
+                assertFalse(store.receiveInserted(peer.pin,id,DirectConnection.TEXT,bytes))
+                assertEquals(1,store.messages(peer.pin).size)
+                assertTrue(runCatching{store.receiveInserted(peer.pin,id,DirectConnection.TEXT,"different".toByteArray())}.isFailure)
+                store.deleteLocal(store.messages(peer.pin).single())
+                assertFalse(store.receiveInserted(peer.pin,id,DirectConnection.TEXT,bytes))
+                assertTrue(store.messages(peer.pin).isEmpty())
+            }
+            ChatStore(context,name).use{store->
+                assertFalse(store.receiveInserted(peer.pin,id,DirectConnection.TEXT,bytes))
+                assertTrue(store.messages(peer.pin).isEmpty())
+            }
+        }finally{context.deleteDatabase(name)}
+    }
+
     @Test fun upgradeV2PreservesDraftAndHistory() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "mute-migration-${UUID.randomUUID()}"

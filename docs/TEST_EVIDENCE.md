@@ -106,3 +106,5 @@
 - Latest AccountProfilePolicy blob `9eec85235d8545d88eceba030e6e1873cef581d9` passed 50 standalone JVM cases; supersedes earlier 44-case profile policy result. BackupCodec and ProfileApi exact source checks above unchanged. JUnit legacy repair regression authored; Android CI not executed.
 
 - Actual local Kotlin/JVM compile/run: AccountTrafficGrant blob c5d08e63418933ad6fcdca84b94a1104b7341b2c passed 118 assertions (expiry boundaries, monotonic clock rollback, renewal, explicit offline, bounded lifetime). JUnit and Android integration source changed; no Android SDK/Gradle in local environment, GitHub direct network unavailable in container, no full Android CI or device acceptance.
+
+- GitHub read-back matched actual tested AccountTrafficGrant blob c5d08e63418933ad6fcdca84b94a1104b7341b2c. Added Android lost-key, duplicate receive/tombstone and paired TLS grant/foreground gate tests; source only, no execution.
