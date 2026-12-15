@@ -54,17 +54,20 @@ internal class ScreenCaptureSource private constructor(private val projection:Me
             source.setOnImageAvailableListener({available->
                 val image=runCatching{available.acquireLatestImage()}.getOrNull()?:return@setOnImageAvailableListener
                 try {
-                    if(!running || !allowed()){close();return@setOnImageAvailableListener}
+                    if(!running || !runCatching(allowed).getOrDefault(false)){close();return@setOnImageAvailableListener}
                     val now=SystemClock.elapsedRealtime()
                     if(now-last>=350L){
                         last=now
                         val bytes=runCatching{encode(image)}.getOrNull()
-                        if(bytes!=null && running && allowed()) {
-                            val current=synchronized(lock){running && reader===available}
-                            if(current)latest.getAndSet(bytes)?.fill(0) else bytes.fill(0)
+                        if(bytes!=null){
+                            val permitted=runCatching(allowed).getOrDefault(false)
+                            synchronized(lock){
+                                if(permitted && running && reader===available)latest.getAndSet(bytes)?.fill(0)
+                                else bytes.fill(0)
+                            }
                         }
                     }
-                }finally{image.close()}
+                }finally{runCatching{image.close()}}
             },handler)
         }
 

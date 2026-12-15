@@ -51,7 +51,7 @@ class ScreenShareService:Service() {
         val manager=requireNotNull(getSystemService(NotificationManager::class.java))
         manager.createNotificationChannel(NotificationChannel(CHANNEL,"مشاركة الشاشة",NotificationManager.IMPORTANCE_LOW))
         if(!NotificationManagerCompat.from(this).areNotificationsEnabled() ||
-            manager.getNotificationChannel(CHANNEL).importance==NotificationManager.IMPORTANCE_NONE){
+            (manager.getNotificationChannel(CHANNEL)?.importance?:NotificationManager.IMPORTANCE_NONE)==NotificationManager.IMPORTANCE_NONE){
             connection.screenShare.cancelConsent(id)
             connection.status.value="فعّل إشعارات مشاركة الشاشة ليبقى زر الإيقاف ظاهراً."
             stopSelf();return START_NOT_STICKY
@@ -68,13 +68,17 @@ class ScreenShareService:Service() {
         scope.launch{
             try{
                 connection.runOutgoingScreenShare(pin,id,{
-                    runningId==id && power?.isInteractive==true && keyguard?.isDeviceLocked==false
+                    runningId==id && power?.isInteractive==true && keyguard?.isDeviceLocked==false &&
+                        NotificationManagerCompat.from(this@ScreenShareService).areNotificationsEnabled() &&
+                        (manager.getNotificationChannel(CHANNEL)?.importance?:NotificationManager.IMPORTANCE_NONE)!=NotificationManager.IMPORTANCE_NONE
                 }){allowed->
                     ScreenCaptureSource.open(this@ScreenShareService,data,allowed).also{
-                        manager.notify(NOTIFICATION_ID,notification(id,true))
+                        runCatching{manager.notify(NOTIFICATION_ID,notification(id,true))}
                     }
                 }
-            }finally{
+            }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+            catch(_:Exception){connection.status.value="تعذّرت مشاركة الشاشة أو انتهت."}
+            finally{
                 withContext(NonCancellable+Dispatchers.Main){
                     if(runningId==id){
                         runningId=null

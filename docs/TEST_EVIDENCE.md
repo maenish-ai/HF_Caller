@@ -134,3 +134,5 @@
 - Actual local Kotlin/JVM ScreenShareProtocol/ScreenShareConsent blob `1a782b663b3ecd17f48572aa5f875f81b013b846`: 146 assertions passed; sequence/ACK, size/dimensions, truncated frames and single-use peer-bound consent. No Android capture/transport acceptance yet.
 
 - Actual local Kotlin/JVM ScreenShareRuntime blob `03675778993880e9abcfd36d400414d51c9bda42`: 26 assertions passed, current/stale lease isolation, incoming consent, resource closure, frame clearance and account stop. Android screen-sharing source and UI not executed; physical devices required.
+
+- ScreenShareRuntime actual tested blob `03675778993880e9abcfd36d400414d51c9bda42` matched GitHub. Authenticated sender/recipient synthetic-frame Android instrumentation authored (not run). No MediaProjection/OEM device test performed.

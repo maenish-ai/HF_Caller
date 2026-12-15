@@ -89,9 +89,8 @@ internal fun ScreenShareStatusPanel(connection:DirectConnection):Boolean{
                 }
                 if(image==null)Text("بانتظار صورة حديثة من الشاشة.")
                 else Image(requireNotNull(image).asImageBitmap(),"الشاشة المشتركة",Modifier.fillMaxWidth().heightIn(max=480.dp))
-                return true
             }
         }
     }
-    return false
+    return !lease.outgoing && current.accepted
 }

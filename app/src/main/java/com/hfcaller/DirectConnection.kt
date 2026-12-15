@@ -852,7 +852,7 @@ internal class DirectConnection(
         }
         val peer=store.peers().firstOrNull{it.pin==pin}?:run{screenShare.cancelConsent(id);return}
         val lease=screenShare.claimOutgoing(id,pin,peer.name,SystemClock.elapsedRealtime())?:return
-        fun allowed()=screenShare.isCurrent(lease) && !closed && accountEnabled && externalAllowed() && store.canCommunicate(pin)
+        fun allowed()=runCatching{screenShare.isCurrent(lease) && !closed && accountEnabled && externalAllowed() && store.canCommunicate(pin)}.getOrDefault(false)
         try{
             withPeer(peer){socket->
                 require(screenShare.attach(lease,socket) && allowed())
@@ -893,7 +893,7 @@ internal class DirectConnection(
         val lease=if(videoForeground && accountEnabled && store.canCommunicate(peer.pin))
             screenShare.claimIncoming(id,peer.pin,peer.name)else null
         if(lease==null){output.writeByte(ScreenShareProtocol.REJECTED);output.flush();return}
-        fun allowed()=screenShare.isCurrent(lease) && !closed && videoForeground && accountEnabled && store.canCommunicate(peer.pin)
+        fun allowed()=runCatching{screenShare.isCurrent(lease) && !closed && videoForeground && accountEnabled && store.canCommunicate(peer.pin)}.getOrDefault(false)
         try{
             require(screenShare.attach(lease,socket) && allowed())
             val answer=runBlocking{withTimeoutOrNull(RING_TIMEOUT.toLong()){lease.answer.await()}}
