@@ -30,8 +30,9 @@ internal class LargeFileReceiveStore(
         )""")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) =
+    override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
         error("Unsupported large-file database upgrade")
+    }
 
     private fun <T> transaction(block: (SQLiteDatabase) -> T): T {
         val db = writableDatabase
