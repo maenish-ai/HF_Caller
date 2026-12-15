@@ -50,10 +50,11 @@ class SessionStore(MembershipStore):
         key = self._token_key(b"access-v1", access_token)
         db = self._connect()
         try:
+            now = self._now()
             row = db.execute("""SELECT s.member_id FROM sessions s JOIN members m ON m.id=s.member_id
                                 WHERE s.access_key=? AND s.revoked=0 AND m.state='active'
                                 AND s.access_expires>? AND s.refresh_expires>?""",
-                             (key, self._now(), self._now())).fetchone()
+                             (key, now, now)).fetchone()
             if row is None:
                 raise MembershipError("Invalid session")
             return row["member_id"]
@@ -83,3 +84,17 @@ class SessionStore(MembershipStore):
         key = self._token_key(b"access-v1", access_token)
         with self._tx() as db:
             db.execute("UPDATE sessions SET revoked=1 WHERE access_key=?", (key,))
+
+    def logout_authenticated(self, access_token: str) -> None:
+        """Revoke the exact active session in one transaction; reject stale tokens."""
+        key = self._token_key(b"access-v1", access_token)
+        with self._tx() as db:
+            now = self._now()
+            changed = db.execute("""UPDATE sessions SET revoked=1
+                                    WHERE access_key=? AND revoked=0
+                                    AND access_expires>? AND refresh_expires>?
+                                    AND EXISTS(SELECT 1 FROM members m
+                                        WHERE m.id=sessions.member_id AND m.state='active')""",
+                                 (key, now, now))
+            if changed.rowcount != 1:
+                raise MembershipError("Invalid session")
