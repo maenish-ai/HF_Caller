@@ -378,3 +378,6 @@ Parent `2ebdbc652002a07ce503bf877f976feb403bd66d`. Individual, group and large-f
 
 ## Localized device administration, voice notes, conversations and group-call UI
 Parent `b7abc675b3eb707b31878f16b9422be311203903`. 76 Arabic/English resource pairs, migrated five panels and formatted device/connection/unread counts. Static key, reference and placeholder validation passed 241 checks. No Android compilation or UI tests executed. Main unchanged.
+
+## Group membership localization and conversation refresh correction
+Parent `6c176275481dfaac5cdb0bd1865937dc57f374ae`. 48 new bilingual group resources, localized review/recovery and membership controls, fixed missing context in conversation-list localization and clear stale rows after failed load. Static reference/placeholder checks passed 177. Android compilation not run. Main unchanged.

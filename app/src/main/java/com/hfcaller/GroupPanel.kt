@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -22,6 +23,7 @@ private data class GroupPanelSnapshot(val groups:List<StoredGroup>,val history:L
 @Composable
 internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<Peer>, updates: Int,
                         connection: DirectConnection, share: (String)->Unit, call:(VerifiedGroupRoster,Boolean)->Unit, close: ()->Unit) {
+    val context=LocalContext.current
     val scope = rememberCoroutineScope()
     var localGroups by remember { mutableStateOf(emptyList<StoredGroup>()) }
     var selected by remember { mutableStateOf<String?>(null) }
@@ -50,7 +52,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
         scope.launch {
             try { block(); version++; status = "" }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { status = "تعذّر إتمام عملية المجموعة. تحقق من الربط والعضوية." }
+            catch (_: Exception) { status = context.getString(R.string.group_action_error) }
             finally { busy = false }
         }
     }
@@ -66,7 +68,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
             muted = result.muted
             candidate=result.recovery
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { status = "تعذّر تحميل المجموعات." }
+        catch (_: Exception) { status = context.getString(R.string.groups_load_error) }
     }
     if(callsMode && selected!=null){
         GroupCallHistoryPanel(store,requireNotNull(selected),peerNames,identity.pin,updates){callsMode=false}
@@ -77,25 +79,25 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
         return
     }
     Row {
-        TextButton(enabled=!busy,onClick = { if (selected != null) selected = null else close() }) { Text("رجوع") }
-        Text("المجموعات الخاصة")
+        TextButton(enabled=!busy,onClick = { if (selected != null) selected = null else close() }) { Text(context.getString(R.string.ui_back)) }
+        Text(context.getString(R.string.groups_private))
     }
     if (status.isNotBlank()) Text(status,color=MaterialTheme.colorScheme.error)
     if (current == null) {
         Row {
-            TextButton(enabled=!busy,onClick={ title=""; members=emptySet(); editing=null; create=true }) { Text("إنشاء") }
-            TextButton(enabled=!busy,onClick={ code=""; owner=null; importing=true }) { Text("استيراد دعوة") }
+            TextButton(enabled=!busy,onClick={ title=""; members=emptySet(); editing=null; create=true }) { Text(context.getString(R.string.group_create)) }
+            TextButton(enabled=!busy,onClick={ code=""; owner=null; importing=true }) { Text(context.getString(R.string.group_invite_import)) }
         }
-        TextButton(enabled=!busy,onClick={archiveMode=true}){Text("أرشيف المجموعات المشفّر")}
-        Text("يتطلب إرسال الرسائل ربط هواتف الأعضاء ببعضها. تُرسل الدعوات الموقّعة للأعضاء المختارين مباشرةً، ولا تُقبل تلقائياً.")
+        TextButton(enabled=!busy,onClick={archiveMode=true}){Text(context.getString(R.string.group_archive_open))}
+        Text(context.getString(R.string.group_pairing_note))
         LazyColumn(Modifier.heightIn(max=300.dp)) {
             items(localGroups,key={ it.verified.roster.groupId }) { group ->
                 TextButton(onClick={ selected=group.verified.roster.groupId }) {
                     Text(group.verified.roster.title+" · "+when(group.state) {
-                        GroupLocalState.PENDING -> "دعوة"
-                        GroupLocalState.ACTIVE -> "عضو"
-                        GroupLocalState.REMOVED -> "تمت الإزالة"
-                        GroupLocalState.DECLINED -> "مرفوضة"
+                        GroupLocalState.PENDING -> context.getString(R.string.group_invitation)
+                        GroupLocalState.ACTIVE -> context.getString(R.string.group_member)
+                        GroupLocalState.REMOVED -> context.getString(R.string.group_removed)
+                        GroupLocalState.DECLINED -> context.getString(R.string.group_declined)
                     })
                 }
             }
@@ -104,24 +106,24 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
         val roster = current.verified.roster
         val ready = !current.conflicted && current.requiredRevision == roster.revision
         Text(roster.title,style=MaterialTheme.typography.titleLarge)
-        TextButton(enabled=!busy,onClick={archiveMode=true}){Text("تصدير سجل المجموعة المشفّر")}
-        TextButton(enabled=!busy,onClick={callsMode=true}){Text("سجل مكالمات المجموعة")}
-        Text("المالك: "+(if(roster.ownerPin==identity.pin) "أنت" else peerNames[roster.ownerPin] ?: "غير مرتبط"))
-        Text("الأعضاء: "+roster.memberPins.joinToString("، ") {
-            if(it==identity.pin) "أنت" else peerNames[it] ?: "غير مرتبط"
+        TextButton(enabled=!busy,onClick={archiveMode=true}){Text(context.getString(R.string.group_export))}
+        TextButton(enabled=!busy,onClick={callsMode=true}){Text(context.getString(R.string.group_call_history))}
+        Text(context.getString(R.string.group_owner_prefix)+" "+(if(roster.ownerPin==identity.pin) context.getString(R.string.ui_you) else peerNames[roster.ownerPin] ?: context.getString(R.string.group_unlinked)))
+        Text(context.getString(R.string.group_members_prefix)+" "+roster.memberPins.joinToString(context.getString(R.string.group_member_separator)) {
+            if(it==identity.pin) context.getString(R.string.ui_you) else peerNames[it] ?: context.getString(R.string.group_unlinked)
         })
         if (!ready) {
-            Text(if(current.conflicted)"تعارض في العضوية الموقّعة؛ الاستعادة غير متاحة." else
-                "العضوية معلّقة بانتظار الإصدارات المفقودة.")
+            Text(if(current.conflicted)context.getString(R.string.group_conflict) else
+                context.getString(R.string.group_gap))
             val offer=candidate
             if(!current.conflicted && offer!=null) TextButton(enabled=!busy,onClick={recoveryReview=offer}){
-                Text("مراجعة تحديث العضوية المستلم")
+                Text(context.getString(R.string.group_review))
             }
         }
         if (current.state == GroupLocalState.PENDING && ready) {
             Row {
-                Button(enabled=!busy,onClick={ action { withContext(Dispatchers.IO) { store.accept(current.verified) } } }) { Text("قبول الدعوة") }
-                TextButton(enabled=!busy,onClick={ action { withContext(Dispatchers.IO) { store.decline(current.verified) } } }) { Text("رفض") }
+                Button(enabled=!busy,onClick={ action { withContext(Dispatchers.IO) { store.accept(current.verified) } } }) { Text(context.getString(R.string.group_accept)) }
+                TextButton(enabled=!busy,onClick={ action { withContext(Dispatchers.IO) { store.decline(current.verified) } } }) { Text(context.getString(R.string.ui_decline)) }
             }
         }
         if (current.state == GroupLocalState.ACTIVE && ready) {
@@ -131,11 +133,11 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                     withContext(Dispatchers.IO) { store.setMuted(roster.groupId, next) }
                     muted = next
                 }
-            }) { Text(if(muted) "إلغاء كتم الإشعارات" else "كتم إشعارات المجموعة") }
+            }) { Text(if(muted) context.getString(R.string.group_unmute) else context.getString(R.string.group_mute)) }
             if(roster.memberPins.size in 2..GroupCallProtocol.MAX_PARTICIPANTS){
                 Row {
-                    TextButton(onClick={call(current.verified,false)}){Text("اتصال جماعي")}
-                    if(connection.supportsVideo)TextButton(onClick={call(current.verified,true)}){Text("فيديو جماعي")}
+                    TextButton(onClick={call(current.verified,false)}){Text(context.getString(R.string.group_audio_call))}
+                    if(connection.supportsVideo)TextButton(onClick={call(current.verified,true)}){Text(context.getString(R.string.group_video_call))}
                 }
             }
             if (roster.ownerPin==identity.pin) {
@@ -143,25 +145,25 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                     title=roster.title
                     members=roster.memberPins.filter { it!=identity.pin }.toSet()
                     editing=current.verified; create=true
-                }) { Text("تعديل الأعضاء") }
+                }) { Text(context.getString(R.string.group_edit_members)) }
                 TextButton(enabled=!busy,onClick={
                 action {
                     val invitation=withContext(Dispatchers.IO) { GroupInvitationCode.encode(store.ownedInvitation(roster.groupId)) }
                     share(invitation)
                 }
-                }) { Text("مشاركة الدعوة الموقّعة") }
+                }) { Text(context.getString(R.string.group_share_signed)) }
             }
             LazyColumn(Modifier.heightIn(max=230.dp)) {
                 items(history,key={ it.sender+":"+it.id }) { m ->
                     Column {
-                        Text(if(m.sender==identity.pin) "أنت" else peerNames[m.sender] ?: "عضو",style=MaterialTheme.typography.labelSmall)
+                        Text(if(m.sender==identity.pin) context.getString(R.string.ui_you) else peerNames[m.sender] ?: context.getString(R.string.group_member),style=MaterialTheme.typography.labelSmall)
                         Text(m.body)
-                        if(m.sender==identity.pin) Text("تم التسليم ${m.delivered}/${m.recipients}",
+                        if(m.sender==identity.pin) Text(context.getString(R.string.group_delivered,m.delivered,m.recipients),
                             style=MaterialTheme.typography.labelSmall)
                     }
                 }
             }
-            OutlinedTextField(body,{body=it.take(4000)},label={Text("رسالة المجموعة")},maxLines=3,enabled=!busy)
+            OutlinedTextField(body,{body=it.take(4000)},label={Text(context.getString(R.string.group_message))},maxLines=3,enabled=!busy)
             Row {
                 Button(enabled=!busy && body.isNotBlank(),onClick={
                     val text=body
@@ -170,26 +172,26 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                         body=""
                         connection.sendGroup(roster.groupId)
                     }
-                }) { Text("إرسال") }
-                TextButton(enabled=!busy,onClick={connection.retryPending();connection.sendGroup(roster.groupId)}) { Text("إعادة المحاولة") }
+                }) { Text(context.getString(R.string.ui_send)) }
+                TextButton(enabled=!busy,onClick={connection.retryPending();connection.sendGroup(roster.groupId)}) { Text(context.getString(R.string.ui_retry)) }
             }
         }
     }
     recoveryReview?.let{review->
         val target=review.verified.roster
         AlertDialog(onDismissRequest={if(!busy)recoveryReview=null},
-            title={Text("استعادة عضوية المجموعة؟")},
+            title={Text(context.getString(R.string.group_recovery_title))},
             text={
                 Column{
-                    Text("تم التحقق من توقيع المالك. الانتقال من الإصدار ${review.fromRevision} إلى ${target.revision} يتجاوز إصدارات لم تصل إلى هذا الهاتف.")
-                    Text("اسم المجموعة: "+target.title)
-                    Text("المالك: "+(peerNames[target.ownerPin]?:target.ownerPin.take(12))+" · "+target.ownerPin.take(12))
-                    Text("الأعضاء في الإصدار المستلم: "+target.memberPins.joinToString("، "){
-                        if(it==identity.pin)"أنت" else peerNames[it]?:it.take(12)
+                    Text(context.getString(R.string.group_revision_review,review.fromRevision,target.revision))
+                    Text(context.getString(R.string.group_name_value,target.title))
+                    Text(context.getString(R.string.group_owner_prefix)+" "+(peerNames[target.ownerPin]?:target.ownerPin.take(12))+" · "+target.ownerPin.take(12))
+                    Text(context.getString(R.string.group_received_members_prefix)+" "+target.memberPins.joinToString(context.getString(R.string.group_member_separator)){
+                        if(it==identity.pin)context.getString(R.string.ui_you) else peerNames[it]?:it.take(12)
                     })
-                    Text(if(identity.pin in target.memberPins)"سيُطلب قبول العضوية من جديد؛ لن تُرسل رسائل الإصدارات القديمة." else
-                        "هذا الإصدار لا يتضمن هاتفك. ستُحفظ حالة الإزالة دون السماح بالاتصال.")
-                    Text("إذا لم تكن متأكداً، اترك المجموعة معلّقة واطلب التحديثات الناقصة من المالك.")
+                    Text(if(identity.pin in target.memberPins)context.getString(R.string.group_recovery_rejoin) else
+                        context.getString(R.string.group_recovery_removed))
+                    Text(context.getString(R.string.group_recovery_note))
                 }
             },
             confirmButton={Button(enabled=!busy,onClick={
@@ -197,15 +199,15 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                     withContext(Dispatchers.IO){store.recoverGap(review)}
                     recoveryReview=null;connection.refresh();connection.retryPending()
                 }
-            }){Text("اعتماد التحديث المستلم")}},
-            dismissButton={TextButton(enabled=!busy,onClick={recoveryReview=null}){Text("إبقاء التعليق")}})
+            }){Text(context.getString(R.string.group_recovery_apply))}},
+            dismissButton={TextButton(enabled=!busy,onClick={recoveryReview=null}){Text(context.getString(R.string.group_recovery_keep))}})
     }
     if (create) AlertDialog(onDismissRequest={if(!busy)create=false},
-        title={Text(if(editing==null) "إنشاء مجموعة خاصة" else "تعديل المجموعة")},
+        title={Text(if(editing==null) context.getString(R.string.group_create_title) else context.getString(R.string.group_edit_title))},
         text={
             Column {
-                if(editing!=null) Text("تُرسل التحديثات الموقّعة مباشرةً للأعضاء الحاليين والمزالين عند الاتصال. لا تصل الإزالة فوراً للأجهزة غير المتصلة؛ احتفظ بخيار مشاركة الدعوة يدوياً.")
-                OutlinedTextField(title,{title=it.take(80)},label={Text("اسم المجموعة")})
+                if(editing!=null) Text(context.getString(R.string.group_edit_note))
+                OutlinedTextField(title,{title=it.take(80)},label={Text(context.getString(R.string.group_name))})
                 LazyColumn(Modifier.heightIn(max=200.dp)) {
                     items(peers,key={it.pin}) { peer ->
                         Row {
@@ -236,12 +238,12 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                     create=false; editing=null; selected=id
                     connection.retryPending()
                 }
-            }) { Text(if(editing==null) "إنشاء" else "حفظ التعديل") }
-        },dismissButton={TextButton(enabled=!busy,onClick={create=false}){Text("إلغاء")}})
-    if (importing) AlertDialog(onDismissRequest={if(!busy)importing=false},title={Text("دعوة أو تحديث مجموعة")},
+            }) { Text(if(editing==null) context.getString(R.string.group_create) else context.getString(R.string.group_edit_save)) }
+        },dismissButton={TextButton(enabled=!busy,onClick={create=false}){Text(context.getString(R.string.ui_cancel))}})
+    if (importing) AlertDialog(onDismissRequest={if(!busy)importing=false},title={Text(context.getString(R.string.group_invite_title))},
         text={
             Column {
-                Text("اختر المالك المرتبط الذي أرسل الرمز عبر وسيلة موثوقة.")
+                Text(context.getString(R.string.group_invite_owner))
                 LazyColumn(Modifier.heightIn(max=160.dp)) {
                     items(peers,key={it.pin}) { peer ->
                         Row {
@@ -250,7 +252,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                         }
                     }
                 }
-                OutlinedTextField(code,{code=it.take(GroupInvitationCode.MAX_CODE)},label={Text("رمز المجموعة")},maxLines=3)
+                OutlinedTextField(code,{code=it.take(GroupInvitationCode.MAX_CODE)},label={Text(context.getString(R.string.group_code))},maxLines=3)
             }
         },confirmButton={
             Button(enabled=!busy && owner!=null && code.isNotBlank(),onClick={
@@ -265,6 +267,6 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                     }
                     importing=false; code=""; selected=id
                 }
-            }) { Text("مراجعة الدعوة") }
-        },dismissButton={TextButton(enabled=!busy,onClick={importing=false}){Text("إلغاء")}})
+            }) { Text(context.getString(R.string.group_invite_review)) }
+        },dismissButton={TextButton(enabled=!busy,onClick={importing=false}){Text(context.getString(R.string.ui_cancel))}})
 }

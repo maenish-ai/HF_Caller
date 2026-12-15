@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ConversationListPanel(peers:List<Peer>,store:ChatStore,updates:Int,select:(Peer)->Unit,close:()->Unit) {
+    val context=LocalContext.current
     var entries by remember { mutableStateOf(emptyList<Pair<Peer,ChatPreferences>>()) }
     var archive by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -25,7 +26,7 @@ internal fun ConversationListPanel(peers:List<Peer>,store:ChatStore,updates:Int,
             entries=withContext(Dispatchers.IO){peers.map { it to store.preferences(it.pin) }}
             failed=false
         } catch(cancelled:CancellationException){throw cancelled}
-        catch(_:Exception){failed=true}
+        catch(_:Exception){entries=emptyList();failed=true}
     }
     Row {
         TextButton(onClick=close){Text(context.getString(R.string.ui_back))}

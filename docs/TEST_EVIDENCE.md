@@ -194,3 +194,5 @@
 - Actual Kotlin/JVM coroutine fixture: 300 assertions over 100 already-cancelled scope launches with undispatched cleanup, no IO execution and zeroed char arrays. Android lifecycle not executed.
 
 - Static localization verification: 241 checks over 76 new pairs and references. Android aapt/Compose not run.
+
+- Group panel/conversation static localization verification: 177 checks over 48 new pairs/references. Android Compose not executed.
