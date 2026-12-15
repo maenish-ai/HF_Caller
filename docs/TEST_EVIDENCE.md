@@ -122,3 +122,5 @@
 - Actual local standalone Kotlin/JVM execution: AdaptiveVideoPolicy blob `88fcf0748ef8d3aede5298764de523b945dd964a`, PASS 2130 generated assertions (hysteresis, thresholds, fast audio-only, group conservative profile); unit regression authored. No Android camera/network integration execution.
 
 - Actual local standalone Kotlin/JVM CameraConsentPolicy blob `47d2e7252a255ebdaf1e58bd31c49b7f69fdf9d7` passed 256 generated session/permission combinations. AdaptiveVideoPolicy read-back blob verified. Android permission dialog, hardware and consolidated CI not executed.
+
+- Actual local kotlinc/JVM run: BackupExport blob `38b7abe163fe696193eed40da339b3635b6cd76e`, 30 assertions passed (bounds, producer failure before publish, cleanup after failures and success). Android SAF and Drive OAuth not executed.

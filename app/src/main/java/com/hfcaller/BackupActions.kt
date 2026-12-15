@@ -33,7 +33,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 
 @Composable
 internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit) {
@@ -85,9 +84,9 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
                 when(version){4->store.restoreBackupV4(data,localPin);3->store.restoreBackupV3(data,localPin);else->store.restoreBackup(data)}
             } }
             else {
-                val output = ByteArrayOutputStream()
-                BackupCodec.write(output, secret, formatVersion = 4) { store.writeBackupV4(it,category,localPin) }
-                driveBackup.upload(category, output.toByteArray())
+                BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{output->
+                    BackupCodec.write(output,secret,formatVersion=4){store.writeBackupV4(it,category,localPin)}
+                }){length,input->driveBackup.upload(category,length,input)}
             }
         }
     }
@@ -129,8 +128,13 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
         else {
             val category = mode
             runBackup { secret ->
-                requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
-                    BackupCodec.write(output, secret, formatVersion = 4) { store.writeBackupV4(it,category,localPin) }
+                BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{output->
+                    BackupCodec.write(output,secret,formatVersion=4){store.writeBackupV4(it,category,localPin)}
+                }){length,input->
+                    // No provider stream is opened until serialization and encryption finish.
+                    requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{output->
+                        check(input.copyTo(output)==length)
+                    }
                 }
             }
         }

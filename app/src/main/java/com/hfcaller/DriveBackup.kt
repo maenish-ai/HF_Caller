@@ -6,8 +6,11 @@ import java.net.URL
 import java.net.URLEncoder
 
 internal class DriveBackup(private val accessToken: String) {
-    fun upload(mode: Int, bytes: ByteArray) {
-        require(mode in 1..3 && bytes.size in 48..BackupCodec.MAX_ENCRYPTED_BYTES)
+    fun upload(mode: Int, bytes: ByteArray) =
+        java.io.ByteArrayInputStream(bytes).use{upload(mode,bytes.size.toLong(),it)}
+
+    fun upload(mode:Int,length:Long,source:java.io.InputStream) {
+        require(mode in 1..3 && length in 48L..BackupCodec.MAX_ENCRYPTED_BYTES.toLong())
         val metadata = JSONObject().put("name", fileName(mode))
             .put("parents", org.json.JSONArray().put("appDataFolder"))
             .toString().toByteArray(Charsets.UTF_8)
@@ -15,7 +18,7 @@ internal class DriveBackup(private val accessToken: String) {
             it.doOutput = true
             it.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             it.setRequestProperty("X-Upload-Content-Type", "application/octet-stream")
-            it.setRequestProperty("X-Upload-Content-Length", bytes.size.toString())
+            it.setRequestProperty("X-Upload-Content-Length", length.toString())
             it.setFixedLengthStreamingMode(metadata.size)
             it.outputStream.use { output -> output.write(metadata) }
             check(it.responseCode == 200)
@@ -27,8 +30,18 @@ internal class DriveBackup(private val accessToken: String) {
         request(upload.file, "PUT") {
             it.doOutput = true
             it.setRequestProperty("Content-Type", "application/octet-stream")
-            it.setFixedLengthStreamingMode(bytes.size)
-            it.outputStream.use { output -> output.write(bytes) }
+            it.setFixedLengthStreamingMode(length)
+            it.outputStream.use { output ->
+                val buffer=ByteArray(8192)
+                var remaining=length
+                while(remaining>0) {
+                    val count=source.read(buffer,0,minOf(buffer.size.toLong(),remaining).toInt())
+                    require(count>0)
+                    output.write(buffer,0,count)
+                    remaining-=count
+                }
+                require(source.read()==-1)
+            }
             check(it.responseCode in 200..201)
         }
     }
