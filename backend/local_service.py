@@ -15,6 +15,7 @@ from device_api import DeviceApi, Response
 from device_crypto import P256SignatureVerifier
 from directory import DeviceDirectory
 from verification import CodeProvider, VerificationCoordinator
+from request_json import MAX_BODY
 
 
 class LocalAccountService:
@@ -37,9 +38,11 @@ class LocalAccountService:
                authorization: str | None = None, *, trusted_client_ip: str) -> Response:
         if not isinstance(method, str) or not isinstance(path, str) or len(path) > 256:
             return Response(400, {"error": "Invalid request"})
-        if not isinstance(body, bytes) or len(body) > 16 * 1024:
+        if not isinstance(body, bytes) or len(body) > MAX_BODY:
             return Response(400, {"error": "Invalid request"})
-        if method not in ("POST", "DELETE") or "?" in path or "#" in path:
+        if (method not in ("POST", "DELETE") or not path.startswith("/v1/")
+                or not path.isascii() or any(ord(c) <= 32 or ord(c) == 127 for c in path)
+                or any(c in path for c in ("?", "#", "%", "\\"))):
             return Response(404, {"error": "Unavailable"})
         if path.startswith(("/v1/phone/", "/v1/session/")):
             return self.account.handle(method, path, body, trusted_client_ip, authorization)
