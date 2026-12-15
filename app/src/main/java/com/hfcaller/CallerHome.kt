@@ -193,6 +193,11 @@ internal fun CallerHome(
             store = store,
             peers = peers,
             refresh = connection::refresh,
+            mutate = { message,action,text ->
+                withContext(Dispatchers.IO){store.queueMutation(message,pin,action,text)}
+                connection.refresh()
+                connection.sendMutations(message.peer)
+            },
             forward = { message,target ->
                 val peer=withContext(Dispatchers.IO){store.forwardLocal(message,target)}
                 connection.refresh()
@@ -358,7 +363,8 @@ internal fun CallerHome(
 @Composable
 private fun ChatScreen(
     peer: Peer, updates: Int, store: ChatStore, peers: List<Peer>,
-    refresh: () -> Unit, forward: suspend (Message,String)->Unit, back: () -> Unit,
+    refresh: () -> Unit, mutate: suspend (Message,Int,String)->Unit,
+    forward: suspend (Message,String)->Unit, back: () -> Unit,
     updateAddress: () -> Unit, addImage: () -> Unit, addFile: () -> Unit,
     voiceAllowed: Boolean, sendVoice: suspend (ByteArray) -> Unit, call: () -> Unit,
     loadDraft: suspend () -> String, saveDraft: (String) -> Unit,
@@ -391,6 +397,9 @@ private fun ChatScreen(
     }
     var localPreferences by remember(peer.pin) { mutableStateOf<ChatPreferences?>(null) }
     var selectedAction by remember(peer.pin) { mutableStateOf<Message?>(null) }
+    var editingMessage by remember(peer.pin) { mutableStateOf<Message?>(null) }
+    var editText by remember(peer.pin) { mutableStateOf("") }
+    var deleteEverywhere by remember(peer.pin) { mutableStateOf<Message?>(null) }
     var forwardMessage by remember(peer.pin) { mutableStateOf<Message?>(null) }
     var actionError by remember(peer.pin) { mutableStateOf("") }
     LaunchedEffect(peer.pin,updates) {
@@ -503,6 +512,8 @@ private fun ChatScreen(
                     else Text("تعذّر عرض الصورة.")
                 }
                 if (message.outgoing) Text(if (message.delivered) "تم التسليم" else "بانتظار التسليم", style = MaterialTheme.typography.labelSmall)
+                if(message.edited)Text(if(message.mutationPending)"تعديل بانتظار التسليم" else "معدّلة",
+                    style=MaterialTheme.typography.labelSmall)
                 TextButton(onClick={selectedAction=message}) { Text("خيارات") }
             }
         }
@@ -547,6 +558,12 @@ private fun ChatScreen(
                     draft=("رد على: "+original+"\n"+draft).take(4000)
                     saveDraft(draft);selectedAction=null
                 }) {Text("رد باقتباس نصي")}
+                if(message.outgoing && message.delivered && !message.mutationPending && writable) {
+                    if(message.kind==DirectConnection.TEXT)TextButton(onClick={
+                        editingMessage=message;editText=message.bytes.toString(Charsets.UTF_8);selectedAction=null
+                    }){Text("تعديل الرسالة")}
+                    TextButton(onClick={deleteEverywhere=message;selectedAction=null}){Text("طلب الحذف لدى الطرفين")}
+                }
                 TextButton(onClick={forwardMessage=message;selectedAction=null}) {Text("إعادة توجيه")}
                 TextButton(onClick={
                     selectedAction=null
@@ -561,6 +578,30 @@ private fun ChatScreen(
                 Text("الحذف المحلي لا يمحو نسخة الطرف الآخر أو النسخ الاحتياطية القديمة.")
             }
         },confirmButton={TextButton(onClick={selectedAction=null}){Text("إغلاق")}})
+    }
+    editingMessage?.let { message ->
+        AlertDialog(onDismissRequest={editingMessage=null},title={Text("تعديل الرسالة")},text={
+            OutlinedTextField(editText,{editText=it.take(4000)},label={Text("النص الجديد")},maxLines=4)
+        },confirmButton={TextButton(enabled=editText.isNotBlank(),onClick={
+            val text=editText;editingMessage=null
+            scope.launch {
+                try{mutate(message,MessageMutation.EDIT,text)}
+                catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+                catch(_:Exception){actionError="تعذّر تعديل الرسالة."}
+            }
+        }){Text("حفظ")}},dismissButton={TextButton(onClick={editingMessage=null}){Text("إلغاء")}})
+    }
+    deleteEverywhere?.let { message ->
+        AlertDialog(onDismissRequest={deleteEverywhere=null},title={Text("طلب الحذف لدى الطرفين؟")},
+            text={Text("يُحذف النص أو الملف محلياً ويُرسل طلب موثّق للهاتف الآخر. قد يبقى الطلب معلّقاً؛ لا يمكن محو الصور المحفوظة أو النسخ الاحتياطية السابقة عن بُعد.")},
+            confirmButton={TextButton(onClick={
+                deleteEverywhere=null
+                scope.launch {
+                    try{mutate(message,MessageMutation.DELETE,"");pages=emptyList()}
+                    catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+                    catch(_:Exception){actionError="تعذّر حفظ طلب الحذف."}
+                }
+            }){Text("حذف وإرسال الطلب")}},dismissButton={TextButton(onClick={deleteEverywhere=null}){Text("إلغاء")}})
     }
     forwardMessage?.let { message ->
         AlertDialog(onDismissRequest={forwardMessage=null},title={Text("اختر مستلم إعادة التوجيه")},text={

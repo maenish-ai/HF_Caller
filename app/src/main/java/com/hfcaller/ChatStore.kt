@@ -17,7 +17,9 @@ internal data class Message(
     val bytes: ByteArray,
     val outgoing: Boolean,
     val delivered: Boolean,
-    val time: Long
+    val time: Long,
+    val edited: Boolean = false,
+    val mutationPending: Boolean = false
 )
 
 internal data class ChatPreferences(val pinned: Boolean = false, val archived: Boolean = false,
@@ -27,7 +29,7 @@ internal data class MessageCursor(val id: String, val outgoing: Boolean, val tim
     constructor(message: Message) : this(message.id, message.outgoing, message.time)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 4) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 5) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE peers (number TEXT PRIMARY KEY, pin TEXT UNIQUE NOT NULL, invitation TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE messages (
@@ -38,6 +40,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         createDrafts(db)
         createChatPreferences(db)
         createConversationState(db)
+        createMessageMutations(db)
     }
 
     private fun createDrafts(db: SQLiteDatabase) {
@@ -61,10 +64,21 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         )""")
     }
 
+    private fun createMessageMutations(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS message_mutations (
+            peer TEXT NOT NULL, outgoing INTEGER NOT NULL, id TEXT NOT NULL,
+            revision INTEGER NOT NULL, action INTEGER NOT NULL, body BLOB NOT NULL,
+            base_digest BLOB NOT NULL, frame_digest BLOB NOT NULL, pending INTEGER NOT NULL,
+            PRIMARY KEY(peer,outgoing,id)
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS mutations_pending ON message_mutations(peer,pending)")
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
         if (previous < 2) createDrafts(db)
         if (previous < 3) createChatPreferences(db)
         if (previous < 4) createConversationState(db)
+        if (previous < 5) createMessageMutations(db)
     }
 
     private fun validPin(pin: String) = pin.matches(Regex("[0-9a-f]{64}"))
@@ -119,6 +133,119 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
 
     private fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
 
+    private data class MutationRow(val revision: Long,val action: Int,val body: ByteArray,
+                                   val base: ByteArray,val frame: ByteArray,val pending: Boolean)
+    private fun mutation(db: SQLiteDatabase,pin: String,outgoing: Boolean,id: String): MutationRow? =
+        db.rawQuery("SELECT revision,action,body,base_digest,frame_digest,pending FROM message_mutations WHERE peer=? AND outgoing=? AND id=?",
+            arrayOf(pin,if(outgoing)"1" else "0",id)).use {
+            if(it.moveToFirst())MutationRow(it.getLong(0),it.getInt(1),it.getBlob(2),it.getBlob(3),it.getBlob(4),it.getInt(5)!=0)
+            else null
+        }
+    private fun effective(db: SQLiteDatabase,pin:String,outgoing:Boolean,id:String,original:ByteArray):ByteArray =
+        mutation(db,pin,outgoing,id)?.takeIf { it.action==MessageMutation.EDIT }?.body ?: original
+
+    private fun storeMutation(db:SQLiteDatabase,pin:String,outgoing:Boolean,m:MessageMutation,frame:ByteArray,pending:Boolean,retainBody:Boolean=true) {
+        if(mutation(db,pin,outgoing,m.id)==null) {
+            val count=db.rawQuery("SELECT count(*) FROM message_mutations",null).use { check(it.moveToFirst());it.getInt(0) }
+            require(count<10000) { "Message mutation limit reached" }
+        }
+        check(db.insertWithOnConflict("message_mutations",null,ContentValues().apply {
+            put("peer",pin);put("outgoing",if(outgoing)1 else 0);put("id",m.id)
+            put("revision",m.revision);put("action",m.action);put("body",if(retainBody)m.body else ByteArray(0))
+            put("base_digest",m.baseDigest);put("frame_digest",digest(frame));put("pending",if(pending)1 else 0)
+        },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
+    }
+
+    /** Only a delivered original authored locally may be changed remotely. */
+    fun queueMutation(message:Message,localPin:String,action:Int,text:String="") {
+        require(message.outgoing && message.delivered && canCommunicate(message.peer))
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            require(canCommunicate(message.peer))
+            val original=db.rawQuery("SELECT kind,bytes,delivered FROM messages WHERE peer=? AND outgoing=1 AND id=?",
+                arrayOf(message.peer,message.id)).use {
+                require(it.moveToFirst() && it.getInt(2)!=0)
+                it.getInt(0) to it.getBlob(1)
+            }
+            require(original.first==message.kind &&
+                effective(db,message.peer,true,message.id,original.second).contentEquals(message.bytes))
+            val old=mutation(db,message.peer,true,message.id)
+            require(old?.pending!=true && old?.action!=MessageMutation.DELETE)
+            require(action!=MessageMutation.EDIT || original.first==DirectConnection.TEXT)
+            val packet=MessageMutation(message.id,(old?.revision?:0L)+1L,action,digest(original.second),
+                text.toByteArray(Charsets.UTF_8))
+            val frame=MessageMutationCodec.encode(packet,localPin,message.peer)
+            if(action==MessageMutation.DELETE) deleteLocal(message)
+            storeMutation(db,message.peer,true,packet,frame,true)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    /** A remote actor can mutate only its own original incoming message, never our outgoing row. */
+    fun receiveMutation(pin:String,localPin:String,frame:ByteArray) {
+        val packet=MessageMutationCodec.decode(frame,pin,localPin)
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            require(canCommunicate(pin))
+            val old=mutation(db,pin,false,packet.id)
+            if(old?.revision==packet.revision) {
+                require(MessageDigest.isEqual(old.frame,digest(frame)))
+                db.setTransactionSuccessful()
+                return
+            }
+            require(old?.action!=MessageMutation.DELETE && packet.revision==(old?.revision?:0L)+1L)
+            val original=db.rawQuery("SELECT kind,bytes,time FROM messages WHERE peer=? AND outgoing=0 AND id=?",
+                arrayOf(pin,packet.id)).use {
+                if(it.moveToFirst())Message(packet.id,pin,it.getInt(0),it.getBlob(1),false,true,it.getLong(2))
+                else null
+            }
+            val tombstone=deleted(db,pin,false,packet.id)
+            val kind=original?.kind ?: requireNotNull(tombstone).first
+            val base=original?.let { digest(it.bytes) } ?: requireNotNull(tombstone).second
+            require(MessageDigest.isEqual(base,packet.baseDigest))
+            require(packet.action!=MessageMutation.EDIT || kind==DirectConnection.TEXT)
+            // A locally deleted message stays hidden, including subsequent remote edits.
+            if(packet.action==MessageMutation.DELETE && original!=null) {
+                deleteLocal(original.copy(bytes=effective(db,pin,false,packet.id,original.bytes)))
+            }
+            storeMutation(db,pin,false,packet,frame,false,retainBody=original!=null && packet.action!=MessageMutation.DELETE)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun pendingMutations(pin:String,localPin:String):List<Pair<String,ByteArray>> {
+        if(!canCommunicate(pin)) return emptyList()
+        return readableDatabase.rawQuery("""SELECT id,revision,action,base_digest,body,frame_digest FROM message_mutations
+            WHERE peer=? AND outgoing=1 AND pending=1 ORDER BY rowid LIMIT 25""",arrayOf(pin)).use { cursor ->
+            buildList {
+                while(cursor.moveToNext()) {
+                    val packet=MessageMutation(cursor.getString(0),cursor.getLong(1),cursor.getInt(2),cursor.getBlob(3),cursor.getBlob(4))
+                    val frame=MessageMutationCodec.encode(packet,localPin,pin)
+                    require(MessageDigest.isEqual(digest(frame),cursor.getBlob(5)))
+                    add(packet.id to frame)
+                }
+            }
+        }
+    }
+    fun pendingMutationPins():Set<String> = readableDatabase.rawQuery(
+        "SELECT DISTINCT peer FROM message_mutations WHERE outgoing=1 AND pending=1",null
+    ).use { cursor -> buildSet { while(cursor.moveToNext())add(cursor.getString(0)) } }
+
+    fun acknowledgeMutation(pin:String,id:String,frameDigest:ByteArray) {
+        require(canCommunicate(pin))
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            val row=requireNotNull(mutation(db,pin,true,id))
+            require(MessageDigest.isEqual(row.frame,frameDigest))
+            check(db.update("message_mutations",ContentValues().apply { put("pending",0) },
+                "peer=? AND outgoing=1 AND id=?",arrayOf(pin,id))==1)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
     /** Local deletion removes the payload but retains a bounded replay tombstone.
      * No claim that a remote peer erased its copy or an existing backup was modified.
      */
@@ -131,7 +258,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 require(it.moveToFirst())
                 it.getInt(0) to it.getBlob(1)
             }
-            require(existing.first==message.kind && existing.second.contentEquals(message.bytes))
+            require(existing.first==message.kind && effective(db,message.peer,message.outgoing,message.id,existing.second).contentEquals(message.bytes))
+            require(mutation(db,message.peer,message.outgoing,message.id)?.pending!=true) { "Wait for pending edit" }
             val count=db.rawQuery("SELECT count(*) FROM deleted_messages",null).use {
                 check(it.moveToFirst());it.getInt(0)
             }
@@ -141,6 +269,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 put("kind",existing.first);put("digest",digest(existing.second))
             })!=-1L)
             check(db.delete("messages","peer=? AND outgoing=? AND id=?",args)==1)
+            db.update("message_mutations",ContentValues().apply { put("body",ByteArray(0)) },
+                "peer=? AND outgoing=? AND id=?",args)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
@@ -154,8 +284,9 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             val original=db.rawQuery("SELECT kind,bytes FROM messages WHERE peer=? AND outgoing=? AND id=?",args).use {
                 require(it.moveToFirst());it.getInt(0) to it.getBlob(1)
             }
-            require(original.first==message.kind && original.second.contentEquals(message.bytes))
-            val target=queueForLinkedPin(targetPin,original.first,original.second)
+            val visible=effective(db,message.peer,message.outgoing,message.id,original.second)
+            require(original.first==message.kind && visible.contentEquals(message.bytes))
+            val target=queueForLinkedPin(targetPin,original.first,visible)
             db.setTransactionSuccessful()
             return target
         } finally { db.endTransaction() }
@@ -344,7 +475,9 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         val needle = term.trim()
         require(needle.length in 1..200)
         return query(
-            "WHERE peer = ? AND kind = 1 AND instr(lower(CAST(bytes AS TEXT)), lower(?)) > 0 ORDER BY time DESC, rowid DESC LIMIT 50",
+            """WHERE peer = ? AND kind = 1 AND instr(lower(CAST(coalesce(
+                (SELECT body FROM message_mutations m WHERE m.peer=messages.peer AND m.outgoing=messages.outgoing
+                    AND m.id=messages.id AND m.action=1), bytes) AS TEXT)), lower(?)) > 0 ORDER BY time DESC, rowid DESC LIMIT 50""",
             arrayOf(pin, needle)
         ).asReversed()
     }
@@ -450,10 +583,15 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         "SELECT id, peer, kind, bytes, outgoing, delivered, time FROM messages $clause", arguments
     ).use { cursor ->
         buildList {
-            while (cursor.moveToNext()) add(Message(
-                cursor.getString(0), cursor.getString(1), cursor.getInt(2), cursor.getBlob(3),
-                cursor.getInt(4) != 0, cursor.getInt(5) != 0, cursor.getLong(6)
-            ))
+            while (cursor.moveToNext()) {
+                val id=cursor.getString(0); val pin=cursor.getString(1)
+                val outgoing=cursor.getInt(4)!=0
+                val change=mutation(readableDatabase,pin,outgoing,id)
+                add(Message(id,pin,cursor.getInt(2),
+                    change?.takeIf { it.action==MessageMutation.EDIT }?.body ?: cursor.getBlob(3),
+                    outgoing,cursor.getInt(5)!=0,cursor.getLong(6),
+                    change?.action==MessageMutation.EDIT,change?.pending==true))
+            }
         }
     }
 }

@@ -43,6 +43,8 @@ internal class DirectConnection(
     private val sending = ConcurrentHashMap.newKeySet<String>()
     private val retryStates = ConcurrentHashMap<String, DeliveryRetryState>()
     private val connectionSlots = Semaphore(8)
+    private val mutationSending = ConcurrentHashMap.newKeySet<String>()
+    private val mutationRetry = ConcurrentHashMap<String,DeliveryRetryState>()
     private val groupSending = ConcurrentHashMap.newKeySet<String>()
     private val groupSlots = Semaphore(2)
     private val lock = Any()
@@ -112,6 +114,37 @@ internal class DirectConnection(
             retryStates.keys.retainAll(linkedPins)
             val pendingPins = store.pendingPeerPins()
             peers.filter { it.pin in pendingPins && store.canCommunicate(it.pin) }.forEach { send(it, automatic = true) }
+            mutationRetry.keys.retainAll(linkedPins)
+            val mutations=store.pendingMutationPins()
+            peers.filter { it.pin in mutations && store.canCommunicate(it.pin) }.forEach { sendMutations(it.pin,true) }
+        }
+    }
+
+    fun sendMutations(pin:String,automatic:Boolean=false) {
+        if(closed || !mutationSending.add(pin))return
+        scope.launch {
+            try {
+                if(automatic && mutationRetry[pin]?.canRetry(SystemClock.elapsedRealtime())==false)return@launch
+                for(attempt in 0 until 25) {
+                    if(closed || !store.canCommunicate(pin) || store.pendingMutations(pin,identity.pin).isEmpty())break
+                    val peer=store.peers().firstOrNull{it.pin==pin}?:break
+                    val sent=withPeer(peer){socket->
+                        val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
+                        output.writeInt(MAGIC);output.writeByte(MessageMutationCodec.OPERATION);output.flush()
+                        MessageMutationCodec.send(input,output,{store.pendingMutations(pin,identity.pin).firstOrNull()}){id,hash->
+                            store.acknowledgeMutation(pin,id,hash);refresh()
+                        }
+                    }
+                    if(!sent)break
+                }
+                mutationRetry.remove(pin)
+            } catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){
+                if(!closed) {
+                    mutationRetry[pin]=(mutationRetry[pin]?:DeliveryRetryState()).failed(SystemClock.elapsedRealtime())
+                    status.value="تعديل أو حذف الرسالة بانتظار دعم الهاتف الآخر واتصاله."
+                }
+            } finally{mutationSending.remove(pin);refresh()}
         }
     }
 
@@ -367,6 +400,10 @@ internal class DirectConnection(
                     refresh()
                 }
                 receivedMessages.tryEmit(peer)
+            }
+            MessageMutationCodec.OPERATION -> {
+                MessageMutationCodec.receive(input,output){frame->store.receiveMutation(pin,identity.pin,frame)}
+                refresh()
             }
             GroupWire.OPERATION -> {
                 val groupStore = groups ?: return
