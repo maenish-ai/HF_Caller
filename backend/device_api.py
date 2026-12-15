@@ -63,13 +63,15 @@ class DeviceApi:
 
     @staticmethod
     def _token(authorization):
-        if not isinstance(authorization, str):
+        if not isinstance(authorization, str) or len(authorization) != 50:
             return None
         match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43})", authorization)
         return match.group(1) if match else None
 
     def handle(self, method: str, path: str, authorization: str | None, body: bytes = b"") -> Response:
         """Only a trusted future HTTPS adapter may invoke this; never log request bodies."""
+        if not isinstance(path, str) or len(path) > 256:
+            return Response(400, {"error": "Invalid request"})
         routes = {"/v1/devices/registration/start", "/v1/devices/registration/confirm",
                   "/v1/devices/publish", "/v1/devices/list", "/v1/devices/remove", "/v1/directory/lookup"}
         delete = re.fullmatch(r"/v1/devices/([0-9a-f]{64})", path)
