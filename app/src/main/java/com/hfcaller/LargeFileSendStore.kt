@@ -228,7 +228,9 @@ internal class LargeFileSendStore(
     fun acknowledge(recipient: String, id: String, index: Int, frameDigest: ByteArray) = transaction { db ->
         val e = requireNotNull(read(db,recipient,id))
         require(isPaired(recipient) && e.state in listOf(FileSendState.REMOTE_ACCEPTED,FileSendState.CHUNKS_ACKED))
-        require(MessageDigest.isEqual(frameDigest,digest(chunk(db,e,index))))
+        val frame = chunk(db,e,index)
+        try { require(MessageDigest.isEqual(frameDigest,digest(frame))) }
+        finally { frame.fill(0) }
         check(db.update("outgoing_parts", ContentValues().apply { put("acked",1) },
             "recipient=? AND transfer_id=? AND part=?", key(recipient,id) + index.toString()) == 1)
         val left = db.rawQuery("SELECT count(*) FROM outgoing_parts WHERE recipient=? AND transfer_id=? AND acked=0",
