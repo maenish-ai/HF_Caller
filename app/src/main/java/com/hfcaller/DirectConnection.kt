@@ -536,8 +536,10 @@ internal class DirectConnection(
                         }
                     }
                 }
-            } finally {
-                // Refresh even when a group-store exception escapes this worker.
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (!closed && accountEnabled && !automatic) status.value="تعذّر فحص رسائل المجموعة."
             }
         }.invokeOnCompletion { groupSending.finish(id);refresh() }
     }
