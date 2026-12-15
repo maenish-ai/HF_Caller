@@ -34,7 +34,7 @@ internal data class MessageCursor(val id: String, val outgoing: Boolean, val tim
     constructor(message: Message) : this(message.id, message.outgoing, message.time,message.storageRowId)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 12) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 13) {
     private val protection=LocalRecordCipher("chat:"+name)
     override fun onConfigure(db:SQLiteDatabase){
         super.onConfigure(db)
@@ -98,6 +98,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         createRetention(db)
         createQueryIndexes(db)
         createSharedExpiry(db)
+        createAutoExpiry(db)
     }
 
     // Partial indexes cover queue and content-kind scans without storing decrypted content.
@@ -183,6 +184,25 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         if (previous < 10) migrateEncryptedContent(db)
         if (previous < 11) createQueryIndexes(db)
         if (previous < 12) createSharedExpiry(db)
+        if (previous < 13) createAutoExpiry(db)
+    }
+
+    private fun createAutoExpiry(db:SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS auto_expiry_mode(peer TEXT PRIMARY KEY NOT NULL,days INTEGER NOT NULL CHECK(days IN (1,7,30)))")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS auto_expiry_queue(
+            peer TEXT NOT NULL,id TEXT NOT NULL,days INTEGER NOT NULL CHECK(days IN (1,7,30)),
+            state TEXT NOT NULL CHECK(state IN ('WAITING','ATTEMPTING','CONFIRMED','DECLINED','UNCONFIRMED','CANCELLED')),
+            PRIMARY KEY(peer,id))""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS auto_expiry_waiting ON auto_expiry_queue(state,peer)")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS auto_expiry_remove_message AFTER DELETE ON messages
+            WHEN OLD.outgoing=1 BEGIN DELETE FROM auto_expiry_queue WHERE peer=OLD.peer AND id=OLD.id; END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS auto_expiry_stop_mode AFTER DELETE ON auto_expiry_mode
+            BEGIN UPDATE auto_expiry_queue SET state=CASE state WHEN 'WAITING' THEN 'CANCELLED' ELSE 'UNCONFIRMED' END
+            WHERE peer=OLD.peer AND state IN ('WAITING','ATTEMPTING'); END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS auto_expiry_unlink AFTER DELETE ON peers
+            BEGIN DELETE FROM auto_expiry_mode WHERE peer=OLD.pin; END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS auto_expiry_block AFTER UPDATE OF blocked ON conversation_state
+            WHEN NEW.blocked=1 BEGIN DELETE FROM auto_expiry_mode WHERE peer=NEW.peer; END""")
     }
 
     private fun createSharedExpiry(db:SQLiteDatabase) {
