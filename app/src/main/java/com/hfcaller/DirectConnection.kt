@@ -409,9 +409,9 @@ internal class DirectConnection(
                     // Do not reuse a stale endpoint or send queued data to an unlinked identity.
                     val current = store.peers().firstOrNull { it.pin == peer.pin } ?: break
                     // Legacy text/images must never be blocked by a file awaiting an upgraded peer.
-                    val legacy = store.pending(peer.pin, attachmentOnly = false, limit=5)
+                    val legacy = store.pendingRefs(peer.pin, attachmentOnly = false, limit=5)
                     val extended = legacy.isEmpty()
-                    val pending = if (extended) store.pending(peer.pin, attachmentOnly = true, limit=5) else legacy
+                    val pending = if (extended) store.pendingRefs(peer.pin, attachmentOnly = true, limit=5) else legacy
                     if (pending.isEmpty()) {
                         retryStates.remove(peer.pin)
                         break
@@ -442,7 +442,7 @@ internal class DirectConnection(
                                 output.write(original)
                                 output.flush()
                                 check(input.readUnsignedByte() == ACCEPTED)
-                                store.acknowledge(message)
+                                store.acknowledge(current.pin,message.id)
                             }finally{original.fill(0)}
                             sendSignals(peer.pin)
                             retryStates.remove(peer.pin)
