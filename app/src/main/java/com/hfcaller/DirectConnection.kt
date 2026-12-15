@@ -552,22 +552,27 @@ internal class DirectConnection(
         val lease=runtime.begin(recipient,id) ?: return
         scope.launch {
             try {
-                fun <T> exchange(action: (DataInputStream,DataOutputStream)->T): T {
-                    check(!closed && accountEnabled && runtime.allowed(lease))
-                    val peer = store.peers().firstOrNull { it.pin==recipient } ?: error("Peer unlinked")
-                    var result: T? = null
-                    withPeer(peer) { socket ->
-                        require(accountEnabled && store.canCommunicate(recipient))
-                        check(runtime.allowed(lease))
-                        val input=DataInputStream(socket.inputStream)
-                        val output=DataOutputStream(socket.outputStream)
-                        output.writeInt(MAGIC); output.writeByte(LargeFileWire.OPERATION); output.flush()
-                        result=action(input,output)
-                    }
-                    @Suppress("UNCHECKED_CAST")
-                    return result as T
-                }
                 fun allowed()=accountEnabled && !closed && runtime.allowed(lease) && store.canCommunicate(recipient)
+                val retryBudget=TransferRetryBudget()
+                suspend fun <T> exchange(action: (DataInputStream,DataOutputStream)->T): T {
+                    while (true) {
+                        check(allowed())
+                        val peer = store.peers().firstOrNull { it.pin==recipient } ?: error("Peer unlinked")
+                        try {
+                            return withPeer(peer) { socket ->
+                                check(allowed())
+                                val input=DataInputStream(socket.inputStream)
+                                val output=DataOutputStream(socket.outputStream)
+                                output.writeInt(MAGIC); output.writeByte(LargeFileWire.OPERATION); output.flush()
+                                action(input,output)
+                            }
+                        } catch (failure: IOException) {
+                            if (!allowed()) throw failure
+                            val wait=retryBudget.nextDelay(failure) ?: throw failure
+                            delay(wait)
+                        }
+                    }
+                }
                 val offered=exchange { i,o -> LargeFileWire.offer(i,o,runtime.send,recipient,id,::allowed) }
                 if (offered==FileReceiveState.OFFERED) {
                     status.value="بانتظار قبول الملف عند المستلم."
