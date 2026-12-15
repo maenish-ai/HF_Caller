@@ -117,4 +117,59 @@ class LargeFileWireTest {
             }
         } finally { context.deleteDatabase(db) }
     }
+
+    @Test fun replayAfterLostChunkAckResumesWithoutDuplicatePayload() {
+        val sendDb = "lost-ack-send-" + UUID.randomUUID()
+        val receiveDb = "lost-ack-recv-" + UUID.randomUUID()
+        try {
+            LargeFileSendStore(context,a,{ it == b },sendDb).use { sender ->
+                LargeFileReceiveStore(context,b,{ it == a },receiveDb).use { receiver ->
+                    val m = sender.stage(ByteArrayInputStream(bytes),bytes.size.toLong(),"retry.bin",null,b)
+                    val id = m.transferId
+                    assertEquals(FileReceiveState.OFFERED,exchange(receiver) { i,o -> LargeFileWire.offer(i,o,sender,b,id) })
+                    receiver.accept(m)
+                    assertEquals(FileReceiveState.ACCEPTED,exchange(receiver) { i,o -> LargeFileWire.offer(i,o,sender,b,id) })
+                    val first = requireNotNull(sender.nextChunk(b,id))
+                    try {
+                        assertEquals(0,first.first)
+                        assertTrue(receiver.receive(a,id,first.second))
+                    } finally { first.second.fill(0) }
+                    // Simulate a committed receiver write whose ACK never reached the sender.
+                    assertTrue(sender.progress(b,id)!!.acknowledged.isEmpty())
+                    assertTrue(exchange(receiver) { i,o -> LargeFileWire.chunk(i,o,sender,b,id) })
+                    assertEquals(setOf(0),sender.progress(b,id)!!.acknowledged)
+                    assertEquals(setOf(0),receiver.progress(a,id)!!.received)
+                    assertTrue(exchange(receiver) { i,o -> LargeFileWire.chunk(i,o,sender,b,id) })
+                    exchange(receiver) { i,o -> LargeFileWire.finish(i,o,sender,b,id) }
+                    val out = ByteArrayOutputStream()
+                    receiver.export(a,id,out)
+                    assertArrayEquals(bytes,out.toByteArray())
+                }
+            }
+        } finally { context.deleteDatabase(sendDb); context.deleteDatabase(receiveDb) }
+    }
+
+    @Test fun authenticatedRecipientCancellationReleasesIncompleteSnapshot() {
+        val sendDb = "declined-send-" + UUID.randomUUID()
+        val receiveDb = "declined-recv-" + UUID.randomUUID()
+        try {
+            LargeFileSendStore(context,a,{ it == b },sendDb).use { sender ->
+                LargeFileReceiveStore(context,b,{ it == a },receiveDb).use { receiver ->
+                    val m = sender.stage(ByteArrayInputStream(bytes),bytes.size.toLong(),"declined.bin",null,b)
+                    val id = m.transferId
+                    assertEquals(FileReceiveState.OFFERED,exchange(receiver) { i,o -> LargeFileWire.offer(i,o,sender,b,id) })
+                    receiver.cancel(a,id)
+                    assertTrue(runCatching { sender.remoteCancelled(b,id,ByteArray(32)) }.isFailure)
+                    assertEquals(FileSendState.STAGED,sender.progress(b,id)!!.state)
+                    assertEquals(bytes.size.toLong(),sender.storedPayloadBytes())
+                    assertEquals(FileReceiveState.CANCELLED,exchange(receiver) { i,o -> LargeFileWire.offer(i,o,sender,b,id) })
+                    val final = sender.progress(b,id)!!
+                    assertEquals(FileSendState.CANCELLED,final.state)
+                    assertTrue(final.remoteCancelConfirmed)
+                    assertEquals(0L,sender.storedPayloadBytes())
+                    assertTrue(runCatching { sender.nextChunk(b,id) }.isFailure)
+                }
+            }
+        } finally { context.deleteDatabase(sendDb); context.deleteDatabase(receiveDb) }
+    }
 }
