@@ -46,4 +46,21 @@
     <string name="call_clear_body">History is deleted only from this phone.</string>
     <string name="group_call_clear_title">Clear group call history?</string>
     <string name="group_call_clear_body">Only this group’s local call history is deleted. Messages and membership are not removed.</string>
+    <string name="camera_remote">Other participant</string>
+    <string name="camera_local">Local camera</string>
+    <string name="camera_front_switch">Front camera · Switch</string>
+    <string name="camera_back_switch">Rear camera · Switch</string>
+    <string name="camera_default_off">The camera starts off until you choose to enable it.</string>
+    <string name="camera_foreground">The video call ends when you leave or lock the app.</string>
+    <string name="camera_request_expired">The camera request has expired.</string>
+    <string name="camera_denied">Camera permission was denied. You can continue the call.</string>
+    <string name="camera_unavailable">Camera is unavailable for this call.</string>
+    <string name="camera_permission_error">Could not request camera permission.</string>
+    <string name="camera_stop">Turn camera off</string>
+    <string name="camera_start">Turn camera on</string>
+    <string name="camera_no_hardware">No local camera; you can still view the other participant.</string>
+    <string name="camera_quality_normal">Sending quality: normal</string>
+    <string name="camera_quality_reduced">Sending quality: reduced</string>
+    <string name="camera_quality_minimal">Sending quality: low to reduce load</string>
+    <string name="camera_waiting">Camera off or waiting for a frame.</string>
 </resources>

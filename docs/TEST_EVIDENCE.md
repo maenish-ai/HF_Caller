@@ -164,3 +164,5 @@
 - GroupConference audio-only CameraOff emission and stale link/camera state fixes added. Android integration validation pending; no executed test claimed for this batch.
 
 - Static call-history locale resource verification: 96 checks across 27 pairs and source references passed; Android aapt/Compose not run.
+
+- Static camera locale verification: 34 checks across 17 pairs/references passed; Android aapt/Compose not run.

@@ -333,3 +333,6 @@ Parent `1ffbd4161155d0328a4ead192076dfdbb3b541c0`. Prevent camera-off control pa
 
 ## Localized call histories and English layout
 Parent `cc3aed84d60dd867d4cf40b597280301b6ec46ce`. Added 27 matching Arabic/English resources, migrated both call history panels including duration formatting, and selected LTR for English locale rather than forced RTL. Static resource key, placeholder and reference check passed 96 checks. Android resource compilation/layout not executed; other hard-coded screens remain. Main unchanged.
+
+## Localized video and camera controls
+Parent `7ca2b641c1050f537a25c0bdc5073fe7fdc8dcf4`. Added 17 Arabic/English resources for local and remote labels, camera permission states, quality and lifecycle messaging. Static key/reference and replaced-literal verification passed 34 checks. Android resource compilation and UI/hardware acceptance still pending. Main unchanged.

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -28,15 +29,15 @@ internal fun VideoCallPanel(connection:DirectConnection) {
     val facing by connection.videoCameraFacing.collectAsState()
     val sessionId by connection.callSession.collectAsState()
     Column {
-        VideoPreview(remote,"الطرف الآخر")
-        VideoPreview(local,"الكاميرا المحلية")
+        VideoPreview(remote,stringResource(R.string.camera_remote))
+        VideoPreview(local,stringResource(R.string.camera_local))
         Row {
             ExplicitCameraControl(camera,connection.hasLocalCamera,sessionId,connection::enableVideoCamera,connection::disableVideoCamera)
-            if(connection.hasLocalCamera)TextButton(onClick=connection::switchVideoCamera){Text(if(facing==CameraFacing.FRONT)"الكاميرا الأمامية · تبديل" else "الكاميرا الخلفية · تبديل")}
+            if(connection.hasLocalCamera)TextButton(onClick=connection::switchVideoCamera){Text(stringResource(if(facing==CameraFacing.FRONT)R.string.camera_front_switch else R.string.camera_back_switch))}
         }
         if(camera)VideoQualityLabel(captureProfile)
-        Text("تبدأ الكاميرا متوقفة حتى تختار تشغيلها.")
-        Text("تنتهي مكالمة الفيديو عند مغادرة التطبيق أو قفله.")
+        Text(stringResource(R.string.camera_default_off))
+        Text(stringResource(R.string.camera_foreground))
     }
 }
 
@@ -51,22 +52,22 @@ internal fun ExplicitCameraControl(enabled:Boolean,available:Boolean,sessionId:S
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
         val requested=pending;pending=null
         if(requested!=null && granted){
-            if(!latestEnable(requested))error="انتهت صلاحية طلب تشغيل الكاميرا."
-        }else if(requested!=null)error="لم يُمنح إذن الكاميرا. يمكنك متابعة المكالمة."
+            if(!latestEnable(requested))error=context.getString(R.string.camera_request_expired)
+        }else if(requested!=null)error=context.getString(R.string.camera_denied)
     }
     Column{
         TextButton(enabled=available && (enabled || sessionId!=null) && pending==null,onClick={
             error=""
             if(enabled)disable()
             else if(VideoCallMedia.cameraPermitted(context)){
-                if(!enable(sessionId))error="الكاميرا غير متاحة في هذه المكالمة."
+                if(!enable(sessionId))error=context.getString(R.string.camera_unavailable)
             }else{
                 pending=sessionId
                 try{permission.launch(Manifest.permission.CAMERA)}
-                catch(_:Exception){pending=null;error="تعذّر طلب إذن الكاميرا."}
+                catch(_:Exception){pending=null;error=context.getString(R.string.camera_permission_error)}
             }
-        }){Text(if(enabled)"إيقاف الكاميرا" else "تشغيل الكاميرا")}
-        if(!available)Text("لا توجد كاميرا محلية؛ يمكنك مشاهدة فيديو الطرف الآخر.",style=MaterialTheme.typography.labelSmall)
+        }){Text(stringResource(if(enabled)R.string.camera_stop else R.string.camera_start))}
+        if(!available)Text(stringResource(R.string.camera_no_hardware),style=MaterialTheme.typography.labelSmall)
         if(error.isNotEmpty())Text(error,style=MaterialTheme.typography.labelSmall)
     }
 }
@@ -74,9 +75,9 @@ internal fun ExplicitCameraControl(enabled:Boolean,available:Boolean,sessionId:S
 @Composable
 internal fun VideoQualityLabel(profile:VideoCaptureProfile) {
     Text(when(profile){
-        VideoCaptureProfile.NORMAL->"جودة الإرسال: عادية"
-        VideoCaptureProfile.REDUCED->"جودة الإرسال: مخفّضة"
-        VideoCaptureProfile.MINIMAL->"جودة الإرسال: منخفضة لتخفيف الضغط"
+        VideoCaptureProfile.NORMAL->stringResource(R.string.camera_quality_normal)
+        VideoCaptureProfile.REDUCED->stringResource(R.string.camera_quality_reduced)
+        VideoCaptureProfile.MINIMAL->stringResource(R.string.camera_quality_minimal)
     },style=MaterialTheme.typography.labelSmall)
 }
 
@@ -97,6 +98,6 @@ internal fun VideoPreview(frame:VideoImage?,label:String) {
     }
     Text(label,style=MaterialTheme.typography.labelMedium)
     val image=bitmap
-    if(image==null)Text("الكاميرا متوقفة أو بانتظار الصورة.")
+    if(image==null)Text(stringResource(R.string.camera_waiting))
     else Image(image.asImageBitmap(),label,Modifier.heightIn(max=150.dp))
 }

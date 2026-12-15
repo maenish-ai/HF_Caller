@@ -48,4 +48,21 @@
     <string name="call_clear_body">يُحذف السجل من هذا الهاتف فقط.</string>
     <string name="group_call_clear_title">مسح سجل مكالمات المجموعة؟</string>
     <string name="group_call_clear_body">يُحذف سجل هذه المجموعة من هذا الهاتف فقط، ولا تُحذف الرسائل أو العضوية.</string>
+    <string name="camera_remote">الطرف الآخر</string>
+    <string name="camera_local">الكاميرا المحلية</string>
+    <string name="camera_front_switch">الكاميرا الأمامية · تبديل</string>
+    <string name="camera_back_switch">الكاميرا الخلفية · تبديل</string>
+    <string name="camera_default_off">تبدأ الكاميرا متوقفة حتى تختار تشغيلها.</string>
+    <string name="camera_foreground">تنتهي مكالمة الفيديو عند مغادرة التطبيق أو قفله.</string>
+    <string name="camera_request_expired">انتهت صلاحية طلب تشغيل الكاميرا.</string>
+    <string name="camera_denied">لم يُمنح إذن الكاميرا. يمكنك متابعة المكالمة.</string>
+    <string name="camera_unavailable">الكاميرا غير متاحة في هذه المكالمة.</string>
+    <string name="camera_permission_error">تعذّر طلب إذن الكاميرا.</string>
+    <string name="camera_stop">إيقاف الكاميرا</string>
+    <string name="camera_start">تشغيل الكاميرا</string>
+    <string name="camera_no_hardware">لا توجد كاميرا محلية؛ يمكنك مشاهدة فيديو الطرف الآخر.</string>
+    <string name="camera_quality_normal">جودة الإرسال: عادية</string>
+    <string name="camera_quality_reduced">جودة الإرسال: مخفّضة</string>
+    <string name="camera_quality_minimal">جودة الإرسال: منخفضة لتخفيف الضغط</string>
+    <string name="camera_waiting">الكاميرا متوقفة أو بانتظار الصورة.</string>
 </resources>
