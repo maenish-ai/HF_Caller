@@ -387,8 +387,8 @@ internal class DirectConnection(
                     mutationRetry[pin]=(mutationRetry[pin]?:DeliveryRetryState()).failed(SystemClock.elapsedRealtime())
                     status.value="تعديل أو حذف الرسالة بانتظار دعم الهاتف الآخر واتصاله."
                 }
-            } finally{mutationSending.finish(pin);refresh()}
-        }
+            }
+        }.invokeOnCompletion { mutationSending.finish(pin);refresh() }
     }
 
     fun send(peer: Peer) = send(peer, automatic = false)
@@ -458,10 +458,8 @@ internal class DirectConnection(
                     retryStates[peer.pin] = previous.failed(SystemClock.elapsedRealtime())
                     status.value = "بقيت الرسائل معلّقة. تأكد من عنوان الهاتف الآخر وأن التطبيق مفتوح."
                 }
-            } finally {
-                sending.finish(peer.pin)
             }
-        }
+        }.invokeOnCompletion { sending.finish(peer.pin) }
     }
 
     /** Bounded direct owner-roster retry, independent from group text delivery. */
