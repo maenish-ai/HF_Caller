@@ -183,3 +183,9 @@ POST /v1/admin/me with an empty JSON object returns only the active authenticate
 
 ### Invitation privilege changes
 Unused invitations issued by a moderator are permanently invalidated when that issuer loses invitation privilege, is suspended or is revoked. Reinstatement or later promotion does not reactivate those tokens. Consumed invitation records remain for history. This policy applies to future privilege transitions on the existing database as well as newly created databases.
+
+
+### Own session inventory and targeted revocation (local service)
+POST /v1/profile/sessions/list with bearer and `{ "after": "", "limit": 20 }` returns `{ "sessions": [...], "nextAfter": null }`. Each row contains only `sessionId` (opaque 32-character lowercase hex identifier), `current`, `accessExpiresInSeconds` (0–3600), and `refreshExpiresInSeconds` (1–2592000). Only non-revoked, refreshable sessions belonging to the authenticated member are returned, ordered by ID; use the returned cursor for the next page. No credentials, IPs or direct-device identity are returned. This is a live inventory, not a snapshot.
+
+POST /v1/profile/sessions/revoke with bearer and `{ "sessionId": "..." }` revokes one other active/refreshable session in the same account (204). The current session is protected (400); unknown, foreign, expired or already revoked identifiers return generic 403. The operation clears targeted device proofs and all publication leases for the account because leases are not session-owned. It does not unlink directly paired peers, delete messages or perform remote device wipe. Re-list after an ambiguous failure.
