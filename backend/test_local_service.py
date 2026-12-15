@@ -191,3 +191,23 @@ class LocalServiceIntegrationTest(unittest.TestCase):
         self.assertEqual(self.post("admin/me", {}, token).status, 200)
         self.assertEqual(self.post("profile/me", {}, token).body["revision"], 0)
         self.assertEqual(self.post("devices/list", {}, token).body, {"devices": []})
+
+    def test_individual_session_management_is_account_scoped(self):
+        first = self.service.store.issue_verified("+12025550100")
+        other = self.service.store.issue_verified("+12025550100")
+        token = first.access_token
+        result = self.post("profile/sessions/list", {"after": "", "limit": 20}, token)
+        self.assertEqual(result.status, 200)
+        rows = result.body["sessions"]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(sum(row["current"] for row in rows), 1)
+        self.assertTrue(all(set(row) == {"sessionId", "current", "accessExpiresInSeconds",
+                                       "refreshExpiresInSeconds"} for row in rows))
+        current = next(row["sessionId"] for row in rows if row["current"])
+        target = next(row["sessionId"] for row in rows if not row["current"])
+        self.assertEqual(self.post("profile/sessions/revoke", {"sessionId": current}, token).status, 400)
+        self.assertEqual(self.post("profile/sessions/revoke", {"sessionId": target}, token).status, 204)
+        self.assertEqual(self.post("profile/sessions/revoke", {"sessionId": target}, token).status, 403)
+        self.assertEqual(self.post("profile/me", {}, other.access_token).status, 403)
+        self.assertEqual(self.post("profile/me", {}, token).status, 200)
+        self.assertEqual(self.post("profile/sessions/list", {"after": "", "limit": 20}).status, 401)
