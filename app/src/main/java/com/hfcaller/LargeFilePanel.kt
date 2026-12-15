@@ -95,14 +95,19 @@ internal fun LargeFilePanel(peer:Peer, runtime:LargeFileRuntime, connection:Dire
                     FileSendState.REMOTE_ACCEPTED->"جاهز للاستئناف"
                     FileSendState.CHUNKS_ACKED->"بانتظار التحقق النهائي"
                     FileSendState.COMPLETE->"مكتمل"
-                    FileSendState.CANCELLED->"ملغى"
+                    FileSendState.CANCELLED->if(item.remoteCancelConfirmed) "ملغى · أكّد المستلم" else "ملغى محلياً · الإلغاء البعيد غير مؤكد"
                 })
                 if(item.state!=FileSendState.COMPLETE && item.state!=FileSendState.CANCELLED)Row {
                     if(active)TextButton(onClick={runtime.requestPause(peer.pin,m.transferId);version++}){Text("إيقاف مؤقت")}
                     else TextButton(enabled=!busy,onClick={connection.sendLargeFile(peer.pin,m.transferId);version++}){Text("عرض/استئناف")}
                     TextButton(enabled=!busy && !active,onClick={
                         action{withContext(Dispatchers.IO){runtime.send.cancel(peer.pin,m.transferId)}}
-                    }){Text("إلغاء")}
+                    }){Text("إلغاء محلي")}
+                }
+                if(item.state==FileSendState.CANCELLED && !item.remoteCancelConfirmed) {
+                    TextButton(enabled=!busy && !active,onClick={connection.cancelRemoteLargeFile(peer.pin,m.transferId);version++}) {
+                        Text("إبلاغ المستلم بالإلغاء / إعادة المحاولة")
+                    }
                 }
             }
         }

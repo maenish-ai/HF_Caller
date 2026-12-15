@@ -42,6 +42,15 @@ class LargeFileDirectConnectionTest {
                             assertEquals(FileReceiveState.COMPLETE,rb.progress(ia.pin,m.transferId)!!.state)
                             val output=ByteArrayOutputStream();rb.export(ia.pin,m.transferId,output)
                             assertArrayEquals(bytes,output.toByteArray())
+                            val cancelled=sa.stage(ByteArrayInputStream(bytes),bytes.size.toLong(),"cancel.bin",null,ib.pin)
+                            sender.sendLargeFile(ib.pin,cancelled.transferId)
+                            eventually{rb.progress(ia.pin,cancelled.transferId)?.state==FileReceiveState.OFFERED && !fa.active(ib.pin,cancelled.transferId)}
+                            sa.cancel(ib.pin,cancelled.transferId)
+                            assertFalse(sa.progress(ib.pin,cancelled.transferId)!!.remoteCancelConfirmed)
+                            sender.cancelRemoteLargeFile(ib.pin,cancelled.transferId)
+                            eventually{sa.progress(ib.pin,cancelled.transferId)?.remoteCancelConfirmed==true && !fa.active(ib.pin,cancelled.transferId)}
+                            assertEquals(FileReceiveState.CANCELLED,rb.progress(ia.pin,cancelled.transferId)!!.state)
+                            assertTrue(rb.progress(ia.pin,cancelled.transferId)!!.received.isEmpty())
                         }
                     }
                 }}}}

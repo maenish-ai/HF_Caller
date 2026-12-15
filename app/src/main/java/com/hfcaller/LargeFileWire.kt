@@ -13,6 +13,8 @@ internal object LargeFileWire {
     private const val OFFER = 1
     private const val CHUNK = 2
     private const val FINISH = 3
+    // Optional v1 extension. Older receivers reject the unknown command without an ACK.
+    private const val CANCEL = 4
     private const val ACK = 0x41
 
     private fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -93,6 +95,19 @@ internal object LargeFileWire {
         sender.complete(recipient,id,expected)
     }
 
+    fun cancel(input: DataInputStream, output: DataOutputStream, sender: LargeFileSendStore,
+               recipient: String, id: String) {
+        negotiate(input)
+        validId(id)
+        val expected = sender.cancellationDigest(recipient,id)
+        output.writeByte(CANCEL)
+        output.writeUTF(id)
+        output.write(expected)
+        output.flush()
+        readAck(input,expected)
+        sender.confirmRemoteCancellation(recipient,id,expected)
+    }
+
     /** authenticatedSender comes from the certificate, never from a request field. */
     fun receive(input: DataInputStream, output: DataOutputStream, receiver: LargeFileReceiveStore,
                 authenticatedSender: String,newOffer:()->Unit={}) {
@@ -124,6 +139,13 @@ internal object LargeFileWire {
                 val progress = requireNotNull(receiver.progress(authenticatedSender,id))
                 require(MessageDigest.isEqual(expected,LargeFileCodec.manifestDigest(progress.manifest)))
                 receiver.finish(authenticatedSender,id)
+                ack(output,expected)
+            }
+            CANCEL -> {
+                val id = input.readUTF()
+                validId(id)
+                val expected = ByteArray(32).apply(input::readFully)
+                receiver.cancelFromSender(authenticatedSender,id,expected)
                 ack(output,expected)
             }
             else -> error("Unknown file request")

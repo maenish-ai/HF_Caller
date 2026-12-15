@@ -439,6 +439,27 @@ internal class DirectConnection(
         }
     }
 
+    /** Explicit, retryable cancellation notification for an already locally cancelled file. */
+    fun cancelRemoteLargeFile(recipient: String,id: String) {
+        val runtime = files ?: return
+        if(closed || !accountEnabled || !runtime.start(recipient,id))return
+        scope.launch {
+            try {
+                val peer = store.peers().firstOrNull { it.pin == recipient } ?: error("Peer unlinked")
+                withPeer(peer) { socket ->
+                    require(accountEnabled && store.canCommunicate(recipient))
+                    val input=DataInputStream(socket.inputStream)
+                    val output=DataOutputStream(socket.outputStream)
+                    output.writeInt(MAGIC); output.writeByte(LargeFileWire.OPERATION); output.flush()
+                    LargeFileWire.cancel(input,output,runtime.send,recipient,id)
+                }
+                status.value="تم تأكيد إلغاء النقل عند المستلم."
+            } catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){if(!closed)status.value="تم الإلغاء محلياً؛ لم يؤكد المستلم الإلغاء."}
+            finally{runtime.stop(recipient,id);refresh()}
+        }
+    }
+
     private fun checkedGroup(offer:GroupCallOffer):VerifiedGroupRoster {
         val current=requireNotNull(groups?.get(offer.groupId))
         require(current.state==GroupLocalState.ACTIVE && !current.conflicted &&

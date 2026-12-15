@@ -237,6 +237,17 @@ internal class LargeFileReceiveStore(
         setState(db, sender, id, FileReceiveState.CANCELLED)
     }
 
+    /** A paired sender may cancel only its exact, already known incomplete transfer.
+     * Completed or exported files cannot be deleted by a sender. Duplicate cancellation is safe. */
+    fun cancelFromSender(sender: String, id: String, expected: ByteArray) = transaction { db ->
+        require(expected.size == 32 && isPaired(sender))
+        val entry = requireNotNull(read(db,sender,id))
+        require(MessageDigest.isEqual(expected,LargeFileCodec.manifestDigest(entry.manifest)))
+        require(entry.state != FileReceiveState.COMPLETE)
+        db.delete("chunks","sender=? AND transfer_id=?",key(sender,id))
+        setState(db,sender,id,FileReceiveState.CANCELLED)
+    }
+
     fun storedPayloadBytes():Long=readableDatabase.rawQuery(
         "SELECT coalesce(sum(length(bytes)-29),0) FROM chunks",null).use{check(it.moveToFirst());it.getLong(0)}
 

@@ -90,3 +90,5 @@
 - Message signal and HFB3 restore/version authentication regression tests authored. No current-turn CI/test success claimed; historical runs unchanged.
 - New record encryption, key-loss, migration, decrypted search, media/gallery, group retry eligibility and duplicate file-offer regression source authored; no current exact-head Android/CI execution. Prior successful historical runs do not verify this newer candidate.
 - Group notification mute persistence, duplicate silence, history retention and schema v3→v4 ciphertext-preserving migration instrumentation tests authored; not executed. No new comprehensive CI.
+
+- Local SQLite group mute smoke: 5 assertions passed; not an Android test. Added remote file cancellation store and pinned-TLS loopback regression tests; authored only, not executed. No consolidated CI.

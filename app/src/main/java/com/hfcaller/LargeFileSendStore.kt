@@ -11,13 +11,13 @@ import java.util.UUID
 
 internal enum class FileSendState { STAGED, REMOTE_ACCEPTED, CHUNKS_ACKED, COMPLETE, CANCELLED }
 internal data class FileSendProgress(val manifest: LargeFileManifest, val state: FileSendState,
-                                     val acknowledged: Set<Int>)
+                                     val acknowledged: Set<Int>, val remoteCancelConfirmed: Boolean = false)
 
 /** Local outgoing snapshot. No network, implicit send or source URI retention. */
 internal class LargeFileSendStore(
     context: Context, private val localPin: String, private val isPaired: (String) -> Boolean,
     name: String = "hfcaller_large_outgoing.db"
-) : SQLiteOpenHelper(context, name, null, 2) {
+) : SQLiteOpenHelper(context, name, null, 3) {
     private val protection=LocalRecordCipher("large-send:"+name+":"+localPin)
 
     override fun onConfigure(db:SQLiteDatabase){
@@ -44,10 +44,17 @@ internal class LargeFileSendStore(
             bytes BLOB NOT NULL, acked INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY(recipient,transfer_id,part)
         )""")
+        createCancelTable(db)
+    }
+
+    private fun createCancelTable(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS outgoing_cancel_ack (recipient TEXT NOT NULL, transfer_id TEXT NOT NULL, PRIMARY KEY(recipient,transfer_id))")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
-        require(previous==1 && current==2)
+        require(previous in 1..2 && current==3)
+        createCancelTable(db)
+        if(previous==2)return // Existing encrypted records remain unchanged.
         // SQLiteOpenHelper wraps the upgrade in a transaction. Never mark a partial migration complete.
         var manifestRow=Long.MIN_VALUE
         while(true){
@@ -160,7 +167,9 @@ internal class LargeFileSendStore(
         val acknowledged = if (entry.state == FileSendState.COMPLETE) entry.manifest.chunkHashes.indices.toSet()
             else db.rawQuery("SELECT part FROM outgoing_parts WHERE recipient=? AND transfer_id=? AND acked=1",
                 key(recipient,id)).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getInt(0)) } }
-        FileSendProgress(entry.manifest, entry.state, acknowledged)
+        val confirmed = entry.state == FileSendState.CANCELLED && db.rawQuery(
+            "SELECT 1 FROM outgoing_cancel_ack WHERE recipient=? AND transfer_id=?", key(recipient,id)).use { it.moveToFirst() }
+        FileSendProgress(entry.manifest, entry.state, acknowledged, confirmed)
     }
 
     fun list(recipient: String): List<FileSendProgress> = transaction { db ->
@@ -229,6 +238,23 @@ internal class LargeFileSendStore(
         require(e.state != FileSendState.COMPLETE)
         db.delete("outgoing_parts","recipient=? AND transfer_id=?",key(recipient,id))
         setState(db,recipient,id,FileSendState.CANCELLED)
+    }
+
+    /** Only an already locally cancelled transfer can request remote cancellation. */
+    fun cancellationDigest(recipient: String, id: String): ByteArray = transaction { db ->
+        val e = requireNotNull(read(db,recipient,id))
+        require(isPaired(recipient) && e.state == FileSendState.CANCELLED)
+        LargeFileCodec.manifestDigest(e.manifest)
+    }
+
+    fun confirmRemoteCancellation(recipient: String, id: String, manifestDigest: ByteArray) = transaction { db ->
+        val e = requireNotNull(read(db,recipient,id))
+        require(isPaired(recipient) && e.state == FileSendState.CANCELLED)
+        require(MessageDigest.isEqual(manifestDigest, LargeFileCodec.manifestDigest(e.manifest)))
+        db.insertWithOnConflict("outgoing_cancel_ack",null,ContentValues().apply {
+            put("recipient",recipient); put("transfer_id",id)
+        },SQLiteDatabase.CONFLICT_IGNORE)
+        check(db.rawQuery("SELECT 1 FROM outgoing_cancel_ack WHERE recipient=? AND transfer_id=?",key(recipient,id)).use { it.moveToFirst() })
     }
 
     fun storedPayloadBytes():Long=readableDatabase.rawQuery(

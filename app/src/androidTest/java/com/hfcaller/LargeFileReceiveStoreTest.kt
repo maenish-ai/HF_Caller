@@ -60,6 +60,34 @@ class LargeFileReceiveStoreTest {
         } finally { context.deleteDatabase(name) }
     }
 
+    @Test fun remoteCancellationRequiresExactSenderAndManifestAndCannotDeleteCompletedFile() {
+        val name = "large-remote-cancel-${UUID.randomUUID()}"
+        val m = manifest()
+        val complete = manifest()
+        try {
+            LargeFileReceiveStore(context,local,{it==sender || it=="c".repeat(64)},name).use { store ->
+                store.offer(LargeFileCodec.encodeManifest(m),sender)
+                store.accept(m)
+                store.receive(sender,m.transferId,frame(m,0))
+                val digest = LargeFileCodec.manifestDigest(m)
+                assertTrue(runCatching { store.cancelFromSender("c".repeat(64),m.transferId,digest) }.isFailure)
+                assertTrue(runCatching { store.cancelFromSender(sender,m.transferId,ByteArray(32)) }.isFailure)
+                assertEquals(setOf(0),store.progress(sender,m.transferId)!!.received)
+                store.cancelFromSender(sender,m.transferId,digest)
+                store.cancelFromSender(sender,m.transferId,digest)
+                assertEquals(FileReceiveState.CANCELLED,store.progress(sender,m.transferId)!!.state)
+                assertTrue(store.progress(sender,m.transferId)!!.received.isEmpty())
+                assertTrue(runCatching { store.receive(sender,m.transferId,frame(m,1)) }.isFailure)
+                store.offer(LargeFileCodec.encodeManifest(complete),sender)
+                store.accept(complete)
+                complete.chunkHashes.indices.forEach { store.receive(sender,complete.transferId,frame(complete,it)) }
+                store.finish(sender,complete.transferId)
+                assertTrue(runCatching { store.cancelFromSender(sender,complete.transferId,LargeFileCodec.manifestDigest(complete)) }.isFailure)
+                assertEquals(FileReceiveState.COMPLETE,store.progress(sender,complete.transferId)!!.state)
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
     @Test fun invalidWholeHashCannotCompleteAndUnpairedSenderIsRejected() {
         val name = "large-integrity-${UUID.randomUUID()}"
         val m = manifest().copy(wholeHash = "0".repeat(64))
