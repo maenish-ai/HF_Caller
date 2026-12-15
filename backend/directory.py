@@ -125,11 +125,16 @@ class DeviceDirectory(SessionStore):
 
     @staticmethod
     def _host(value: str) -> str:
-        if not isinstance(value, str):
+        if (not isinstance(value, str) or len(value) > 255 or
+                any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in value)):
             raise MembershipError("Invalid endpoint")
-        host = value.strip().lower().rstrip(".")
-        if host.startswith("[") and host.endswith("]"):
+        host = value.strip().lower()
+        if host.startswith("[") or host.endswith("]"):
+            if not (host.startswith("[") and host.endswith("]") and ":" in host):
+                raise MembershipError("Invalid endpoint")
             host = host[1:-1]
+        elif host.endswith("."):
+            host = host[:-1]
         if not host or len(host) > 253 or "%" in host:
             raise MembershipError("Invalid endpoint")
         try:
