@@ -378,4 +378,16 @@
     <string name="group_member_separator">"، "</string>
     <string name="archive_group_drive_note">في Google Drive يُحفظ أرشيف مجموعة واحد لكل عملية. الاستيراد يختار أحدث أرشيف مجموعة من الحساب المحدد؛ لا يشمل المحادثات الفردية أو الملفات.</string>
     <string name="archive_file_drive_note">في Google Drive يُحفظ ملف مكتمل واحد مشفّر لكل عملية، حتى 32 MiB. الاستيراد يختار أحدث أرشيف ملف من الحساب المحدد. لا تُعاد عمليات النقل أو صلاحيات الربط.</string>
+    <string name="session_inventory_title">جلسات الحساب</string>
+    <string name="session_inventory_note">هذه جلسات تسجيل الدخول إلى الحساب، وليست قائمة الأجهزة المرتبطة مباشرة. إلغاء جلسة لا يفك ارتباط الأجهزة تلقائياً.</string>
+    <string name="session_inventory_load_error">تعذّر تحميل الجلسات. أعد المحاولة.</string>
+    <string name="session_inventory_empty">لا توجد جلسات في هذه الصفحة.</string>
+    <string name="session_inventory_current">الجلسة الحالية</string>
+    <string name="session_inventory_other">جلسة أخرى</string>
+    <string name="session_inventory_expiry">تنتهي إمكانية تجديد الجلسة بعد نحو %1$d دقيقة.</string>
+    <string name="session_inventory_next">الصفحة التالية</string>
+    <string name="session_inventory_revoke_title">إلغاء هذه الجلسة؟</string>
+    <string name="session_inventory_revoke_note">سيُلغى تسجيل الدخول المحدد وتُزال عناوين النشر للحساب. لن تُحذف الرسائل أو تُلغى الجلسة الحالية.</string>
+    <string name="session_inventory_revoked">تم إلغاء الجلسة المحددة.</string>
+    <string name="session_inventory_revoke_error">تعذّر تأكيد إلغاء الجلسة. حدّث القائمة قبل إعادة المحاولة.</string>
 </resources>
