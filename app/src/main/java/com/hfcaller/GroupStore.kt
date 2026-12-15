@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
 import java.security.MessageDigest
 
+internal data class GroupHistoryText(val sender: String, val id: String, val body: String, val time: Long)
 internal data class PendingGroupText(val messageId: String, val revision: Long, val frame: ByteArray)
 
 internal enum class GroupLocalState { PENDING, ACTIVE, REMOVED, DECLINED }
@@ -82,6 +83,34 @@ internal class GroupStore(
     fun get(id: String): StoredGroup? {
         require(validId(id))
         return read(readableDatabase, id)
+    }
+
+    fun groups(): List<StoredGroup> = transaction { db ->
+        val ids = db.rawQuery("SELECT id FROM groups ORDER BY id", null).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+        ids.map { requireNotNull(read(db, it)) }
+    }
+
+    /** Only an explicitly selected locally owned current roster may be shared. */
+    fun ownedInvitation(id: String): ByteArray = transaction { db ->
+        val current = active(db,id)
+        require(current.verified.roster.ownerPin == localPin)
+        db.rawQuery("SELECT envelope FROM groups WHERE id=?",arrayOf(id)).use {
+            require(it.moveToFirst()); it.getBlob(0)
+        }
+    }
+
+    fun history(id: String): List<GroupHistoryText> = transaction { db ->
+        require(validId(id))
+        requireNotNull(read(db,id))
+        db.rawQuery("""SELECT sender,message_id,body,created FROM group_text
+            WHERE group_id=? ORDER BY created DESC,message_id DESC LIMIT 50""", arrayOf(id)).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(GroupHistoryText(cursor.getString(0),cursor.getString(1),
+                    cursor.getString(2),cursor.getLong(3)))
+            }.asReversed()
+        }
     }
 
     private fun <T> transaction(block: (SQLiteDatabase) -> T): T {
@@ -297,6 +326,7 @@ internal class GroupStore(
             val current = active(db, id)
             require(permits(current, authenticatedSenderPin, current.verified.roster.revision))
             val packet = GroupPacketCodec.decode(input, current.verified, authenticatedSenderPin, localPin)
+            require(packet.groupId == id)
             insertText(db, packet, current.verified.rosterDigest())
         }
     }

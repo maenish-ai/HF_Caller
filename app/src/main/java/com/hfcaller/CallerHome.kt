@@ -54,6 +54,8 @@ internal fun CallerHome(
     pin: String,
     connection: DirectConnection,
     store: ChatStore,
+    identity: PeerIdentity,
+    groups: GroupStore,
     share: (String) -> Unit,
     contacts: @Composable (List<Peer>, (Peer) -> Unit, (String) -> Unit) -> Unit
 ) {
@@ -70,6 +72,7 @@ internal fun CallerHome(
     var selectedNumber by rememberSaveable { mutableStateOf<String?>(null) }
     var pairingNumber by rememberSaveable { mutableStateOf<String?>(null) }
     var showingCode by rememberSaveable { mutableStateOf(false) }
+    var showingGroups by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf("") }
     val selected = peers.firstOrNull { it.number == selectedNumber }
     var imagePeer by rememberSaveable { mutableStateOf<String?>(null) }
@@ -140,7 +143,9 @@ internal fun CallerHome(
         }
     }
 
-    BackHandler(selected != null) { selectedNumber = null }
+    BackHandler(showingGroups || selected != null) {
+        if (showingGroups) showingGroups = false else selectedNumber = null
+    }
     if (listenerAvailable == false) Text("تعذّر استقبال الاتصالات على هذا الهاتف.")
     if (connectionStatus.isNotBlank()) Text(connectionStatus)
     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
@@ -153,8 +158,11 @@ internal fun CallerHome(
         }
     }
 
-    if (selected == null) {
+    if (showingGroups) {
+        GroupPanel(identity,groups,peers,updates,connection,share) { showingGroups = false }
+    } else if (selected == null) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { showingGroups = true }) { Text("المجموعات") }
             TextButton(onClick = { showingCode = true }) { Text("رمز هاتفي") }
             TextButton(onClick = { pairingNumber = "" }) { Text("ربط هاتف") }
         }
