@@ -64,6 +64,14 @@ BEGIN
     UPDATE devices SET host=NULL,published_until=0 WHERE member_id=NEW.id;
     DELETE FROM device_challenges WHERE member_id=NEW.id;
 END;
+CREATE TRIGGER IF NOT EXISTS clear_device_proofs_on_session_change
+AFTER UPDATE OF revoked,access_key ON sessions
+WHEN NEW.revoked=1 OR NEW.access_key != OLD.access_key
+BEGIN
+    DELETE FROM device_challenges WHERE session_id=NEW.id;
+END;
+CREATE INDEX IF NOT EXISTS device_challenges_session ON device_challenges(session_id);
+CREATE INDEX IF NOT EXISTS device_challenges_expiry ON device_challenges(expires);
 """
 
 
