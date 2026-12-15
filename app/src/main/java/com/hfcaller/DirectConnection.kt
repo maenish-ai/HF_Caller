@@ -1,6 +1,9 @@
 package com.hfcaller
 
 import android.annotation.SuppressLint
+import android.Manifest
+import android.content.pm.PackageManager
+import kotlinx.coroutines.delay
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -62,6 +65,8 @@ internal class DirectConnection(
             accountEnabled=enabled
             if(!enabled) {
                 incoming.value?.answer?.complete(false)
+                incomingGroup.value?.answer?.complete(false)
+                conference.value?.close()
                 sockets.forEach { runCatching{it.close()} }
             }
         }
@@ -69,6 +74,9 @@ internal class DirectConnection(
     @Volatile var foreground = false
     private var active: SSLSocket? = null
     private var activeVideo=false
+    val conference=MutableStateFlow<GroupConference?>(null)
+    data class IncomingGroup(val offer:GroupCallOffer,val title:String,val peer:Peer,val answer:CompletableDeferred<Boolean>)
+    val incomingGroup=MutableStateFlow<IncomingGroup?>(null)
     @Volatile private var videoForeground=false
     private val audioRouting=mediaContext?.let{CallAudioRoute(it)}
     val audioRoute=MutableStateFlow(AudioRouteChoice.DEFAULT)
@@ -84,6 +92,7 @@ internal class DirectConnection(
     fun setVideoForeground(visible:Boolean) {
         synchronized(lock) {
             videoForeground=visible
+            if(!visible){incomingGroup.value?.answer?.complete(false);conference.value?.close()}
             if(!visible && activeVideo) {
                 cameraEnabled.value=false
                 incoming.value?.takeIf{it.video}?.answer?.complete(false)
@@ -94,7 +103,7 @@ internal class DirectConnection(
     fun chooseAudioRoute(choice:AudioRouteChoice) {
         scope.launch {
             synchronized(lock) {
-                if(active!=null && callActive.value && !closed) {
+                if((active!=null || conference.value!=null) && callActive.value && !closed) {
                     if(audioRouting?.choose(choice)==true)audioRoute.value=choice
                     else status.value="مسار الصوت غير متاح."
                 }
@@ -116,7 +125,7 @@ internal class DirectConnection(
     val microphoneMuted = muted.asStateFlow()
 
     fun toggleMicrophoneMute() = synchronized(lock) {
-        if (active != null && callActive.value && !closed) muted.value = !muted.value
+        if ((active != null || conference.value!=null) && callActive.value && !closed) muted.value = !muted.value
     }
 
     data class IncomingCall(val peer: Peer, val answer: CompletableDeferred<Boolean>,val video:Boolean=false)
@@ -355,6 +364,148 @@ internal class DirectConnection(
         }
     }
 
+    private fun checkedGroup(offer:GroupCallOffer):VerifiedGroupRoster {
+        val current=requireNotNull(groups?.get(offer.groupId))
+        require(current.state==GroupLocalState.ACTIVE && !current.conflicted &&
+            current.requiredRevision==current.verified.roster.revision && offer.matches(current.verified))
+        val members=current.verified.roster.memberPins
+        require(identity.pin in members && members.all{it==identity.pin || store.canCommunicate(it)})
+        return current.verified
+    }
+
+    private fun groupPermission(video:Boolean):Boolean {
+        val context=mediaContext?:return false
+        return context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED &&
+            (!video || VideoCallMedia.permitted(context))
+    }
+
+    fun callGroup(offer:GroupCallOffer) {
+        scope.launch {
+            try{
+                require(offer.initiator==identity.pin && videoForeground && accountEnabled && groupPermission(offer.video))
+                val session=reserveConference(offer,checkedGroup(offer),null)?:return@launch
+                runConference(session)
+                for(pin in session.members-identity.pin)scope.launch {
+                    try{
+                        if(!session.running)return@launch
+                        val peer=requireNotNull(store.peers().firstOrNull{it.pin==pin})
+                        withPeer(peer){socket->
+                            socket.soTimeout=RING_TIMEOUT+5000
+                            val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
+                            require(session.running && videoForeground && accountEnabled)
+                            output.writeInt(MAGIC);output.writeByte(GroupCallProtocol.INVITE);output.flush()
+                            require(input.readUnsignedByte()==GroupCallProtocol.READY && input.readUnsignedByte()==GroupCallProtocol.VERSION)
+                            require(session.running && videoForeground && accountEnabled)
+                            GroupCallProtocol.write(output,offer)
+                            input.readUnsignedByte() // acceptance alone never starts media
+                        }
+                    }catch(_:Exception){}
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){status.value="تعذّرت المكالمة الجماعية. تحقق من العضوية والربط والأذونات."}
+        }
+    }
+
+    private fun reserveConference(offer:GroupCallOffer,roster:VerifiedGroupRoster,request:IncomingGroup?):GroupConference? {
+        val context=mediaContext?:return null
+        val members=roster.roster.memberPins.toSet()
+        val authorization=MediaAuthorization{checkedGroup(offer);true}
+        synchronized(lock){
+            if(closed || !accountEnabled || !foreground || !videoForeground || active!=null ||
+                conference.value!=null || incomingGroup.value!==request || !groupPermission(offer.video))return null
+            val session=GroupConference(offer,roster.roster.title,members,identity.pin,context,scope,
+                {videoForeground && accountEnabled && !closed && authorization.permitted() && groupPermission(offer.video)},
+                {muted.value})
+            incomingGroup.value=null
+            muted.value=false;callQuality.value=CallQuality.UNKNOWN;audioRoute.value=AudioRouteChoice.DEFAULT
+            callSession.value=offer.sessionId
+            conference.value=session
+            return session
+        }
+    }
+
+    private fun runConference(session:GroupConference) {
+        for(pin in session.members-identity.pin)if(GroupCallProtocol.opensLink(identity.pin,pin))scope.launch {
+            // Each pair has a single connecting side; bounded reconnect attempts per session.
+            repeat(20) {
+                if(!session.running)return@launch
+                if(!session.hasLink(pin)){
+                    try{
+                        checkedGroup(session.offer)
+                        val peer=requireNotNull(store.peers().firstOrNull{it.pin==pin})
+                        withPeer(peer){socket->
+                            val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
+                            require(session.running && videoForeground && accountEnabled)
+                            output.writeInt(MAGIC);output.writeByte(GroupCallProtocol.LINK);output.flush()
+                            require(input.readUnsignedByte()==GroupCallProtocol.READY && input.readUnsignedByte()==GroupCallProtocol.VERSION)
+                            require(session.running && videoForeground && accountEnabled)
+                            GroupCallProtocol.write(output,session.offer)
+                            if(input.readUnsignedByte()==ACCEPTED)session.link(pin,socket,input,output)
+                        }
+                    }catch(cancelled:CancellationException){throw cancelled}
+                    catch(_:Exception){}
+                }
+                delay(2000)
+            }
+        }
+        scope.launch {
+            try{
+                session.runMedia{
+                    synchronized(lock){
+                        require(conference.value===session && session.running)
+                        audioRouting?.begin();callActive.value=true
+                    }
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){status.value="تعذّر تشغيل وسائط المكالمة الجماعية."}
+            finally{
+                session.close()
+                synchronized(lock){
+                    if(conference.value===session){
+                        audioRouting?.end();callActive.value=false;callSession.value=null
+                        muted.value=false;callQuality.value=CallQuality.UNKNOWN;audioRoute.value=AudioRouteChoice.DEFAULT
+                        conference.value=null
+                    }
+                }
+                refresh()
+            }
+        }
+    }
+
+    private fun handleGroupCall(operation:Int,socket:SSLSocket,input:DataInputStream,output:DataOutputStream,peer:Peer){
+        if(mediaContext==null)return
+        output.writeByte(GroupCallProtocol.READY);output.writeByte(GroupCallProtocol.VERSION);output.flush()
+        val offer=GroupCallProtocol.read(input)
+        val roster=checkedGroup(offer)
+        if(operation==GroupCallProtocol.LINK){
+            val session=conference.value
+            if(session==null || session.offer!=offer || !session.running ||
+                !GroupCallProtocol.opensLink(peer.pin,identity.pin) || peer.pin !in session.members || session.hasLink(peer.pin)){
+                output.writeByte(REJECTED);output.flush();return
+            }
+            session.link(peer.pin,socket,input,output){output.writeByte(ACCEPTED);output.flush()}
+            return
+        }
+        require(peer.pin==offer.initiator && peer.pin!=identity.pin)
+        val request=IncomingGroup(offer,roster.roster.title,peer,CompletableDeferred())
+        synchronized(lock){
+            if(closed || !accountEnabled || !videoForeground || active!=null ||
+                conference.value!=null || incomingGroup.value!=null){
+                output.writeByte(REJECTED);output.flush();return
+            }
+            incomingGroup.value=request
+        }
+        try{
+            val accepted=runBlocking{withTimeoutOrNull(RING_TIMEOUT.toLong()){request.answer.await()}}==true
+            val session=if(accepted)reserveConference(offer,checkedGroup(offer),request)else null
+            if(session!=null){
+                try{output.writeByte(ACCEPTED);output.flush()}
+                catch(failure:Exception){session.close();runConference(session);throw failure}
+                runConference(session)
+            }else{output.writeByte(REJECTED);output.flush()}
+        }finally{incomingGroup.compareAndSet(request,null)}
+    }
+
     fun callVideo(peer:Peer) = dial(peer,true)
     fun call(peer:Peer) = dial(peer,false)
 
@@ -539,13 +690,14 @@ internal class DirectConnection(
                 LargeFileWire.receive(input,output,runtime.receive,pin)
                 refresh()
             }
+            GroupCallProtocol.INVITE, GroupCallProtocol.LINK -> handleGroupCall(operation,socket,input,output,peer)
             VideoCallProtocol.OPERATION -> handleIncomingCall(socket,output,peer,true)
             CALL -> handleIncomingCall(socket,output,peer,false)
         }
     }
 
     private fun claim(socket: SSLSocket,video:Boolean=false): Boolean = synchronized(lock) {
-        if (active != null || closed || !accountEnabled || !foreground || (video && !videoForeground)) return@synchronized false
+        if (active != null || conference.value!=null || incomingGroup.value!=null || closed || !accountEnabled || !foreground || (video && !videoForeground)) return@synchronized false
         muted.value = false
         activeVideo=video
         callQuality.value=CallQuality.UNKNOWN
@@ -575,6 +727,8 @@ internal class DirectConnection(
     }
 
     fun endCall() {
+        incomingGroup.value?.answer?.complete(false)
+        conference.value?.close()
         incoming.value?.answer?.complete(false)
         scope.launch { synchronized(lock) { active }?.close() }
     }
@@ -640,6 +794,8 @@ internal class DirectConnection(
     override fun close() {
         synchronized(lock) {
             closed = true
+            incomingGroup.value?.answer?.complete(false)
+            conference.value?.close()
             incoming.value?.answer?.complete(false)
             runCatching { listener?.close() }
             sockets.forEach { runCatching { it.close() } }

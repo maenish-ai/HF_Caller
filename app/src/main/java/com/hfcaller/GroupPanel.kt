@@ -18,7 +18,7 @@ import java.util.UUID
 /** Explicit manual group creation/invitation. No implicit enrollment or cloud distribution. */
 @Composable
 internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<Peer>, updates: Int,
-                        connection: DirectConnection, share: (String)->Unit, close: ()->Unit) {
+                        connection: DirectConnection, share: (String)->Unit, call:(VerifiedGroupRoster,Boolean)->Unit, close: ()->Unit) {
     val scope = rememberCoroutineScope()
     var localGroups by remember { mutableStateOf(emptyList<StoredGroup>()) }
     var selected by remember { mutableStateOf<String?>(null) }
@@ -95,6 +95,12 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
             }
         }
         if (current.state == GroupLocalState.ACTIVE && ready) {
+            if(roster.memberPins.size in 2..GroupCallProtocol.MAX_PARTICIPANTS){
+                Row {
+                    TextButton(onClick={call(current.verified,false)}){Text("اتصال جماعي")}
+                    if(connection.supportsVideo)TextButton(onClick={call(current.verified,true)}){Text("فيديو جماعي")}
+                }
+            }
             if (roster.ownerPin==identity.pin) {
                 TextButton(enabled=!busy,onClick={
                     title=roster.title

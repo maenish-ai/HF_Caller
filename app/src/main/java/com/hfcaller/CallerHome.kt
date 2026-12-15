@@ -71,6 +71,8 @@ internal fun CallerHome(
     val callQuality by connection.callQuality.collectAsState()
     val microphoneMuted by connection.microphoneMuted.collectAsState()
     val incoming by connection.incoming.collectAsState()
+    val incomingGroup by connection.incomingGroup.collectAsState()
+    val conference by connection.conference.collectAsState()
     val connectionStatus by connection.status.collectAsState()
     var peers by remember { mutableStateOf(emptyList<Peer>()) }
     var selectedNumber by rememberSaveable { mutableStateOf<String?>(null) }
@@ -156,6 +158,27 @@ internal fun CallerHome(
         if(request!=null && connection.incoming.value===request)request.answer.complete(videoGranted())
     }
 
+    var pendingGroupDial by remember {mutableStateOf<GroupCallOffer?>(null)}
+    var pendingGroupAnswer by remember {mutableStateOf<DirectConnection.IncomingGroup?>(null)}
+    fun groupGranted(video:Boolean)=if(video)videoGranted() else context.checkSelfPermission(microphone)==PackageManager.PERMISSION_GRANTED
+    val groupPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){
+        val request=pendingGroupAnswer;val dial=pendingGroupDial
+        pendingGroupAnswer=null;pendingGroupDial=null
+        if(request!=null && connection.incomingGroup.value===request)request.answer.complete(groupGranted(request.offer.video))
+        else if(dial!=null && groupGranted(dial.video))connection.callGroup(dial)
+    }
+    fun groupDial(roster:VerifiedGroupRoster,video:Boolean){
+        val offer=runCatching{GroupCallProtocol.create(roster,identity.pin,video)}.getOrElse{
+            error="لا تتوفر المكالمة لهذه المجموعة.";return
+        }
+        if(groupGranted(video))connection.callGroup(offer)
+        else if(pendingGroupDial==null && pendingGroupAnswer==null){
+            pendingGroupDial=offer
+            try{groupPermission.launch(if(video)videoPermissions else arrayOf(microphone))}
+            catch(_:Exception){pendingGroupDial=null;error="تعذّر طلب إذن المكالمة."}
+        }
+    }
+
     var bluetoothSession by remember {mutableStateOf<String?>(null)}
     val bluetoothPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
         val requested=bluetoothSession;bluetoothSession=null
@@ -229,6 +252,25 @@ internal fun CallerHome(
         },style=MaterialTheme.typography.labelSmall)
     }
 
+    incomingGroup?.let{request->
+        AlertDialog(onDismissRequest={request.answer.complete(false)},
+            title={Text(if(request.offer.video)"فيديو جماعي وارد" else "مكالمة جماعية واردة")},
+            text={Text(request.peer.name+" · "+request.title)},
+            confirmButton={Button(onClick={
+                if(groupGranted(request.offer.video))request.answer.complete(true)
+                else if(pendingGroupAnswer==null && pendingGroupDial==null){
+                    pendingGroupAnswer=request
+                    try{groupPermission.launch(if(request.offer.video)videoPermissions else arrayOf(microphone))}
+                    catch(_:Exception){pendingGroupAnswer=null;request.answer.complete(false)}
+                }
+            }){Text("قبول")}},dismissButton={TextButton(onClick={request.answer.complete(false)}){Text("رفض")}})
+    }
+    val groupSession=conference
+    if(groupSession!=null){
+        GroupConferencePanel(groupSession,peers,connection::endCall)
+        return
+    }
+
     if(videoActive) {
         VideoCallPanel(connection)
         return
@@ -243,7 +285,7 @@ internal fun CallerHome(
             LargeFilePanel(filePanelPeer,files,connection,updates) { filePanelPin=null }
         }
     } else if (showingGroups) {
-        GroupPanel(identity,groups,peers,updates,connection,share) { showingGroups = false }
+        GroupPanel(identity,groups,peers,updates,connection,share,::groupDial) { showingGroups = false }
     } else if(showingCalls) {
         CallHistoryPanel(store,peers,updates,connection.supportsVideo,::dialPeer){showingCalls=false}
     } else if (selected == null && showingConversations) {
@@ -294,7 +336,7 @@ internal fun CallerHome(
                     catch (_: Exception) { filePeer = null; error = "تعذّر فتح اختيار الملفات." }
                 }
             },
-            voiceAllowed = !callActive && incoming == null,
+            voiceAllowed = !callActive && incoming == null && incomingGroup == null,
             sendVoice = { envelope ->
                 val peer = withContext(Dispatchers.IO) {
                     store.queueForLinkedPin(selected.pin, DirectConnection.FILE, envelope)

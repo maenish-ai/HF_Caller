@@ -29,7 +29,7 @@ internal fun VideoCallPanel(connection:DirectConnection) {
 }
 
 @Composable
-private fun VideoPreview(frame:VideoImage?,label:String) {
+internal fun VideoPreview(frame:VideoImage?,label:String) {
     var bitmap by remember(frame){mutableStateOf<Bitmap?>(null)}
     LaunchedEffect(frame){
         bitmap=if(frame==null)null else withContext(Dispatchers.Default){
