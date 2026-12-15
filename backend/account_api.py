@@ -1,10 +1,10 @@
 """Local account API contract adapter. No HTTP listener or live SMS provider."""
 from __future__ import annotations
 
-import json
 import re
 
-from device_api import BadRequest, DeviceApi, Response, _object
+from device_api import DeviceApi, Response
+from request_json import BadRequest, MAX_BODY, decode_object
 from membership import MembershipError
 from identity_policy import display_name
 from sessions import SessionStore
@@ -12,7 +12,7 @@ from verification import VerificationCoordinator, VerificationError
 
 
 class AccountApi:
-    MAX_BODY = 16 * 1024
+    MAX_BODY = MAX_BODY
 
     def __init__(self, sessions: SessionStore, verifier: VerificationCoordinator):
         self.sessions = sessions
@@ -44,10 +44,7 @@ class AccountApi:
         if not isinstance(body, bytes) or len(body) > self.MAX_BODY:
             return Response(400, {"error": "Invalid request"})
         try:
-            def reject_constant(_):
-                raise BadRequest("Non-finite JSON value")
-            payload = json.loads(body.decode("utf-8"), object_pairs_hook=_object,
-                                 parse_constant=reject_constant)
+            payload = decode_object(body)
             if path.endswith("/start"):
                 data = DeviceApi._fields(payload, "phoneNumber")
                 receipt = self.verifier.start(self._phone(data["phoneNumber"]), trusted_client_ip)
