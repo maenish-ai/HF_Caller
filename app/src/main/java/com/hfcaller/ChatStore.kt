@@ -942,7 +942,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                     val id=c.getString(0);val pin=c.getString(1);val outgoing=c.getInt(4)!=0
                     output.writeByte(2);output.writeUTF(id);output.writeUTF(pin);output.writeByte(c.getInt(2))
                     output.writeBoolean(outgoing);output.writeBoolean(c.getInt(5)!=0);output.writeLong(c.getLong(6))
-                    val bytes=clearMessage(pin,outgoing,id,c.getInt(2),c.getBlob(3));output.writeInt(bytes.size);output.write(bytes)
+                    val bytes=clearMessage(pin,outgoing,id,c.getInt(2),c.getBlob(3))
+                    try{output.writeInt(bytes.size);output.write(bytes)}finally{bytes.fill(0)}
                     output.writeBoolean(isHistorical(db,pin,outgoing,id))
                 }
             }
@@ -954,7 +955,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 while(c.moveToNext()){
                     output.writeByte(4);output.writeUTF(c.getString(0));output.writeBoolean(c.getInt(1)!=0)
                     output.writeUTF(c.getString(2));output.writeLong(c.getLong(3));output.writeByte(c.getInt(4))
-                    val body=clearMutation(c.getString(0),c.getInt(1)!=0,c.getString(2),c.getBlob(5));output.writeInt(body.size);output.write(body)
+                    val body=clearMutation(c.getString(0),c.getInt(1)!=0,c.getString(2),c.getBlob(5))
+                    try{output.writeInt(body.size);output.write(body)}finally{body.fill(0)}
                     output.write(c.getBlob(6));output.write(c.getBlob(7));output.writeBoolean(c.getInt(8)!=0)
                 }
             }
@@ -1057,6 +1059,13 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                             require(action==MessageMutation.EDIT && original.first==DirectConnection.TEXT &&
                                 MessageDigest.isEqual(base,digest(original.second)) && body.isNotEmpty())
                         }else require(MessageDigest.isEqual(base,requireNotNull(tomb).second))
+                        // Re-import of a HFB5 archive after local expiry/deletion must not
+                        // restore the old edited content or fail because the original is gone.
+                        if(version>=5 && !exists && action==MessageMutation.EDIT && body.isNotEmpty()){
+                            val text=body.toString(Charsets.UTF_8)
+                            require(text.isNotBlank() && text.toByteArray(Charsets.UTF_8).contentEquals(body))
+                            continue
+                        }
                         val packet=MessageMutation(id,revision,action,base,body)
                         if(!sameIdentity && !exists && !outgoing && action==MessageMutation.DELETE){
                             // Preserve the authenticated deletion witness, not an old identity's wire ACK state.
@@ -1086,7 +1095,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                     }
                 }
             }
-            if(withMetadata)BackupMetadataCodec.read(input,mode==3,version,source){restoreMetadata(db,it,sameIdentity,localPin)}
+            if(withMetadata)BackupMetadataCodec.read(input,mode==3,version,source){restoreMetadata(db,it,sameIdentity,localPin,mode)}
             else require(input.read()==-1)
             db.setTransactionSuccessful()
         }finally{db.endTransaction()}
@@ -1151,7 +1160,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
 
     /** Import inside the same message transaction. Never overwrite current drafts/pins, unblock,
      * enable outbound privacy opt-ins or evict current call history to make room for old records. */
-    private fun restoreMetadata(db:SQLiteDatabase,record:BackupMetadata,sameIdentity:Boolean,localPin:String) {
+    private fun restoreMetadata(db:SQLiteDatabase,record:BackupMetadata,sameIdentity:Boolean,localPin:String,mode:Int) {
         when(record) {
             is BackupMetadata.Conversation -> if(sameIdentity) {
                 db.insertWithOnConflict("conversation_state",null,ContentValues().apply{
@@ -1187,7 +1196,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             is BackupMetadata.Expiry -> {
                 val args=arrayOf(record.peer,if(record.outgoing)"1" else "0",record.id)
                 val message=query("WHERE peer=? AND outgoing=? AND id=?",args).singleOrNull()
-                if(message!=null){
+                if(message!=null && (sameIdentity || message.historical)){
+                    require(mode==3 || message.kind==mode)
                     val existing=db.rawQuery("SELECT ttl,expires FROM message_expiry WHERE peer=? AND outgoing=? AND id=?",args)
                         .use{if(it.moveToFirst())BackupExpiry(it.getInt(0),it.getLong(1))else null}
                     val merged=BackupExpiryPolicy.merge(existing,record.expiry,record.outgoing,message.delivered,message.historical)
