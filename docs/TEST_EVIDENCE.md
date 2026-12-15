@@ -208,3 +208,5 @@
 - Actual standalone JVM DriveDownloadInput `826d434a697b8703f95f6f507769557148dc9ef9`: PASS 390 assertions for declared/unknown lengths, bounds, EOF, malformed stream and latched failure. No live service test.
 
 - Shared Drive launcher: four static scope/stage checks passed; Android ActivityResult/Google authorization not run. Existing guard regression retained.
+
+- Group archive Drive UI/transaction wiring authored; static resource references validated. Actual OAuth, Android build and provider integration pending.

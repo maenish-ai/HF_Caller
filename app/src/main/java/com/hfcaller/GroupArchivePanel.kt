@@ -63,6 +63,26 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
             finally{secret.fill('\u0000');if(guard.finish(ticket))busy=false}
         }
     }
+    val chooseDrive=rememberBackupDriveLauncher(guard,{ticket,stage,token->
+        val archive=selected
+        runFile(ticket,stage,{secret->
+            val drive=DriveBackup(token)
+            val target=DriveBackupTarget.GROUP
+            if(ticket.restoring)drive.restore(target){input->
+                BackupCodec.readVersioned(input,secret){version,data->
+                    require(version==5);store.restoreArchive(data)
+                }
+            }else BackupExport.staged(context.cacheDir,target.maximum,{out->
+                BackupCodec.writeStaged(out,secret,5){data->
+                    if(liveGroupId!=null)store.writeLiveArchive(data,liveGroupId)
+                    else store.writeArchivedGroup(data,requireNotNull(archive))
+                }
+            }){length,input->drive.upload(target,length,input)}
+        },{
+            if(ticket.restoring){selected=null;refresh++;status=context.getString(R.string.archive_group_restored)}
+            else status=context.getString(R.string.archive_group_saved)
+        })
+    },::cancelRequest)
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
         val ticket=guard.current(BackupStage.SAVE)?:return@rememberLauncherForActivityResult
         val archive=selected
@@ -188,6 +208,11 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
                 singleLine=true,visualTransformation=PasswordVisualTransformation())
             if(!restoring)OutlinedTextField(repeatPassword,{repeatPassword=it.take(128)},enabled=!busy,
                 label={Text(context.getString(R.string.archive_confirm_phrase))},singleLine=true,visualTransformation=PasswordVisualTransformation())
+            Text(context.getString(R.string.archive_group_drive_note),style=MaterialTheme.typography.bodySmall)
+            TextButton(enabled=!busy&&BackupRequestGuard.validSecret(restoring,password,repeatPassword),onClick={
+                val ticket=guard.begin(restoring,3,BackupStage.ACCOUNT,password,repeatPassword)
+                if(ticket!=null){busy=true;status="";chooseDrive(ticket)}
+            }){Text("Google Drive")}
         }},confirmButton={Button(enabled=!busy&&BackupRequestGuard.validSecret(restoring,password,repeatPassword),onClick={
             val stage=if(restoring)BackupStage.LOAD else BackupStage.SAVE
             val ticket=guard.begin(restoring,3,stage,password,repeatPassword)

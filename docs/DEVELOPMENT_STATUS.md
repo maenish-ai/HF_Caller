@@ -399,3 +399,6 @@ Parent `47c6fee38f3b49cc2ba510731171b598ebc92417`. Restore reads through a fail-
 
 ## Shared explicit Drive authorization launcher
 Parent `519cbc0eaa78b172f5938749e40d7be0d3c39226`. Extract account picker and appData-only authorization/resolution into reusable Compose launcher guarded by exact operation ticket; existing chat backup uses it. Callbacks use latest handlers and guard checks, no stored OAuth credentials. Static source review and 4 scope/stage checks performed; Android activity-result/OAuth lifecycle not executed. Main unchanged.
+
+## Explicit group archive Drive export/import
+Parent `4475a0552904aa3be06e611727a2eb120095915d`. Group archive panel offers local file or selected Google account through shared appData-only authorization. Fixed GROUP target stores one encrypted HFGA snapshot per operation; newest matching snapshot selected on import, authenticated and restored into isolated historical DB tables. Group membership/queues never restored. Bilingual scope warning and static resource verification added; Android/Google OAuth not executed. Main unchanged.
