@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from account_api import AccountApi
+from profile_api import ProfileApi
 from admin_api import AdminApi
 from device_api import DeviceApi, Response
 from device_crypto import P256SignatureVerifier
@@ -30,6 +31,7 @@ class LocalAccountService:
         self.account = AccountApi(self.store, self.verification)
         self.device = DeviceApi(self.store)
         self.admin = AdminApi(self.store)
+        self.profile = ProfileApi(self.store)
 
     def handle(self, method: str, path: str, body: bytes = b"",
                authorization: str | None = None, *, trusted_client_ip: str) -> Response:
@@ -41,6 +43,8 @@ class LocalAccountService:
             return Response(404, {"error": "Unavailable"})
         if path.startswith(("/v1/phone/", "/v1/session/")):
             return self.account.handle(method, path, body, trusted_client_ip, authorization)
+        if path.startswith("/v1/profile/"):
+            return self.profile.handle(method, path, authorization, body)
         if path.startswith("/v1/admin/"):
             return self.admin.handle(method, path, authorization, body)
         if path.startswith(("/v1/devices/", "/v1/directory/")):

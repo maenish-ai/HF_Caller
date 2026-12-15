@@ -365,7 +365,11 @@ class MainActivity : ComponentActivity() {
                                         select = select,
                                         pair = pair,
                                         sessionToken = currentSession?.accessToken,
-                                        api = serviceClient
+                                        api = serviceClient,
+                                        onProfileName = { updated ->
+                                            preferences.edit().putString("name", updated).apply()
+                                            ownName = updated
+                                        }
                                     )
                                 }
                             }
@@ -384,8 +388,11 @@ class MainActivity : ComponentActivity() {
         select: (Peer) -> Unit,
         pair: (String) -> Unit,
         sessionToken: String?,
-        api: PhoneServiceClient?
+        api: PhoneServiceClient?,
+        onProfileName: (String) -> Unit
     ) {
+        var publicationEpoch by remember(sessionToken) { mutableStateOf(0) }
+        var accountDiscoverable by remember(sessionToken) { mutableStateOf<Boolean?>(null) }
         val permission = Manifest.permission.READ_CONTACTS
         var granted by remember {
             mutableStateOf(checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED)
@@ -482,13 +489,23 @@ class MainActivity : ComponentActivity() {
         } else {
             Text("يُرسل إلى خدمة الحسابات الرقم الذي تختار البحث عنه فقط، وليس دفتر جهات الاتصال كاملًا.")
         }
-        if(api!=null && sessionToken!=null)AccountDevicePanel(api,sessionToken,runtime.identity.pin)
-        DevicePublicationPanel(
-            displayName = ownName,
-            identity = runtime.identity,
-            sessionToken = sessionToken,
-            api = api
-        )
+        if(api!=null && sessionToken!=null) {
+            AccountPrivacyPanel(api, sessionToken, onProfileName, { accountDiscoverable = it }, {
+                getSharedPreferences("hfcaller_device_publication_v1", MODE_PRIVATE).edit()
+                    .remove("host_${runtime.identity.pin}").remove("expires_${runtime.identity.pin}").apply()
+                publicationEpoch++
+            })
+            AccountDevicePanel(api,sessionToken,runtime.identity.pin)
+        }
+        androidx.compose.runtime.key(sessionToken, publicationEpoch) {
+            DevicePublicationPanel(
+                displayName = ownName,
+                identity = runtime.identity,
+                sessionToken = sessionToken,
+                api = api,
+                accountDiscoverable = accountDiscoverable
+            )
+        }
         if (api != null && sessionToken != null) {
             MembershipAdminPanel(api, sessionToken, ::shareText)
         }

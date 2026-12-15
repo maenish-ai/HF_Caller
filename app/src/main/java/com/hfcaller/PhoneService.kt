@@ -112,6 +112,30 @@ internal class PhoneServiceClient(baseUrl: String) {
         post("/v1/session/logout",JSONObject(),accessToken,expectNoContent=true)
     }
 
+    private fun readProfile(response: JSONObject): AccountProfile {
+        val name = response.get("displayName")
+        val visible = response.get("discoverable")
+        val revision = response.get("revision")
+        require(name is String && visible is Boolean && (revision is Int || revision is Long))
+        return AccountProfile(name, visible, (revision as Number).toLong()).also { AccountProfilePolicy.validate(it) }
+    }
+
+    suspend fun ownProfile(accessToken: String): AccountProfile =
+        readProfile(post("/v1/profile/me", JSONObject(), accessToken))
+
+    suspend fun updateProfile(accessToken: String, profile: AccountProfile): AccountProfile {
+        AccountProfilePolicy.validate(profile)
+        val updated = readProfile(post("/v1/profile/update", JSONObject().put("displayName", profile.displayName)
+            .put("discoverable", profile.discoverable).put("expectedRevision", profile.revision), accessToken))
+        require(updated.displayName == profile.displayName && updated.discoverable == profile.discoverable &&
+            updated.revision in profile.revision..(profile.revision + 1))
+        return updated
+    }
+
+    suspend fun revokeOtherSessions(accessToken: String) {
+        post("/v1/profile/revoke-other-sessions", JSONObject(), accessToken, expectNoContent = true)
+    }
+
     suspend fun ownDevices(accessToken:String):List<AccountDevice> {
         require(accessToken.length in 20..4096)
         val rows=post("/v1/devices/list",JSONObject(),accessToken).getJSONArray("devices")

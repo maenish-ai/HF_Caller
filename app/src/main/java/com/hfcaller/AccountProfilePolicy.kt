@@ -1,0 +1,19 @@
+package com.hfcaller
+
+internal data class AccountProfile(val displayName: String, val discoverable: Boolean, val revision: Long)
+
+internal object AccountProfilePolicy {
+    private const val MAX_REVISION = 9007199254740991L
+    fun validate(profile: AccountProfile) {
+        val name = profile.displayName
+        require(name == name.trim() && name.codePointCount(0, name.length) in 1..100)
+        require(profile.revision in 0L..MAX_REVISION)
+        var index = 0
+        while (index < name.length) {
+            val cp = name.codePointAt(index)
+            require(!Character.isISOControl(cp) && cp !in 0xd800..0xdfff &&
+                cp !in setOf(0x061c, 0x200e, 0x200f) && cp !in 0x202a..0x202e && cp !in 0x2066..0x2069)
+            index += Character.charCount(cp)
+        }
+    }
+}

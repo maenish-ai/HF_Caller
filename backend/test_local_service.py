@@ -92,6 +92,59 @@ class LocalServiceIntegrationTest(unittest.TestCase):
         self.assertEqual(self.post("session/logout", {}, admin_token).status, 204)
         self.assertEqual(self.post("admin/me", {}, admin_token).status, 403)
 
+    def test_profile_privacy_and_recovery(self):
+        login = self.verify("+12025550100")
+        token = login.body["accessToken"]
+        self.assertEqual(self.post("profile/me", {}).status, 401)
+        initial = self.post("profile/me", {}, token)
+        self.assertEqual(initial.body, {"displayName": "Admin", "discoverable": True, "revision": 0})
+        self.assertEqual(self.post("profile/update", {"displayName": "x", "discoverable": 1,
+                              "expectedRevision": 0}, token).status, 400)
+        self.assertEqual(self.post("profile/update", {"displayName": "\u202eHidden", "discoverable": False,
+                              "expectedRevision": 0}, token).status, 400)
+        self.assertEqual(self.post("profile/update", {"displayName": "x", "discoverable": False,
+                              "expectedRevision": 0, "memberId": "other"}, token).status, 400)
+        invite = self.post("admin/invitations", {"ttlSeconds": 3600}, token)
+        pending = self.verify("+12025550101", invite.body["invitation"])
+        self.assertEqual(pending.status, 202)
+        member = self.post("admin/members/list", {"state":"pending","after":"","limit":20}, token).body["members"][0]["memberId"]
+        self.assertEqual(self.post("admin/members/action", {"memberId":member,"action":"approve"}, token).status, 204)
+        self.now += 60
+        member_login = self.verify("+12025550101")
+        member_token = member_login.body["accessToken"]
+        key = ec.generate_private_key(ec.SECP256R1())
+        spki = self.encode(key.public_key().public_bytes(serialization.Encoding.DER,
+                                                         serialization.PublicFormat.SubjectPublicKeyInfo))
+        start = self.post("devices/registration/start", {"publicKeySpki": spki}, token)
+        encoded = start.body["challenge"]
+        challenge = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+        pin = start.body["deviceId"]
+        self.assertEqual(self.post("devices/registration/confirm", {"publicKeySpki":spki,
+            "signature":self.encode(key.sign(challenge, ec.ECDSA(hashes.SHA256())))}, token).status, 200)
+        publication = {"deviceId":pin,"publicKeySha256":pin,"displayName":"Admin","host":"192.168.1.2","port":41693}
+        self.assertEqual(self.post("devices/publish", publication, token).status, 200)
+        self.assertEqual(len(self.post("directory/lookup", {"phoneNumbers":["+12025550100"]}, member_token).body["matches"]), 1)
+        change = {"displayName":"New name","discoverable":False,"expectedRevision":0}
+        self.assertEqual(self.post("profile/update", change, token).body["revision"], 1)
+        self.assertEqual(self.post("profile/update", change, token).status, 409)
+        self.assertEqual(self.post("directory/lookup", {"phoneNumbers":["+12025550100"]}, member_token).body["matches"], [])
+        self.assertEqual(self.post("devices/publish", publication, token).status, 403)
+        self.assertEqual(self.post("profile/me", {}, member_token).body["displayName"], "Member")
+        change.update(discoverable=True, expectedRevision=1)
+        self.assertEqual(self.post("profile/update", change, token).status, 200)
+        self.assertEqual(self.post("directory/lookup", {"phoneNumbers":["+12025550100"]}, member_token).body["matches"], [])
+        self.assertEqual(self.post("devices/publish", publication, token).status, 200)
+        matches = self.post("directory/lookup", {"phoneNumbers":["+12025550100"]}, member_token).body["matches"]
+        self.assertEqual(matches[0]["displayName"], "New name")
+        other = self.service.store.issue_verified("+12025550100")
+        self.assertEqual(self.post("profile/revoke-other-sessions", {}, token).status, 204)
+        self.assertEqual(self.post("profile/me", {}, token).status, 200)
+        self.assertEqual(self.post("profile/me", {}, other.access_token).status, 403)
+        self.assertEqual(self.post("session/refresh", {"phoneNumber":"+12025550100",
+                              "refreshToken":other.refresh_token}).status, 403)
+        self.assertEqual(self.post("profile/me", {}, member_token).status, 200)
+        self.assertFalse(self.post("devices/list", {}, token).body["devices"][0]["published"])
+
     def test_dispatch_no_content_or_bootstrap_route(self):
         for path in ("admin/bootstrap", "messages", "backup", "calls/media", "admin/me?x=1"):
             self.assertEqual(self.post(path, {}).status, 404)

@@ -17,6 +17,11 @@ class SignatureVerifier(Protocol):
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS account_privacy (
+    member_id TEXT PRIMARY KEY REFERENCES members(id),
+    discoverable INTEGER NOT NULL CHECK(discoverable IN (0,1)),
+    revision INTEGER NOT NULL CHECK(revision>=0)
+);
 CREATE TABLE IF NOT EXISTS devices (
     fingerprint TEXT PRIMARY KEY,
     member_id TEXT NOT NULL REFERENCES members(id),
@@ -213,6 +218,9 @@ class DeviceDirectory(SessionStore):
             raise MembershipError("Invalid endpoint")
         with self._tx() as db:
             actor = self._actor(db, access_token)
+            privacy = db.execute("SELECT discoverable FROM account_privacy WHERE member_id=?", (actor["member_id"],)).fetchone()
+            if privacy is not None and privacy["discoverable"] != 1:
+                raise MembershipError("Device unavailable")
             changed = db.execute("""UPDATE devices SET host=?,published_until=?
                                     WHERE fingerprint=? AND member_id=?""",
                                  (endpoint, self._now() + self.LEASE, pin, actor["member_id"]))
@@ -283,7 +291,9 @@ class DeviceDirectory(SessionStore):
             for phone, key in keys:
                 row = db.execute("""SELECT m.display_name,d.host,d.fingerprint FROM members m
                                     JOIN devices d ON d.member_id=m.id
+                                    LEFT JOIN account_privacy p ON p.member_id=m.id
                                     WHERE m.phone_key=? AND m.state='active' AND d.host IS NOT NULL
+                                    AND COALESCE(p.discoverable,1)=1
                                     AND d.published_until>? ORDER BY d.published_until DESC,d.fingerprint LIMIT 1""",
                                  (key, now)).fetchone()
                 if row:

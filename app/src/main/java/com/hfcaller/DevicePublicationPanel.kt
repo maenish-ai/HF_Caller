@@ -30,7 +30,8 @@ internal fun DevicePublicationPanel(
     displayName: String,
     identity: PeerIdentity,
     sessionToken: String?,
-    api: PhoneServiceClient?
+    api: PhoneServiceClient?,
+    accountDiscoverable: Boolean? = null
 ) {
     val deviceId = identity.pin
     val context = LocalContext.current
@@ -66,6 +67,7 @@ internal fun DevicePublicationPanel(
         Text(
             "النشر اختياري. عند النشر سيظهر عنوان الاتصال للأشخاص الذين يعثرون على حسابك عبر رقمك. لا تنشر عنوانًا إلا إذا كنت متأكدًا من إمكانية الوصول إليه؛ التطبيق لا يخمّن عنوانًا عامًا ولا يفتح منافذ الشبكة."
         )
+        if (accountDiscoverable == false) Text("الظهور في دليل الحسابات معطّل؛ فعّله أولاً إذا أردت نشر الجهاز.")
         if (!authenticated) {
             Text("يلزم إعداد خدمة HTTPS وتوثيق رقم الهاتف قبل نشر الجهاز.")
         }
@@ -81,7 +83,7 @@ internal fun DevicePublicationPanel(
             style = MaterialTheme.typography.bodySmall
         )
         Button(
-            enabled = authenticated && validHost != null && !busy,
+            enabled = authenticated && accountDiscoverable != false && validHost != null && !busy,
             onClick = {
                 val client = api ?: return@Button
                 val token = sessionToken ?: return@Button
@@ -121,13 +123,13 @@ internal fun DevicePublicationPanel(
         }
         if (isPublished) {
             Text(
-                "منشور على " + publishedHost + " حتى " +
+                "آخر نشر مؤكّد محلياً: " + publishedHost + " حتى " +
                     java.text.DateFormat.getDateTimeInstance().format(java.util.Date(expiresAtMillis)) + "."
             )
         } else if (expiresAtMillis > 0L) {
             Text("انتهت صلاحية النشر السابق. يمكنك نشر الجهاز مجددًا.")
         } else {
-            Text("هذا الهاتف غير منشور حاليًا.")
+            Text("لا يوجد نشر مؤكّد محفوظ محلياً لهذا الهاتف.")
         }
         TextButton(
             enabled = authenticated && !busy,
