@@ -56,3 +56,6 @@ Persist per-recipient owner-signed revisions with existing record cipher and exa
 
 ## ADR — Explicit remote roster checkpoint recovery
 When authenticated owner-signed revisions are missing, preserve the highest received signed candidate encrypted alongside witnesses. No recovery for conflicts or untrusted/local owner. Explicit review must match previous and required revisions and exact payload digest. Recover to PENDING or REMOVED only; do not fabricate skipped history or resend old queued messages. Normal sequential replay remains preferred; overflow/conflict cannot be bypassed.
+
+## ADR — HFB4 local metadata merge
+Add a bounded authenticated extension to full archives only. Preserve old-format readers and writers. HFB4 does not create peer trust; different-identity imports are historical only. Preserve current drafts and pins, preserve local organization, merge block/mute restrictively, never import opt-in outbound privacy controls. Do not evict current call history. Group, large-file, signal and retention backup and streaming require further implementation.

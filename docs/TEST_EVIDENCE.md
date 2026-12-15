@@ -110,3 +110,5 @@
 - GitHub read-back matched actual tested AccountTrafficGrant blob c5d08e63418933ad6fcdca84b94a1104b7341b2c. Added Android lost-key, duplicate receive/tombstone and paired TLS grant/foreground gate tests; source only, no execution.
 
 - Local actual Kotlin/JVM execution of GroupRecoveryPolicy blob 43353118932071f780aaa849692dbc3233378a6e: PASS 3586 generated boundary/boolean combinations, including no implicit activation. Android signed recovery/migration/UI regressions authored, not executed.
+
+- HFB4 pure Kotlin/JVM smoke: PASS 32 assertions (metadata round trip, bounds/order/duplicate/tail rejection, all four encrypted header versions, HFB4 tampered version and wrong password before parser); BackupCodec 7df634426c2958a32dc969a9cecd42ba64572731, BackupMetadataCodec 3863e432bba72a81187d2c725054371b05feca44. Transactional Android restore regression authored only. GroupRecoveryPolicy read-back hash matched actual local test. No CI or device tests.

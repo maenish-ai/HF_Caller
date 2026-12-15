@@ -82,11 +82,11 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
         runBackup { secret ->
             val driveBackup = DriveBackup(token)
             if (restore) driveBackup.restore(category) { BackupCodec.readVersioned(it,secret){version,data->
-                if(version==3)store.restoreBackupV3(data,localPin)else store.restoreBackup(data)
+                when(version){4->store.restoreBackupV4(data,localPin);3->store.restoreBackupV3(data,localPin);else->store.restoreBackup(data)}
             } }
             else {
                 val output = ByteArrayOutputStream()
-                BackupCodec.write(output, secret, formatVersion = 3) { store.writeBackupV3(it,category,localPin) }
+                BackupCodec.write(output, secret, formatVersion = 4) { store.writeBackupV4(it,category,localPin) }
                 driveBackup.upload(category, output.toByteArray())
             }
         }
@@ -130,7 +130,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
             val category = mode
             runBackup { secret ->
                 requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
-                    BackupCodec.write(output, secret, formatVersion = 3) { store.writeBackupV3(it,category,localPin) }
+                    BackupCodec.write(output, secret, formatVersion = 4) { store.writeBackupV4(it,category,localPin) }
                 }
             }
         }
@@ -140,7 +140,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
         else runBackup { secret ->
             requireNotNull(context.contentResolver.openInputStream(uri)).use {
                 BackupCodec.readVersioned(it,secret){version,data->
-                if(version==3)store.restoreBackupV3(data,localPin)else store.restoreBackup(data)
+                when(version){4->store.restoreBackupV4(data,localPin);3->store.restoreBackupV3(data,localPin);else->store.restoreBackup(data)}
             }
             }
         }
@@ -160,8 +160,8 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (restoring) "في Drive اختر الحساب ونوع النسخة نفسها."
-                        else "احفظ عبارة الاسترداد. نسخة v3 تحفظ سجل المحادثات الفردية وتعديلات النص والحذف. لا تشمل مخزن الملفات الكبيرة أو المجموعات. على هاتف آخر تُستعاد كسجل فقط، ويلزم الربط مجدداً."
+                        if (restoring) "في Drive اختر الحساب ونوع النسخة نفسها. النسخة v4 لا تعيد الربط تلقائياً؛ النسخ الأقدم تحتفظ بسلوك الاستعادة القديم."
+                        else "نسخة v4 تحفظ المحادثات الفردية وتعديلات النص والحذف. النسخة الكاملة تشمل المسودات وإعدادات التنظيم والكتم والحظر والتثبيت وسجل المكالمات. على هوية أخرى تُستعاد المحادثات وسجل المكالمات فقط. لا تشمل المجموعات أو مخزن الملفات الكبيرة أو إعدادات إرسال إيصالات القراءة والكتابة أو مؤقتات الحذف."
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(1 to "رسائل", 2 to "صور", 3 to "كل المحادثات الفردية").forEach { (value, title) ->

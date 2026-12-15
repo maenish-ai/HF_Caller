@@ -901,7 +901,13 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     /** Version 3 keeps original replay digests and edits, and distinguishes restored historical identities.
      * A different device imports history without reactivating old peer trust or pending transmissions.
      */
-    fun writeBackupV3(output:java.io.DataOutputStream,mode:Int,localPin:String){
+    fun writeBackupV3(output:java.io.DataOutputStream,mode:Int,localPin:String)=
+        writeBackupInternal(output,mode,localPin,false)
+
+    fun writeBackupV4(output:java.io.DataOutputStream,mode:Int,localPin:String)=
+        writeBackupInternal(output,mode,localPin,true)
+
+    private fun writeBackupInternal(output:java.io.DataOutputStream,mode:Int,localPin:String,withMetadata:Boolean){
         require(mode in 1..3 && validPin(localPin))
         val db=readableDatabase;db.beginTransaction()
         try{
@@ -936,11 +942,17 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                     output.write(c.getBlob(6));output.write(c.getBlob(7));output.writeBoolean(c.getInt(8)!=0)
                 }
             }
-            output.writeByte(0);db.setTransactionSuccessful()
+            output.writeByte(0)
+            if(withMetadata)writeMetadata(db,output,mode==3)
+            db.setTransactionSuccessful()
         }finally{db.endTransaction()}
     }
 
-    fun restoreBackupV3(input:java.io.DataInputStream,localPin:String){
+    fun restoreBackupV3(input:java.io.DataInputStream,localPin:String)=restoreBackupInternal(input,localPin,false)
+
+    fun restoreBackupV4(input:java.io.DataInputStream,localPin:String)=restoreBackupInternal(input,localPin,true)
+
+    private fun restoreBackupInternal(input:java.io.DataInputStream,localPin:String,withMetadata:Boolean){
         require(validPin(localPin))
         val source=input.readUTF();require(validPin(source))
         val sameIdentity=source==localPin
@@ -985,7 +997,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                     }
                     1->{
                         val peer=Peer.parse(input.readUTF())
-                        if(sameIdentity && peers().none{it.number==peer.number || it.pin==peer.pin})pair(peer)
+                        // Legacy HFB3 behavior remains compatible. HFB4 never reactivates a removed pairing.
+                        if(!withMetadata && sameIdentity && peers().none{it.number==peer.number || it.pin==peer.pin})pair(peer)
                     }
                     2->{
                         val id=input.readUTF();require(UUID.fromString(id).toString()==id)
@@ -994,7 +1007,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                         val outgoing=input.readBoolean();val delivered=input.readBoolean();val time=input.readLong()
                         val size=input.readInt();require(validPayloadSize(kind,size))
                         val bytes=ByteArray(size).apply(input::readFully);requireValidPayload(kind,bytes)
-                        val archived=input.readBoolean()||!sameIdentity
+                        val archived=input.readBoolean()||!sameIdentity||(withMetadata && !canCommunicate(pin))
                         val tomb=deleted(db,pin,outgoing,id)
                         if(tomb!=null){require(tomb.first==kind&&MessageDigest.isEqual(tomb.second,digest(bytes)))}
                         else if(!hasOriginal(db,pin,id,outgoing)){
@@ -1047,14 +1060,92 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                             check(db.insertWithOnConflict("message_mutations",null,ContentValues().apply{
                                 put("peer",pin);put("outgoing",if(outgoing)1 else 0);put("id",id)
                                 put("revision",revision);put("action",action);put("body",protectMutation(pin,outgoing,id,body));put("base_digest",base);put("frame_digest",frame)
-                                put("pending",if(sameIdentity&&outgoing&&pending&&!isHistorical(db,pin,outgoing,id))1 else 0)
+                                put("pending",if(sameIdentity&&outgoing&&pending&&!isHistorical(db,pin,outgoing,id)&&
+                                    (!withMetadata||canCommunicate(pin)))1 else 0)
                             },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
                         }else if(old.revision==revision)require(MessageDigest.isEqual(old.frame,frame))
                     }
                 }
             }
-            require(input.read()==-1);db.setTransactionSuccessful()
+            if(withMetadata)BackupMetadataCodec.read(input,mode==3){restoreMetadata(db,it,sameIdentity)}
+            else require(input.read()==-1)
+            db.setTransactionSuccessful()
         }finally{db.endTransaction()}
+    }
+
+    /** Full HFB4 exports include local organization and history; category exports omit metadata. */
+    private fun writeMetadata(db:SQLiteDatabase,output:java.io.DataOutputStream,full:Boolean) {
+        BackupMetadataCodec.start(output)
+        if(full) {
+            db.rawQuery("""SELECT p.peer,coalesce(s.pinned,0),coalesce(s.archived,0),coalesce(s.blocked,0),
+                EXISTS(SELECT 1 FROM muted_chats m WHERE m.peer=p.peer)
+                FROM (SELECT peer FROM conversation_state UNION SELECT peer FROM muted_chats) p
+                LEFT JOIN conversation_state s ON s.peer=p.peer ORDER BY p.peer""",null).use{cursor->
+                while(cursor.moveToNext())BackupMetadataCodec.write(output,BackupMetadata.Conversation(
+                    cursor.getString(0),cursor.getInt(1)!=0,cursor.getInt(2)!=0,cursor.getInt(3)!=0,cursor.getInt(4)!=0))
+            }
+            db.rawQuery("SELECT peer,body FROM drafts ORDER BY peer",null).use{cursor->
+                while(cursor.moveToNext()){
+                    val peer=cursor.getString(0)
+                    val bytes=protection.open(cursor.getBlob(1),"draft",peer)
+                    try{
+                        val body=bytes.toString(Charsets.UTF_8)
+                        require(body.toByteArray(Charsets.UTF_8).contentEquals(bytes))
+                        BackupMetadataCodec.write(output,BackupMetadata.Draft(peer,body))
+                    }finally{bytes.fill(0)}
+                }
+            }
+            db.rawQuery("""SELECT p.peer,p.id,p.outgoing FROM pinned_messages p WHERE EXISTS(
+                SELECT 1 FROM messages m WHERE m.peer=p.peer AND m.id=p.id AND m.outgoing=p.outgoing)
+                ORDER BY p.peer""",null).use{cursor->
+                while(cursor.moveToNext())BackupMetadataCodec.write(output,BackupMetadata.Pin(
+                    cursor.getString(0),cursor.getString(1),cursor.getInt(2)!=0))
+            }
+            db.rawQuery("SELECT id,peer,outgoing,kind,outcome,started,duration FROM call_history ORDER BY id",null).use{cursor->
+                while(cursor.moveToNext())BackupMetadataCodec.write(output,BackupMetadata.Call(
+                    cursor.getString(0),cursor.getString(1),cursor.getInt(2)!=0,cursor.getString(3),cursor.getString(4),
+                    cursor.getLong(5),cursor.getLong(6)))
+            }
+        }
+        BackupMetadataCodec.end(output)
+    }
+
+    /** Import inside the same message transaction. Never overwrite current drafts/pins, unblock,
+     * enable outbound privacy opt-ins or evict current call history to make room for old records. */
+    private fun restoreMetadata(db:SQLiteDatabase,record:BackupMetadata,sameIdentity:Boolean) {
+        when(record) {
+            is BackupMetadata.Conversation -> if(sameIdentity) {
+                db.insertWithOnConflict("conversation_state",null,ContentValues().apply{
+                    put("peer",record.peer);put("pinned",if(record.pinned)1 else 0)
+                    put("archived",if(record.archived)1 else 0);put("blocked",if(record.blocked)1 else 0)
+                },SQLiteDatabase.CONFLICT_IGNORE)
+                if(record.blocked)check(db.update("conversation_state",ContentValues().apply{put("blocked",1)},
+                    "peer=?",arrayOf(record.peer))==1)
+                if(record.muted)db.insertWithOnConflict("muted_chats",null,ContentValues().apply{put("peer",record.peer)},
+                    SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            is BackupMetadata.Draft -> if(sameIdentity && db.rawQuery("SELECT 1 FROM peers WHERE pin=?",
+                arrayOf(record.peer)).use{it.moveToFirst()} && !db.rawQuery("SELECT 1 FROM drafts WHERE peer=?",
+                arrayOf(record.peer)).use{it.moveToFirst()}) {
+                val bytes=record.body.toByteArray(Charsets.UTF_8)
+                try{check(db.insertOrThrow("drafts",null,ContentValues().apply{
+                    put("peer",record.peer);put("body",protection.seal(bytes,"draft",record.peer))
+                })!=-1L)}finally{bytes.fill(0)}
+            }
+            is BackupMetadata.Pin -> if(sameIdentity && hasOriginal(db,record.peer,record.id,record.outgoing)) {
+                db.insertWithOnConflict("pinned_messages",null,ContentValues().apply{
+                    put("peer",record.peer);put("id",record.id);put("outgoing",if(record.outgoing)1 else 0)
+                },SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            is BackupMetadata.Call -> if(db.rawQuery("SELECT count(*) FROM call_history",null).use{
+                check(it.moveToFirst());it.getInt(0)<500
+            }) {
+                db.insertWithOnConflict("call_history",null,ContentValues().apply{
+                    put("id",record.id);put("peer",record.peer);put("outgoing",if(record.outgoing)1 else 0)
+                    put("kind",record.kind);put("outcome",record.outcome);put("started",record.started);put("duration",record.duration)
+                },SQLiteDatabase.CONFLICT_IGNORE)
+            }
+        }
     }
 
     fun writeBackup(output: java.io.DataOutputStream, mode: Int) {
