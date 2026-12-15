@@ -116,3 +116,5 @@
 - Additional actual local evidence on HFB4: six HFB1–HFB3 old/new cross-read directions against original blob db38fc2f377539248d0952bc82b7108020e9066b passed; ten isolated SQLite metadata merge assertions passed. Read-back matched both HFB4 tested source hashes. 20 new Arabic/English resource keys and formatting placeholders matched and both XML files parsed; no Android resource build claimed. Current session cumulative pure/isolated results are not full app tests. No main change or consolidated CI.
 
 - Actual local standalone Kotlin/JVM run: RetryWorkPolicy blob `7ae4573953850395c13d6ed997d9376db8f69aaf`, 4296 generated assertions passed including concurrent admission, rotation and capped backoff. Android occupied-port retry regression authored only; no full Android build or CI.
+
+- Actual isolated SQLite 1600-row paging/index fixture: PASS 12 assertions (deleted page anchors, page sizes 8/30, three query plans and idempotent index migration). Android-specific encryption and migration regression authored only; no Android build. RetryWorkPolicy read-back SHA matched tested source.

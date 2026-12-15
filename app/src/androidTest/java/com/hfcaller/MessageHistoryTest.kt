@@ -32,6 +32,51 @@ class MessageHistoryTest {
         } finally { context.deleteDatabase(database) }
     }
 
+    @Test fun deletedPageAnchorsStillReachOlderRowsWithTheSameTimestamp() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val database="history-deleted-anchor-${UUID.randomUUID()}"
+        val pin="a".repeat(64)
+        try {
+            ChatStore(context,database).use{store->
+                val ids=List(70){UUID.randomUUID().toString()}
+                ids.forEach{store.receive(pin,it,DirectConnection.IMAGE,byteArrayOf(1,2,3))}
+                store.writableDatabase.execSQL("UPDATE messages SET time=100")
+                val latest=store.messages(pin)
+                val cursor=MessageCursor(latest.first())
+                store.deleteLocal(latest.first())
+                val middle=store.messagesBefore(pin,cursor)
+                assertEquals(ids.subList(10,40),middle.map{it.id})
+                val media=store.mediaPage(pin)
+                val anchor=MessageCursor(media.last())
+                store.deleteLocal(media.last())
+                assertEquals(8,store.mediaPage(pin,anchor).size)
+                assertTrue(store.mediaPage(pin,anchor).all{it.storageRowId<anchor.storageRowId})
+            }
+        }finally{context.deleteDatabase(database)}
+    }
+
+    @Test fun v10IndexMigrationPreservesCiphertextAndQueue() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val database="history-index-upgrade-${UUID.randomUUID()}"
+        val peer=Peer("B","+12025550102","127.0.0.1","b".repeat(64))
+        var original=ByteArray(0)
+        val indexes=listOf("messages_pending_peer_time","messages_text_peer_time","messages_media_peer_time")
+        try{
+            ChatStore(context,database).use{store->
+                store.pair(peer);store.queue(peer,DirectConnection.TEXT,"queued".toByteArray())
+                val db=store.writableDatabase
+                original=db.rawQuery("SELECT bytes FROM messages",null).use{check(it.moveToFirst());it.getBlob(0)}
+                indexes.forEach{db.execSQL("DROP INDEX $it")}
+                db.version=10
+            }
+            ChatStore(context,database).use{store->
+                assertEquals("queued",store.pending(peer.pin).single().bytes.toString(Charsets.UTF_8))
+                assertTrue(original.contentEquals(store.readableDatabase.rawQuery("SELECT bytes FROM messages",null).use{check(it.moveToFirst());it.getBlob(0)}))
+                for(index in indexes)assertTrue(store.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",arrayOf(index)).use{it.moveToFirst()})
+            }
+        }finally{context.deleteDatabase(database)}
+    }
+
     @Test fun searchIsLiteralArabicAwareAndExcludesImagesAndOtherPeers() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val database = "search-${UUID.randomUUID()}"

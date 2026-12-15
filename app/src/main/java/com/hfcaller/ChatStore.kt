@@ -20,17 +20,19 @@ internal data class Message(
     val time: Long,
     val edited: Boolean = false,
     val mutationPending: Boolean = false,
-    val historical:Boolean=false
+    val historical:Boolean=false,
+    val storageRowId:Long=0L
 )
 
 internal data class ChatPreferences(val pinned: Boolean = false, val archived: Boolean = false,
                                     val blocked: Boolean = false, val unread: Int = 0)
 
-internal data class MessageCursor(val id: String, val outgoing: Boolean, val time: Long) {
-    constructor(message: Message) : this(message.id, message.outgoing, message.time)
+/** Capture the original row boundary: older pages remain accessible if the anchor is deleted. */
+internal data class MessageCursor(val id: String, val outgoing: Boolean, val time: Long, val storageRowId:Long=0L) {
+    constructor(message: Message) : this(message.id, message.outgoing, message.time,message.storageRowId)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 10) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 11) {
     private val protection=LocalRecordCipher("chat:"+name)
     override fun onConfigure(db:SQLiteDatabase){
         super.onConfigure(db)
@@ -92,6 +94,14 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         createMessageSignals(db)
         createHistoricalMessages(db)
         createRetention(db)
+        createQueryIndexes(db)
+    }
+
+    // Partial indexes cover queue and content-kind scans without storing decrypted content.
+    private fun createQueryIndexes(db:SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS messages_pending_peer_time ON messages(peer,time) WHERE outgoing=1 AND delivered=0")
+        db.execSQL("CREATE INDEX IF NOT EXISTS messages_text_peer_time ON messages(peer,time) WHERE kind=1")
+        db.execSQL("CREATE INDEX IF NOT EXISTS messages_media_peer_time ON messages(peer,time) WHERE kind IN (2,3)")
     }
 
     private fun createDrafts(db: SQLiteDatabase) {
@@ -168,6 +178,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         if (previous < 8) createHistoricalMessages(db)
         if (previous < 9) createRetention(db)
         if (previous < 10) migrateEncryptedContent(db)
+        if (previous < 11) createQueryIndexes(db)
     }
 
     private fun createRetention(db:SQLiteDatabase){
@@ -801,9 +812,9 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     /** Stable page boundary even when several messages share a timestamp. */
     fun messagesBefore(pin: String, before: MessageCursor): List<Message> = query(
         """WHERE peer = ? AND (time < ? OR (time = ? AND rowid <
-            (SELECT rowid FROM messages WHERE peer = ? AND outgoing = ? AND id = ?)))
+            COALESCE(NULLIF(CAST(? AS INTEGER),0),(SELECT rowid FROM messages WHERE peer=? AND outgoing=? AND id=?))))
             ORDER BY time DESC, rowid DESC LIMIT 30""",
-        arrayOf(pin, before.time.toString(), before.time.toString(), pin,
+        arrayOf(pin, before.time.toString(), before.time.toString(),before.storageRowId.toString(),pin,
             if (before.outgoing) "1" else "0", before.id)
     ).asReversed()
 
@@ -833,7 +844,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                             ?:clearMessage(pin,outgoing,id,c.getInt(2),c.getBlob(3))
                         if(bytes.toString(Charsets.UTF_8).contains(needle,ignoreCase=true)){
                             matches.add(Message(id,pin,c.getInt(2),bytes,outgoing,c.getInt(5)!=0,time,
-                                change?.action==MessageMutation.EDIT,change?.pending==true,isHistorical(db,pin,outgoing,id)))
+                                change?.action==MessageMutation.EDIT,change?.pending==true,isHistorical(db,pin,outgoing,id),row))
                         }
                     }
                 }
@@ -857,9 +868,9 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         require(validPin(pin))
         return if(before==null)query("WHERE peer=? AND kind IN (2,3) ORDER BY time DESC,rowid DESC LIMIT 8",arrayOf(pin))
         else query("""WHERE peer=? AND kind IN (2,3) AND (time<? OR (time=? AND rowid<
-            (SELECT rowid FROM messages WHERE peer=? AND outgoing=? AND id=?)))
-            ORDER BY time DESC,rowid DESC LIMIT 8""",arrayOf(pin,before.time.toString(),before.time.toString(),pin,
-                if(before.outgoing)"1" else "0",before.id))
+            COALESCE(NULLIF(CAST(? AS INTEGER),0),(SELECT rowid FROM messages WHERE peer=? AND outgoing=? AND id=?))))
+            ORDER BY time DESC,rowid DESC LIMIT 8""",arrayOf(pin,before.time.toString(),before.time.toString(),
+                before.storageRowId.toString(),pin,if(before.outgoing)"1" else "0",before.id))
     }
     fun deleteDeliveredMedia(reviewed:Message){
         val db=writableDatabase;db.beginTransaction()
@@ -1228,7 +1239,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     }
 
     private fun query(clause: String, arguments: Array<String>): List<Message> = readableDatabase.rawQuery(
-        "SELECT id, peer, kind, bytes, outgoing, delivered, time FROM messages $clause", arguments
+        "SELECT id, peer, kind, bytes, outgoing, delivered, time, rowid FROM messages $clause", arguments
     ).use { cursor ->
         buildList {
             while (cursor.moveToNext()) {
@@ -1238,7 +1249,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 add(Message(id,pin,cursor.getInt(2),
                     change?.takeIf { it.action==MessageMutation.EDIT }?.body ?: clearMessage(pin,outgoing,id,cursor.getInt(2),cursor.getBlob(3)),
                     outgoing,cursor.getInt(5)!=0,cursor.getLong(6),
-                    change?.action==MessageMutation.EDIT,change?.pending==true,isHistorical(readableDatabase,pin,outgoing,id)))
+                    change?.action==MessageMutation.EDIT,change?.pending==true,isHistorical(readableDatabase,pin,outgoing,id),cursor.getLong(7)))
             }
         }
     }
