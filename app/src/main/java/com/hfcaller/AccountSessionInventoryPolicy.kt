@@ -24,7 +24,6 @@ internal object AccountSessionInventoryPolicy {
             require(it.accessExpiresInSeconds in 0L..3600L)
             require(it.refreshExpiresInSeconds in 1L..2592000L)
             require(it.accessExpiresInSeconds <= it.refreshExpiresInSeconds)
-            require(!it.current || it.accessExpiresInSeconds > 0)
         }
         require(page.nextAfter == null ||
             (page.sessions.size == PAGE_SIZE && page.nextAfter == ids.last()))
