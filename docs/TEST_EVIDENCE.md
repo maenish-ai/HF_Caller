@@ -182,3 +182,5 @@
 - Actual local JVM HFGA v2 codec `3510879d49921aa1f1f57e7a0c0d40accbbadcfe`: 626 assertions passed, including legacy v1, 500 calls, truncation, invalid metadata and duplicate/order checks.
 
 - GroupStore v9 encrypted archive-call migration and idempotent/conflict/delete/re-export instrumentation regression authored. Android test not executed.
+
+- Actual rerun of standalone HFB6 integration under 96 MiB JVM heap: PASS 30 assertions, max 24 MiB, boundary, wrong password/tamper/truncation/splice/final EOF. `SegmentedBackup.kt` exact local blob `a0fada5a2080ecc2fe527f8639661264aa5df616`. JUnit regression authored; Android not run.

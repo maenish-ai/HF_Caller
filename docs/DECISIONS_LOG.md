@@ -76,3 +76,5 @@ Group text backup is password-authenticated HFGA data inside the existing encryp
 HFLA is a separate single-file archive with HFB5-authenticated manifest and up to four authenticated sections (8 MiB each), each bound to the exact manifest hash and index. No trust, live transfer or queue restoration. Require transactional encrypted storage and full digest/EOF before commit. Each section independently uses existing PBKDF2/AES-GCM with random salt/nonce; no new primitive. Legacy HFB1–5 remain unchanged. Independent review and Android performance still pending.
 
 - HFGA v2 adds strictly historical call metadata after text records; v1 remains readable. No active sessions or membership restoration. Store integration must be transactional and source-scoped.
+
+- HFB6 is a versioned segmented envelope for HFB5 chat records. Each section uses existing HFB5 KDF/AEAD with independent salt/nonce and authenticated archive ID/index/final flag. Existing HFB1–5 readers remain unchanged. Only rollback-capable parsers verifying authenticated EOF before committing may use the streaming reader. Never release plaintext outside the import transaction.
