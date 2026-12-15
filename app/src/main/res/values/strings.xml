@@ -390,4 +390,17 @@
     <string name="session_inventory_revoke_note">سيُلغى تسجيل الدخول المحدد وتُزال عناوين النشر للحساب. لن تُحذف الرسائل أو تُلغى الجلسة الحالية.</string>
     <string name="session_inventory_revoked">تم إلغاء الجلسة المحددة.</string>
     <string name="session_inventory_revoke_error">تعذّر تأكيد إلغاء الجلسة. حدّث القائمة قبل إعادة المحاولة.</string>
+    <string name="shared_expiry_enable">السماح بطلبات الحذف المؤقت من هذا الهاتف</string>
+    <string name="shared_expiry_disable">إيقاف قبول طلبات الحذف المؤقت الجديدة</string>
+    <string name="shared_expiry_settings_error">تعذّر قراءة أو حفظ إعداد قبول الحذف المؤقت.</string>
+    <string name="shared_expiry_consent_note">تسمح لهذا الهاتف بطلب حذف الرسائل التي أرسلها إليك بعد 1 أو 7 أو 30 يوماً. يبدأ العد محلياً عند قبول الطلب، ولا يُمدّد موعداً أقصر. إيقاف السماح يمنع الطلبات الجديدة فقط؛ لإلغاء الحذف المجدول اختر إيقاف الاحتفاظ المحلي أيضاً. النسخ المحفوظة والاحتياطية السابقة لا تُمحى.</string>
+    <string name="shared_expiry_allow">سماح</string>
+    <string name="shared_expiry_request">طلب انتهاء صلاحية الرسالة لدى الطرفين</string>
+    <string name="shared_expiry_request_note">يُرسل الطلب لهذه الرسالة فقط. يجب أن يكون المستلم قد سمح بطلبات الحذف المؤقت. يبدأ موعد الحذف في كل هاتف عند تأكيده محلياً وقد يختلف بينهما. لا يوجد ضمان للحذف عند إغلاق التطبيق أو للنسخ المحفوظة والاحتياطية.</string>
+    <string name="shared_expiry_days">%1$d يوم</string>
+    <string name="shared_expiry_send">إرسال طلب انتهاء الصلاحية</string>
+    <string name="shared_expiry_sending">جارٍ إرسال طلب انتهاء الصلاحية…</string>
+    <string name="shared_expiry_accepted">تم تأكيد جدولة انتهاء الصلاحية على الهاتفين، وليس الحذف الفعلي.</string>
+    <string name="shared_expiry_declined">لم يؤكد المستلم جدولة هذا الطلب. لم يُضف موعد جديد هنا.</string>
+    <string name="shared_expiry_uncertain">تعذّر تأكيد النتيجة. قد يكون المستلم قد جدْول الحذف بالفعل. أعد طلب المدة نفسها للتحقق إذا بقيت الرسالة.</string>
 </resources>
