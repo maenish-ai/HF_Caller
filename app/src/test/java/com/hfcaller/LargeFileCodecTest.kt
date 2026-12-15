@@ -43,4 +43,20 @@ class LargeFileCodecTest {
             }.isFailure)
         }
     }
+
+    @Test fun nonProgressingProviderFailsBeforeBuildingManifest() {
+        var reads = 0
+        val input = object : java.io.InputStream() {
+            override fun read() = -1
+            override fun read(b: ByteArray,off: Int,len: Int): Int {
+                check(++reads <= 2) { "Read loop did not stop" }
+                return 0
+            }
+        }
+        val result = runCatching {
+            LargeFileCodec.build(input,64,"sample.bin",null,sender,receiver)
+        }
+        assertTrue(result.exceptionOrNull() is java.io.IOException)
+        assertEquals(1,reads)
+    }
 }
