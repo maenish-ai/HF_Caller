@@ -79,7 +79,7 @@ class SharedExpiryStoreTest {
                 db.version=11
             }
             ChatStore(context,name).use{store->
-                assertEquals(12,store.readableDatabase.version)
+                assertEquals(13,store.readableDatabase.version)
                 assertEquals("keep",store.pending(b.pin).single().bytes.toString(Charsets.UTF_8))
                 assertFalse(store.sharedExpiryEnabled(b.pin))
                 store.setSharedExpiry(b.pin,true)
