@@ -402,3 +402,6 @@ Parent `519cbc0eaa78b172f5938749e40d7be0d3c39226`. Extract account picker and ap
 
 ## Explicit group archive Drive export/import
 Parent `4475a0552904aa3be06e611727a2eb120095915d`. Group archive panel offers local file or selected Google account through shared appData-only authorization. Fixed GROUP target stores one encrypted HFGA snapshot per operation; newest matching snapshot selected on import, authenticated and restored into isolated historical DB tables. Group membership/queues never restored. Bilingual scope warning and static resource verification added; Android/Google OAuth not executed. Main unchanged.
+
+## Explicit completed-file archive Drive export/import
+Parent `091ac15ae2d968b9840afedc382a30e5ba33969a`. Large-file archive panel now offers Google Drive appData through the shared ticket-checked launcher, using fixed FILE target and encrypted HFLA stage, bounded 32 MiB payload and transactional historical restore. Bilingual disclosure: newest snapshot per selected account/type, no pairing or transfer reactivation. Failed archive list refresh clears stale rows. Static resource reference validation passed 30 checks. No actual Android/OAuth/provider test. Main unchanged.

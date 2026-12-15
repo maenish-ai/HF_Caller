@@ -210,3 +210,5 @@
 - Shared Drive launcher: four static scope/stage checks passed; Android ActivityResult/Google authorization not run. Existing guard regression retained.
 
 - Group archive Drive UI/transaction wiring authored; static resource references validated. Actual OAuth, Android build and provider integration pending.
+
+- Completed-file Drive UI source and 30 static resource checks passed. Actual Android build, Google authorization, provider transfers and restore not executed.

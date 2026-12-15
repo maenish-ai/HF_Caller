@@ -55,6 +55,24 @@ internal fun LargeFileArchivePanel(store:LargeFileReceiveStore,live:LargeFileMan
             finally{secret.fill('\u0000');if(guard.finish(ticket))busy=false}
         }
     }
+    val chooseDrive=rememberBackupDriveLauncher(guard,{ticket,stage,token->
+        val file=live?:selected
+        runFile(ticket,stage){secret->
+            val drive=DriveBackup(token)
+            val target=DriveBackupTarget.FILE
+            if(ticket.restoring)drive.restore(target){input->store.restoreArchive(input,secret)}
+            else BackupExport.staged(context.cacheDir,target.maximum,{out->
+                val reviewed=requireNotNull(file)
+                if(live!=null)store.writeLiveArchive(reviewed,secret,out)
+                else store.writeArchivedFile(reviewed,secret,out)
+            }){length,input->drive.upload(target,length,input)}
+        }
+    },{ticket,message->
+        if(guard.current(BackupStage.ACCOUNT)===ticket ||
+            guard.current(BackupStage.AUTHORIZE)===ticket || guard.current(BackupStage.RESOLUTION)===ticket){
+            cancel(ticket);status=message
+        }
+    })
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
         val ticket=guard.current(BackupStage.SAVE)?:return@rememberLauncherForActivityResult
         val file=live?:selected
@@ -86,7 +104,7 @@ internal fun LargeFileArchivePanel(store:LargeFileReceiveStore,live:LargeFileMan
     LaunchedEffect(refresh){
         if(live==null)try{rows=withContext(Dispatchers.IO){store.archives()}}
         catch(cancelled:CancellationException){throw cancelled}
-        catch(_:Exception){status=context.getString(R.string.archive_error)}
+        catch(_:Exception){rows=emptyList();status=context.getString(R.string.archive_error)}
     }
     TextButton(enabled=!busy,onClick=close){Text(context.getString(R.string.ui_back))}
     Text(context.getString(R.string.archive_files_title),style=MaterialTheme.typography.titleLarge)
@@ -131,6 +149,11 @@ internal fun LargeFileArchivePanel(store:LargeFileReceiveStore,live:LargeFileMan
             Text(context.getString(R.string.archive_phrase_short))
             OutlinedTextField(password,{password=it.take(128)},enabled=!busy,label={Text(context.getString(R.string.backup_phrase))},singleLine=true,visualTransformation=PasswordVisualTransformation())
             if(!restoring)OutlinedTextField(repeatPassword,{repeatPassword=it.take(128)},enabled=!busy,label={Text(context.getString(R.string.archive_confirm_phrase))},singleLine=true,visualTransformation=PasswordVisualTransformation())
+            Text(context.getString(R.string.archive_file_drive_note),style=MaterialTheme.typography.bodySmall)
+            TextButton(enabled=!busy&&BackupRequestGuard.validSecret(restoring,password,repeatPassword),onClick={
+                val ticket=guard.begin(restoring,3,BackupStage.ACCOUNT,password,repeatPassword)
+                if(ticket!=null){busy=true;status="";chooseDrive(ticket)}
+            }){Text("Google Drive")}
         }},
         confirmButton={Button(enabled=!busy&&BackupRequestGuard.validSecret(restoring,password,repeatPassword),onClick={
             val stage=if(restoring)BackupStage.LOAD else BackupStage.SAVE
