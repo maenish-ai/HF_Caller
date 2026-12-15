@@ -16,7 +16,15 @@ internal data class FileReceiveProgress(val manifest: LargeFileManifest, val sta
 internal class LargeFileReceiveStore(
     context: Context, private val localPin: String, private val isPaired: (String) -> Boolean,
     name: String = "hfcaller_large_files.db"
-) : SQLiteOpenHelper(context, name, null, 1) {
+) : SQLiteOpenHelper(context, name, null, 2) {
+    private val protection=LocalRecordCipher("large-receive:"+name+":"+localPin)
+
+    override fun onConfigure(db:SQLiteDatabase){
+        super.onConfigure(db)
+        db.execSQL("PRAGMA secure_delete=ON")
+    }
+    private fun manifestBytes(pin:String,id:String,raw:ByteArray)=protection.open(raw,"manifest",pin,id)
+    private fun partBytes(pin:String,id:String,index:Int,raw:ByteArray)=protection.open(raw,"part",pin,id,index.toString())
     init { require(localPin.matches(Regex("[0-9a-f]{64}"))) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -31,8 +39,33 @@ internal class LargeFileReceiveStore(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
-        error("Unsupported large-file database upgrade")
+        require(previous==1 && current==2)
+        // SQLiteOpenHelper wraps the upgrade in a transaction. Never mark a partial migration complete.
+        var manifestRow=Long.MIN_VALUE
+        while(true){
+            val row=db.rawQuery("SELECT rowid,sender,transfer_id,manifest FROM transfers WHERE rowid>? ORDER BY rowid LIMIT 1",
+                arrayOf(manifestRow.toString())).use{cursor->
+                if(cursor.moveToFirst())MigrationPart(cursor.getLong(0),cursor.getString(1),cursor.getString(2),0,cursor.getBlob(3))else null
+            }?:break
+            check(db.update("transfers",ContentValues().apply{put("manifest",protection.seal(row.bytes,"manifest",row.pin,row.id))},
+                "rowid=?",arrayOf(row.row.toString()))==1)
+            manifestRow=row.row
+        }
+        // Keyset pagination prevents a large CursorWindow and avoids updating a live scan.
+        var last=Long.MIN_VALUE
+        while(true){
+            val row=db.rawQuery("SELECT rowid,sender,transfer_id,part,bytes FROM chunks WHERE rowid>? ORDER BY rowid LIMIT 1",
+                arrayOf(last.toString())).use{cursor->
+                if(cursor.moveToFirst())MigrationPart(cursor.getLong(0),cursor.getString(1),cursor.getString(2),cursor.getInt(3),cursor.getBlob(4))else null
+            }?:break
+            check(db.update("chunks",ContentValues().apply{
+                put("bytes",protection.seal(row.bytes,"part",row.pin,row.id,row.index.toString()))
+            },"rowid=?",arrayOf(row.row.toString()))==1)
+            last=row.row
+        }
     }
+
+    private data class MigrationPart(val row:Long,val pin:String,val id:String,val index:Int,val bytes:ByteArray)
 
     private fun <T> transaction(block: (SQLiteDatabase) -> T): T {
         val db = writableDatabase
@@ -55,7 +88,7 @@ internal class LargeFileReceiveStore(
     private fun read(db: SQLiteDatabase, sender: String, id: String): Entry? =
         db.rawQuery("SELECT manifest,state,size FROM transfers WHERE sender=? AND transfer_id=?", key(sender, id)).use {
             if (!it.moveToFirst()) null else {
-                val raw = it.getBlob(0)
+                val raw = manifestBytes(sender,id,it.getBlob(0))
                 val manifest = LargeFileCodec.decodeManifest(raw, sender, localPin)
                 check(manifest.transferId == id && manifest.size == it.getLong(2))
                 Entry(manifest, FileReceiveState.valueOf(it.getString(1)), raw)
@@ -98,7 +131,7 @@ internal class LargeFileReceiveStore(
             check(db.insertOrThrow("transfers", null, ContentValues().apply {
                 put("sender", authenticatedSenderPin)
                 put("transfer_id", id)
-                put("manifest", input)
+                put("manifest", protection.seal(input,"manifest",authenticatedSenderPin,id))
                 put("state", FileReceiveState.OFFERED.name)
                 put("size", manifest.size)
             }) != -1L)
@@ -135,7 +168,7 @@ internal class LargeFileReceiveStore(
             require(isPaired(sender) && entry.state in listOf(FileReceiveState.ACCEPTED, FileReceiveState.COMPLETE))
             val chunk = LargeFileCodec.decodeChunk(entry.manifest, input, sender, localPin)
             val existing = db.rawQuery("SELECT bytes FROM chunks WHERE sender=? AND transfer_id=? AND part=?",
-                key(sender, id) + chunk.index.toString()).use { if (it.moveToFirst()) it.getBlob(0) else null }
+                key(sender, id) + chunk.index.toString()).use { if (it.moveToFirst()) partBytes(sender,id,chunk.index,it.getBlob(0)) else null }
             if (existing != null) {
                 require(existing.contentEquals(chunk.bytes))
                 return@transaction false
@@ -145,7 +178,7 @@ internal class LargeFileReceiveStore(
                 put("sender", sender)
                 put("transfer_id", id)
                 put("part", chunk.index)
-                put("bytes", chunk.bytes)
+                put("bytes", protection.seal(chunk.bytes,"part",sender,id,chunk.index.toString()))
             }) != -1L)
             true
         }
@@ -160,7 +193,7 @@ internal class LargeFileReceiveStore(
         for (index in m.chunkHashes.indices) {
             val bytes = db.rawQuery("SELECT bytes FROM chunks WHERE sender=? AND transfer_id=? AND part=?",
                 key(m.senderPin, m.transferId) + index.toString()).use {
-                require(it.moveToFirst()); it.getBlob(0)
+                require(it.moveToFirst()); partBytes(m.senderPin,m.transferId,index,it.getBlob(0))
             }
             // Reverify every stored part without assembling the whole file in memory.
             LargeFileCodec.encodeChunk(m, index, bytes, m.senderPin)

@@ -17,7 +17,15 @@ internal data class FileSendProgress(val manifest: LargeFileManifest, val state:
 internal class LargeFileSendStore(
     context: Context, private val localPin: String, private val isPaired: (String) -> Boolean,
     name: String = "hfcaller_large_outgoing.db"
-) : SQLiteOpenHelper(context, name, null, 1) {
+) : SQLiteOpenHelper(context, name, null, 2) {
+    private val protection=LocalRecordCipher("large-send:"+name+":"+localPin)
+
+    override fun onConfigure(db:SQLiteDatabase){
+        super.onConfigure(db)
+        db.execSQL("PRAGMA secure_delete=ON")
+    }
+    private fun manifestBytes(pin:String,id:String,raw:ByteArray)=protection.open(raw,"manifest",pin,id)
+    private fun partBytes(pin:String,id:String,index:Int,raw:ByteArray)=protection.open(raw,"part",pin,id,index.toString())
     init { require(localPin.matches(Regex("[0-9a-f]{64}"))) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -33,8 +41,33 @@ internal class LargeFileSendStore(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
-        error("Unsupported outgoing file database upgrade")
+        require(previous==1 && current==2)
+        // SQLiteOpenHelper wraps the upgrade in a transaction. Never mark a partial migration complete.
+        var manifestRow=Long.MIN_VALUE
+        while(true){
+            val row=db.rawQuery("SELECT rowid,recipient,transfer_id,manifest FROM outgoing WHERE rowid>? ORDER BY rowid LIMIT 1",
+                arrayOf(manifestRow.toString())).use{cursor->
+                if(cursor.moveToFirst())MigrationPart(cursor.getLong(0),cursor.getString(1),cursor.getString(2),0,cursor.getBlob(3))else null
+            }?:break
+            check(db.update("outgoing",ContentValues().apply{put("manifest",protection.seal(row.bytes,"manifest",row.pin,row.id))},
+                "rowid=?",arrayOf(row.row.toString()))==1)
+            manifestRow=row.row
+        }
+        // Keyset pagination prevents a large CursorWindow and avoids updating a live scan.
+        var last=Long.MIN_VALUE
+        while(true){
+            val row=db.rawQuery("SELECT rowid,recipient,transfer_id,part,bytes FROM outgoing_parts WHERE rowid>? ORDER BY rowid LIMIT 1",
+                arrayOf(last.toString())).use{cursor->
+                if(cursor.moveToFirst())MigrationPart(cursor.getLong(0),cursor.getString(1),cursor.getString(2),cursor.getInt(3),cursor.getBlob(4))else null
+            }?:break
+            check(db.update("outgoing_parts",ContentValues().apply{
+                put("bytes",protection.seal(row.bytes,"part",row.pin,row.id,row.index.toString()))
+            },"rowid=?",arrayOf(row.row.toString()))==1)
+            last=row.row
+        }
     }
+
+    private data class MigrationPart(val row:Long,val pin:String,val id:String,val index:Int,val bytes:ByteArray)
 
     private fun <T> transaction(block: (SQLiteDatabase) -> T): T {
         val db = writableDatabase
@@ -58,7 +91,7 @@ internal class LargeFileSendStore(
         db.rawQuery("SELECT manifest,state,size FROM outgoing WHERE recipient=? AND transfer_id=?",
             key(recipient,id)).use {
             if (!it.moveToFirst()) null else {
-                val m = LargeFileCodec.decodeManifest(it.getBlob(0), localPin, recipient)
+                val m = LargeFileCodec.decodeManifest(manifestBytes(recipient,id,it.getBlob(0)), localPin, recipient)
                 check(m.transferId == id && m.size == it.getLong(2))
                 Entry(m, FileSendState.valueOf(it.getString(1)))
             }
@@ -101,7 +134,7 @@ internal class LargeFileSendStore(
                 hashes.add(hex(digest(bytes)))
                 check(db.insertOrThrow("outgoing_parts", null, ContentValues().apply {
                     put("recipient", recipient); put("transfer_id", id); put("part", index)
-                    put("bytes", bytes); put("acked", 0)
+                    put("bytes", protection.seal(bytes,"part",recipient,id,index.toString())); put("acked", 0)
                 }) != -1L)
             }
             require(data.read() == -1 && isPaired(recipient))
@@ -109,7 +142,7 @@ internal class LargeFileSendStore(
                 AttachmentCodec.safeMime(mime), size, hex(whole.digest()), hashes.toList())
             val encoded = LargeFileCodec.encodeManifest(manifest)
             check(db.insertOrThrow("outgoing", null, ContentValues().apply {
-                put("recipient", recipient); put("transfer_id", id); put("manifest", encoded)
+                put("recipient", recipient); put("transfer_id", id); put("manifest", protection.seal(encoded,"manifest",recipient,id))
                 put("state", FileSendState.STAGED.name); put("size", size)
             }) != -1L)
             manifest
@@ -150,7 +183,7 @@ internal class LargeFileSendStore(
         val m = e.manifest
         val bytes = db.rawQuery("SELECT bytes FROM outgoing_parts WHERE recipient=? AND transfer_id=? AND part=?",
             key(m.recipientPin,m.transferId) + index.toString()).use {
-            require(it.moveToFirst()); it.getBlob(0)
+            require(it.moveToFirst()); partBytes(m.recipientPin,m.transferId,index,it.getBlob(0))
         }
         return LargeFileCodec.encodeChunk(m,index,bytes,localPin)
     }
