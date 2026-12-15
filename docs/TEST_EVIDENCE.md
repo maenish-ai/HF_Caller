@@ -146,3 +146,5 @@
 - Actual integrated JVM encrypted group archive, 268 assertions passed (>4 MB, 256 messages, stage cleanup, wrong password/tampered/truncated tag rejected before parser). Exact GroupArchiveCodec/BackupCodec/BackupStreamWriter/BackupExport blobs documented in DEVELOPMENT_STATUS. Android GroupArchiveStoreTest authored only; provider/device/migration tests not run.
 
 - Actual local Kotlin/JVM BackupRequestGuard `5f56f74a56d77aede6680c176c5f2375b9469cee`: 442 assertions passed. UI ticket wiring authored; Android activity recreation/Drive authorization tests not executed.
+
+- Actual standalone Kotlin/JVM HFLA integration: 665 assertions passed with 96 MiB JVM heap; 1 byte, 65537 bytes, 8 MiB+1, 32 MiB; password/tamper/truncation/trailing and failed-stage tests. New codec `bb66a81f6a9fa2d76be646aa50e64b4bff81b4df`; exact dependencies in DEVELOPMENT_STATUS. Android not run.

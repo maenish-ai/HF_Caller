@@ -71,3 +71,6 @@ A newly imported undelivered outgoing original remains historical even if curren
 
 ## ADR — Separate group history archives
 Group text backup is password-authenticated HFGA data inside the existing encrypted backup envelope, one selected group per file. Source identity + group ID scope read-only restored history in separate tables; encrypted title/body, bounded rows, conflict-safe transaction. No restoration of group trust, membership, roster witnesses, delivery/roster outboxes or ability to send from an archive. Signed live invitation and explicit acceptance remain the only membership path. Separate file workflow avoids pretending two databases share a transaction.
+
+## ADR — Bounded completed-file archives
+HFLA is a separate single-file archive with HFB5-authenticated manifest and up to four authenticated sections (8 MiB each), each bound to the exact manifest hash and index. No trust, live transfer or queue restoration. Require transactional encrypted storage and full digest/EOF before commit. Each section independently uses existing PBKDF2/AES-GCM with random salt/nonce; no new primitive. Legacy HFB1–5 remain unchanged. Independent review and Android performance still pending.
