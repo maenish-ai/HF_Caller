@@ -32,15 +32,7 @@ internal class DriveBackup(private val accessToken: String) {
             it.setRequestProperty("Content-Type", "application/octet-stream")
             it.setFixedLengthStreamingMode(length)
             it.outputStream.use { output ->
-                val buffer=ByteArray(8192)
-                var remaining=length
-                while(remaining>0) {
-                    val count=source.read(buffer,0,minOf(buffer.size.toLong(),remaining).toInt())
-                    require(count>0)
-                    output.write(buffer,0,count)
-                    remaining-=count
-                }
-                require(source.read()==-1)
+                BackupExport.copyExact(source,output,length)
             }
             check(it.responseCode in 200..201)
         }

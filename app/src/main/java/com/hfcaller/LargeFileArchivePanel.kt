@@ -61,7 +61,7 @@ internal fun LargeFileArchivePanel(store:LargeFileReceiveStore,live:LargeFileMan
         else runFile(ticket,BackupStage.SAVE){secret->
             BackupExport.staged(context.cacheDir,LargeFileArchiveCodec.MAX_ARCHIVE,{out->
                 if(live!=null)store.writeLiveArchive(file,secret,out)else store.writeArchivedFile(file,secret,out)
-            }){length,input->requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{out->check(input.copyTo(out)==length)}}
+            }){length,input->requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{out->BackupExport.copyExact(input,out,length)}}
         }
     }
     val load=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->

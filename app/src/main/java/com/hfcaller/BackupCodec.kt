@@ -78,7 +78,15 @@ internal object BackupCodec {
             val nonce = ByteArray(NONCE_BYTES).apply(it::readFully)
             val buffer = LimitedBuffer(MAX_BYTES + 16)
             val plain = try {
-                it.copyTo(buffer)
+                val scratch=ByteArray(8192)
+                try{
+                    while(true){
+                        val n=it.read(scratch)
+                        if(n==-1)break
+                        require(n in 1..scratch.size)
+                        buffer.write(scratch,0,n)
+                    }
+                }finally{scratch.fill(0)}
                 buffer.finish(cipher(Cipher.DECRYPT_MODE, password, salt, nonce, magic))
             } finally {
                 buffer.clear()

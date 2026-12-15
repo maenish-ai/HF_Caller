@@ -72,7 +72,7 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
                 }
             }){length,input->
                 requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{output->
-                    check(input.copyTo(output)==length)
+                    BackupExport.copyExact(input,output,length)
                 }
             }
         },{status=context.getString(R.string.archive_group_saved)})

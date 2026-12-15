@@ -19,7 +19,13 @@ class BackupExportTest {
             assertTrue(runCatching{
                 BackupExport.staged(dir,10,{it.write(1);error("serialization")}){_,_->published=true}
             }.isFailure)
+            assertTrue(runCatching{
+                BackupExport.staged(dir,1,{out->out.write(1);runCatching{out.write(2)}}){_,_->published=true}
+            }.isFailure)
             assertFalse(published)
+            val raw=java.io.ByteArrayInputStream(byteArrayOf(1,2))
+            assertTrue(runCatching{BackupExport.copyExact(raw,java.io.ByteArrayOutputStream(),1)}.isFailure)
+            assertTrue(runCatching{BackupExport.copyExact(java.io.ByteArrayInputStream(byteArrayOf(1)),java.io.ByteArrayOutputStream(),2)}.isFailure)
             assertTrue(runCatching{
                 BackupExport.staged(dir,10,{it.write(1)}){_,_->error("provider")}
             }.isFailure)

@@ -139,7 +139,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
                 ChatBackupEnvelope.write(output,secret){store.writeBackupV5(it,ticket.category,localPin)}
             }){length,input->
                 requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{output->
-                    check(input.copyTo(output)==length)
+                    BackupExport.copyExact(input,output,length)
                 }
             }
         }

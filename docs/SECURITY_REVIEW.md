@@ -48,3 +48,5 @@ Dedicated pinned mTLS operation; selected peer and one-use OS consent bound in p
 - Group camera publication, removal and shutdown use a shared state lock, with authorization checks outside it; no camera control packets on audio-only links, explicit camera re-enable after all peers disconnect. Physical media acceptance remains required.
 
 - Own-profile avatar is an optional bounded preset, not an uploaded photo or external link. Same authenticated account scope/revision/transaction and default legacy response shape. No exposure through directory or access to another member’s avatar. Full API integration review pending.
+
+- Staging output now latches bounded write/flush failures before publication; explicit length and EOF checked on external copy. Legacy ciphertext payload rejects non-progressing bulk reads. External provider errors may still leave partial destination bytes; no atomic replacement claim.
