@@ -65,6 +65,8 @@ internal class DirectConnection(
     private val typingSlots=Semaphore(2)
     val typingUntil=MutableStateFlow<Map<String,Long>>(emptyMap())
     private val signalSending=RetryWorkGate<String>(2)
+    private val expirySending=RetryWorkGate<String>(2)
+    private val expiryRound=RetryRound<String>()
     private val signalRetry=ConcurrentHashMap<String,DeliveryRetryState>()
     private val mutationSending = RetryWorkGate<String>(2)
     private val mutationRetry = ConcurrentHashMap<String,DeliveryRetryState>()
@@ -296,6 +298,8 @@ internal class DirectConnection(
                 messageRound.order(pendingPins.filter{it in linkedPins && store.canCommunicate(it)}).forEach{
                     send(requireNotNull(peers[it]),automatic=true)
                 }
+                expiryRound.order(store.pendingAutoExpiryPins().filter{it in linkedPins && store.canCommunicate(it)})
+                    .forEach{sendAutoExpiry(it)}
                 mutationRetry.keys.retainAll(linkedPins)
                 signalRetry.keys.retainAll(linkedPins)
                 val signals=store.pendingSignalPins()
@@ -340,25 +344,56 @@ internal class DirectConnection(
         }.invokeOnCompletion { typingSending.remove(pin);typingSlots.release() }
     }
 
+    /** Ordinary message delivery is independent of optional expiry negotiation. */
+    private fun sendAutoExpiry(pin:String) {
+        if(closed || !accountEnabled || !store.canCommunicate(pin) || !expirySending.tryStart(pin))return
+        scope.launch {
+            try {
+                repeat(AutoExpiryPolicy.MAX_PER_SCAN){
+                    if(closed || !accountEnabled || !store.canCommunicate(pin))return@launch
+                    val request=store.claimAutoExpiry(pin)?:return@launch
+                    var result:Boolean?=null
+                    try {
+                        fun allowed()=accountEnabled && !closed && store.autoExpiryAllowed(pin,request)
+                        val peer=store.peers().firstOrNull{it.pin==pin}?:return@launch
+                        if(!allowed())return@launch
+                        result=exchangeSharedExpiry(peer,request,::allowed)
+                    }catch(cancelled:CancellationException){throw cancelled}
+                    catch(_:Exception){return@launch}
+                    finally {
+                        try{store.finishAutoExpiry(pin,request,result)}finally{refresh()}
+                    }
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){}
+        }.invokeOnCompletion{expirySending.finish(pin)}
+    }
+
+    private fun exchangeSharedExpiry(peer:Peer,request:SharedExpiryRequest,allowed:()->Boolean):Boolean =
+        withPeer(peer){socket->
+            require(allowed())
+            val input=DataInputStream(socket.inputStream)
+            val output=DataOutputStream(socket.outputStream)
+            output.writeInt(MAGIC);output.writeByte(SharedExpiryWire.OPERATION);output.flush()
+            SharedExpiryWire.request(input,output,SharedExpiryWire.encode(request,identity.pin,peer.pin),allowed)
+        }
+
     /** Explicit one-shot request; unsupported peers receive no expiry frame. */
     suspend fun requestSharedExpiry(message:Message,days:Int):Boolean =
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             val pin=message.peer
             fun allowed()=accountEnabled && !closed && store.canCommunicate(pin)
             require(allowed())
-            val request=store.prepareSharedExpiry(message,days)
-            val peer=requireNotNull(store.peers().firstOrNull{it.pin==pin})
-            val accepted=withPeer(peer){socket->
-                require(allowed())
-                val input=DataInputStream(socket.inputStream)
-                val output=DataOutputStream(socket.outputStream)
-                output.writeInt(MAGIC);output.writeByte(SharedExpiryWire.OPERATION);output.flush()
-                SharedExpiryWire.request(input,output,SharedExpiryWire.encode(request,identity.pin,pin),::allowed)
-            }
-            if(!accepted)return@withContext false
-            check(allowed() && store.applySharedExpiry(pin,true,request)){"Remote accepted; local expiry not confirmed"}
-            refresh()
-            true
+            check(expirySending.tryStart(pin)){"Expiry operation busy"}
+            try {
+                val request=store.prepareSharedExpiry(message,days)
+                val peer=requireNotNull(store.peers().firstOrNull{it.pin==pin})
+                val accepted=exchangeSharedExpiry(peer,request,::allowed)
+                if(!accepted)return@withContext false
+                check(allowed() && store.applySharedExpiry(pin,true,request)){"Remote accepted; local expiry not confirmed"}
+                refresh()
+                true
+            }finally{expirySending.finish(pin)}
         }
 
     fun sendSignals(pin:String,automatic:Boolean=false){
@@ -466,6 +501,7 @@ internal class DirectConnection(
                                 store.acknowledge(current.pin,message.id)
                             }finally{original.fill(0)}
                             sendSignals(peer.pin)
+                            sendAutoExpiry(peer.pin)
                             retryStates.remove(peer.pin)
                             refresh()
                         }
