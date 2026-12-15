@@ -94,3 +94,5 @@
 - Local SQLite group mute smoke: 5 assertions passed; not an Android test. Added remote file cancellation store and pinned-TLS loopback regression tests; authored only, not executed. No consolidated CI.
 
 - Group roster encrypted outbox persistence/removal fan-out and wire ACK source tests authored, not executed. Local SQLite mute smoke rerun: five assertions passed. No Android or physical device results for current tree.
+
+- Standalone Kotlin/JVM smoke of GroupRosterWire from `bf4393300edd1b874c3d8d92efb03747f6f58da4` with PendingRoster/codec-limit stubs passed framing, commit-before-ACK, exact ACK digest, corrupted ACK rejection. Independent-group retry instrumentation source added, not run. No Android CI.

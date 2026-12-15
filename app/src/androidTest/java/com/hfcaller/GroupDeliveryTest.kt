@@ -88,6 +88,28 @@ class GroupDeliveryTest {
         } finally { context.deleteDatabase(name) }
     }
 
+    @Test fun rosterQueuesForDifferentGroupsAreIndependent() {
+        val name="roster-independent-${UUID.randomUUID()}"
+        try {
+            GroupStore(context,pin,{it==first || it==second},name).use{store->
+                store.createOwned(sign(1))
+                val another=UUID.randomUUID().toString()
+                val roster=GroupRoster(id,1,"Private",pin,owner.public.encoded,listOf(pin,first).sorted()).copy(groupId=another)
+                val frame=GroupRosterCodec.sign(roster){body->
+                    Signature.getInstance("SHA256withECDSA").apply{initSign(owner.private);update(body)}.sign()
+                }
+                store.createOwned(frame)
+                assertTrue((id to first) in store.pendingRosterTargets())
+                assertTrue((another to first) in store.pendingRosterTargets())
+                val independent=store.nextRoster(first,another)!!
+                assertEquals(another,independent.groupId)
+                store.acknowledgeRoster(independent,digest(independent.frame))
+                assertNull(store.nextRoster(first,another))
+                assertNotNull(store.nextRoster(first,id))
+            }
+        }finally{context.deleteDatabase(name)}
+    }
+
     @Test fun ownerRosterOutboxSurvivesReopenAndDoesNotSendNewRevisionToRemovedMember() {
         val name="roster-outbox-${UUID.randomUUID()}"
         try {

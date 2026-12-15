@@ -341,9 +341,19 @@ internal class GroupStore(
         }
     }
 
-    fun nextRoster(recipient:String):PendingRoster? = transaction{db->
+    /** Retry groups independently: a missing historical revision in one group must not
+     * block deliveries for another group on the same paired device. */
+    fun pendingRosterTargets():Set<Pair<String,String>> = transaction{db->
+        db.rawQuery("SELECT DISTINCT group_id,recipient FROM group_roster_outbox ORDER BY group_id,recipient",null).use{c->
+            buildSet{while(c.moveToNext())if(trusted(c.getString(1)))add(c.getString(0) to c.getString(1))}
+        }
+    }
+
+    fun nextRoster(recipient:String,groupId:String?=null):PendingRoster? = transaction{db->
         require(recipient!=localPin && trusted(recipient))
-        db.rawQuery("SELECT group_id,revision,envelope FROM group_roster_outbox WHERE recipient=? ORDER BY group_id,revision LIMIT 1",arrayOf(recipient)).use{c->
+        val where=if(groupId==null)"recipient=?" else "recipient=? AND group_id=?"
+        val args=if(groupId==null)arrayOf(recipient)else { require(validId(groupId));arrayOf(recipient,groupId) }
+        db.rawQuery("SELECT group_id,revision,envelope FROM group_roster_outbox WHERE $where ORDER BY group_id,revision LIMIT 1",args).use{c->
             if(!c.moveToFirst())null else {
                 val id=c.getString(0);val rev=c.getLong(1)
                 val frame=protection.open(c.getBlob(2),"roster-outbox",id,recipient,rev.toString())
