@@ -388,4 +388,17 @@
     <string name="session_inventory_revoke_note">The selected login will be revoked and account publication leases cleared. Messages and the current session will be preserved.</string>
     <string name="session_inventory_revoked">Selected session revoked.</string>
     <string name="session_inventory_revoke_error">Could not confirm revocation. Refresh before retrying.</string>
+    <string name="shared_expiry_enable">Allow timed-expiry requests from this peer</string>
+    <string name="shared_expiry_disable">Stop accepting new timed-expiry requests</string>
+    <string name="shared_expiry_settings_error">Could not read or save timed-expiry consent.</string>
+    <string name="shared_expiry_consent_note">Allow this peer to request expiry of messages they sent you after 1, 7 or 30 days. The timer starts locally on acceptance and never extends an earlier deadline. Disabling consent stops new requests only; to clear scheduled deletion also turn off local retention. Saved copies and earlier backups are not erased.</string>
+    <string name="shared_expiry_allow">Allow</string>
+    <string name="shared_expiry_request">Request timed expiry on both phones</string>
+    <string name="shared_expiry_request_note">This request applies only to this message. The recipient must have opted in. Each phone starts its own timer when locally confirmed, so times can differ. Deletion while the app is inactive, saved copies and prior backups cannot be guaranteed.</string>
+    <string name="shared_expiry_days">%1$d days</string>
+    <string name="shared_expiry_send">Send expiry request</string>
+    <string name="shared_expiry_sending">Sending expiry request…</string>
+    <string name="shared_expiry_accepted">Both phones confirmed expiry scheduling, not actual deletion.</string>
+    <string name="shared_expiry_declined">Recipient did not confirm this request. No new deadline was added here.</string>
+    <string name="shared_expiry_uncertain">Could not confirm the result. The recipient may already have scheduled expiry. Repeat the same duration to check if the message remains.</string>
 </resources>
