@@ -16,8 +16,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.util.concurrent.atomic.AtomicReference
-import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLSocket
 
 internal object VideoCallMedia {
@@ -29,14 +27,14 @@ internal object VideoCallMedia {
     fun boundedImage(image:VideoImage):Boolean {
         val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
         BitmapFactory.decodeByteArray(image.jpeg,0,image.jpeg.size,bounds)
-        return bounds.outWidth in 1..640 && bounds.outHeight in 1..640 &&
+        return bounds.outMimeType=="image/jpeg" && bounds.outWidth in 1..640 && bounds.outHeight in 1..640 &&
             bounds.outWidth.toLong()*bounds.outHeight<=640L*480L
     }
 
     @SuppressLint("MissingPermission")
     fun run(context:Context,socket:SSLSocket,scope:CoroutineScope,allowed:()->Boolean,
-            muted:()->Boolean,cameraEnabled:()->Boolean,cameraFacing:()->CameraFacing,cameraRevision:()->Long,disableCamera:()->Unit,
-            local:(VideoImage?)->Unit,remote:(VideoImage?)->Unit,audioArrived:()->Unit,profileChanged:(VideoCaptureProfile)->Unit) {
+            muted:()->Boolean,cameraEnabled:()->Boolean,cameraFacing:()->CameraFacing,cameraRevision:()->Long,disableCamera:(Long)->Unit,
+            local:(Long,VideoImage?)->Unit,remote:(VideoImage?)->Unit,audioArrived:()->Unit,profileChanged:(VideoCaptureProfile)->Unit) {
         require(microphonePermitted(context) && allowed())
         val rate=16_000;val encoding=AudioFormat.ENCODING_PCM_16BIT
         val inSize=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,encoding)
@@ -57,40 +55,42 @@ internal object VideoCallMedia {
                 val input=DataInputStream(socket.inputStream)
                 val output=DataOutputStream(socket.outputStream)
                 recorder.startRecording();speaker.play()
-                val latest=AtomicReference<VideoImage?>(null)
+                val latest=CameraFrameSlot<VideoImage>()
                 val adaptation=AdaptiveVideoPolicy()
                 profileChanged(adaptation.profile)
-                val generation=AtomicLong(0)
                 fun live()=allowed() && microphonePermitted(context) && !socket.isClosed
                 val writer=scope.launch {
                     var camera:VideoCameraSource?=null
                     var previous:CameraFacing?=null
                     var previousRevision=-1L
+                    var token=latest.reset()
                     try {
                         val pcm=ByteArray(VideoCallProtocol.PCM_SIZE)
                         while(live()) {
-                            if(cameraEnabled() && !cameraPermitted(context))disableCamera()
+                            if(cameraEnabled() && !cameraPermitted(context))disableCamera(cameraRevision())
                             val wanted=if(cameraEnabled() && cameraPermitted(context))cameraFacing()else null
                             val revision=cameraRevision()
                             if(wanted!=previous || previousRevision!=revision) {
-                                val token=generation.incrementAndGet()
+                                token=latest.reset()
+                                val captureToken=token
                                 previousRevision=revision
-                                camera?.close();camera=null;latest.set(null);local(null)
+                                camera?.close();camera=null;local(revision,null)
                                 if(previous!=null)VideoCallProtocol.write(output,CallMediaPacket.CameraOff)
                                 previous=wanted
                                 if(wanted!=null) {
                                     try {
                                         camera=VideoCameraSource.open(context,wanted,{adaptation.profile},{image->
-                                            if(generation.get()==token && cameraRevision()==revision && live() && cameraPermitted(context) && cameraEnabled() && cameraFacing()==wanted) {latest.set(image);local(image)}
-                                        },{if(generation.get()==token && cameraRevision()==revision)disableCamera()})
-                                    } catch(_:Exception){disableCamera()}
+                                            if(cameraRevision()==revision && live() && cameraPermitted(context) && cameraEnabled() && cameraFacing()==wanted &&
+                                                latest.publish(captureToken,image))local(revision,image)
+                                        },{if(latest.current(captureToken) && cameraRevision()==revision)disableCamera(revision)})
+                                    } catch(_:Exception){disableCamera(revision)}
                                 }
                             }
                             if(!CallMediaPolicy.complete(pcm.size,::live){offset,count->recorder.read(pcm,offset,count)})break
                             PcmMutePolicy.apply(pcm,pcm.size,muted())
                             val started=SystemClock.elapsedRealtime()
                             VideoCallProtocol.write(output,CallMediaPacket.Audio(pcm))
-                            val image=latest.getAndSet(null)
+                            val image=latest.take(token)
                             var sentVideo=false
                             if(image!=null && cameraEnabled() && cameraPermitted(context) && cameraFacing()==previous && cameraRevision()==previousRevision && live()){
                                 VideoCallProtocol.write(output,CallMediaPacket.Video(image));sentVideo=true
@@ -102,7 +102,7 @@ internal object VideoCallMedia {
                         }
                     } catch(_:Exception) {
                     } finally {
-                        generation.incrementAndGet();camera?.close();latest.set(null);local(null);runCatching{socket.close()}
+                        latest.reset();camera?.close();local(previousRevision,null);runCatching{socket.close()}
                     }
                 }
                 try {

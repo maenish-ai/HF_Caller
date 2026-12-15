@@ -170,7 +170,7 @@ internal class DirectConnection(
             videoForeground=visible
             if(!visible){screenShare.stopIncoming();incomingGroup.value?.answer?.complete(false);conference.value?.close()}
             if(!visible && activeVideo) {
-                cameraEnabled.value=false
+                cameraEnabled.value=false;cameraRevision.incrementAndGet();localVideo.value=null
                 incoming.value?.takeIf{it.video}?.answer?.complete(false)
                 runCatching{active?.close()}
             }
@@ -804,12 +804,18 @@ internal class DirectConnection(
             val context=requireNotNull(mediaContext)
             require(videoForeground && VideoCallMedia.microphonePermitted(context))
             cameraFacing.value=VideoCameraSource.defaultFacing(context)
-            cameraEnabled.value=false;videoActive.value=true
+            cameraEnabled.value=false;cameraRevision.incrementAndGet();videoActive.value=true
             status.value="مكالمة فيديو نشطة"
             VideoCallMedia.run(context,socket,scope,
                 {videoForeground && accountEnabled && !closed && !socket.isClosed && authorization.permitted()},
-                {muted.value},{cameraEnabled.value},{cameraFacing.value},{cameraRevision.get()},{cameraEnabled.value=false;cameraRevision.incrementAndGet();localVideo.value=null},
-                {localVideo.value=it},{remoteVideo.value=it},monitor::audioArrived,{videoCaptureProfile.value=it})
+                {muted.value},{cameraEnabled.value},{cameraFacing.value},{cameraRevision.get()},
+                {revision->synchronized(lock){if(active===socket && cameraRevision.get()==revision)disableVideoCamera()}},
+                {revision,image->synchronized(lock){
+                    if(active===socket && cameraRevision.get()==revision && (image==null ||
+                        (cameraEnabled.value && videoForeground && !closed)))localVideo.value=image
+                }},
+                {image->synchronized(lock){if(active===socket)remoteVideo.value=image}},
+                monitor::audioArrived,{profile->synchronized(lock){if(active===socket)videoCaptureProfile.value=profile}})
         } else {
             status.value="مكالمة صوتية نشطة"
             audio(socket,authorization,monitor)
@@ -1082,7 +1088,7 @@ internal class DirectConnection(
                 activeVideo=false
                 videoActive.value=false
                 videoCaptureProfile.value=VideoCaptureProfile.NORMAL
-                cameraEnabled.value=false
+                cameraEnabled.value=false;cameraRevision.incrementAndGet()
                 localVideo.value=null
                 remoteVideo.value=null
                 callActive.value = false

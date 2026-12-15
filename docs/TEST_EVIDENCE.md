@@ -156,3 +156,5 @@
 - Actual isolated SQLite test: 12 assertions passed for pendingOriginal SQL, not Android/Keystore. New PendingOriginalTest instrumentation authored only. Wire/API changes require consolidated build and regression.
 
 - PhoneSessionStoreTest stale success/error/logout CAS regression authored; Android Keystore/SharedPreferences tests not executed. No new passing count claimed.
+
+- Actual local Kotlin/JVM CameraFrameSlot `85014e90368b46bbf6a5268c001e11b56a30ffc4`: 2,400 assertions across 200 concurrent stale-publisher exercises; Android media/preview not executed.

@@ -42,3 +42,5 @@ Dedicated pinned mTLS operation; selected peer and one-use OS consent bound in p
 - Recheck exact pending original and current authorization immediately before writes, require canonical inbound UUID and linked identity inside original receive transaction; large-file commands recheck after negotiation and before durable receive. Bytes already in flight cannot be revoked; existing direct TLS unchanged.
 
 - Session refresh uses exact encrypted-session compare-and-set; stale failures cannot remove new sessions. Checked local logout persistence precedes network; remote revocation still depends on service reachability. Disk failure reported separately. Device/process-death tests pending.
+
+- Direct video capture now uses generation-checked latest-only slot and socket/revision-bound preview/failure/quality callbacks, with revision invalidation on background/release. No claim of revoking already in-flight video frames. Android camera hardware acceptance pending.
