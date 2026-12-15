@@ -243,10 +243,48 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             if(days==0)db.delete("local_retention","peer=?",arrayOf(pin))
             else check(db.insertWithOnConflict("local_retention",null,ContentValues().apply{put("peer",pin);put("ttl",days)},SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
             // Changes affect future messages only. Cancel outstanding local expiry on explicit opt-out.
-            if(days==0)db.delete("message_expiry","peer=?",arrayOf(pin))
+            if(days==0){
+                db.delete("auto_expiry_mode","peer=?",arrayOf(pin))
+                db.delete("message_expiry","peer=?",arrayOf(pin))
+            }
             db.setTransactionSuccessful()
         }finally{db.endTransaction()}
     }
+    fun autoExpiryDays(pin:String):Int {
+        require(validPin(pin))
+        return readableDatabase.rawQuery("SELECT days FROM auto_expiry_mode WHERE peer=?",arrayOf(pin))
+            .use{if(it.moveToFirst())it.getInt(0)else 0}
+    }
+
+    fun setAutoExpiryDays(pin:String,days:Int) {
+        require(validPin(pin) && AutoExpiryPolicy.validMode(days))
+        val db=writableDatabase;db.beginTransaction()
+        try {
+            if(days==0)db.delete("auto_expiry_mode","peer=?",arrayOf(pin))
+            else {
+                require(canCommunicate(pin))
+                val updated=db.update("auto_expiry_mode",ContentValues().apply{put("days",days)},"peer=?",arrayOf(pin))
+                if(updated==0)check(db.insertOrThrow("auto_expiry_mode",null,ContentValues().apply{
+                    put("peer",pin);put("days",days)
+                })!=-1L)
+            }
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+
+    private fun queueAutoExpiry(db:SQLiteDatabase,message:Message){
+        val days=autoExpiryDays(message.peer)
+        if(days==0 || !canCommunicate(message.peer))return
+        check(db.insertOrThrow("auto_expiry_queue",null,ContentValues().apply{
+            put("peer",message.peer);put("id",message.id);put("days",days)
+            put("state",AutoExpiryState.WAITING.name)
+        })!=-1L)
+    }
+
+    fun autoExpiryStatus(pin:String,id:String):AutoExpiryStatus? =
+        readableDatabase.rawQuery("SELECT days,state FROM auto_expiry_queue WHERE peer=? AND id=?",arrayOf(pin,id))
+            .use{if(it.moveToFirst())AutoExpiryStatus(it.getInt(0),AutoExpiryPolicy.displayed(AutoExpiryState.valueOf(it.getString(1))))else null}
+
     fun sharedExpiryEnabled(pin:String):Boolean {
         require(validPin(pin))
         return readableDatabase.rawQuery("SELECT 1 FROM shared_expiry_opt_in WHERE peer=?",arrayOf(pin))
@@ -838,6 +876,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             val message=Message(UUID.randomUUID().toString(), peer.pin, kind, bytes, true, false, System.currentTimeMillis())
             insert(message, strict = true)
             scheduleExpiry(db,peer.pin,true,message.id,message.time)
+            queueAutoExpiry(db,message)
             db.setTransactionSuccessful()
             return message
         }finally{db.endTransaction()}
