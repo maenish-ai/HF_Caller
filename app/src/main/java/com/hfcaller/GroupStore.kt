@@ -31,7 +31,21 @@ internal class GroupStore(
     private val localPin: String,
     private val isPaired: (String) -> Boolean,
     name: String = "hfcaller_groups.db"
-) : SQLiteOpenHelper(context, name, null, 2) {
+) : SQLiteOpenHelper(context, name, null, 3) {
+    private val protection=LocalRecordCipher("groups:"+name+":"+localPin)
+    override fun onConfigure(db:SQLiteDatabase){
+        super.onConfigure(db)
+        db.rawQuery("PRAGMA secure_delete=ON",null).use{check(it.moveToFirst() && it.getInt(0)==1)}
+    }
+    override fun onOpen(db:SQLiteDatabase){
+        super.onOpen(db)
+        val exists=db.rawQuery("SELECT EXISTS(SELECT 1 FROM groups) OR EXISTS(SELECT 1 FROM group_text)",null)
+            .use{check(it.moveToFirst());it.getInt(0)!=0}
+        if(exists)protection.requireExistingKey()
+    }
+    private fun envelope(id:String,owner:String,raw:ByteArray)=protection.open(raw,"roster",id,owner)
+    private fun text(id:String,sender:String,messageId:String,raw:ByteArray)=
+        protection.open(raw,"text",id,sender,messageId).toString(Charsets.UTF_8)
     init { require(localPin.matches(Regex("[0-9a-f]{64}"))) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -62,9 +76,33 @@ internal class GroupStore(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
-        require(previous == 1 && current == 2)
-        createDeliveryTables(db)
+        require(previous in 1..2 && current==3)
+        if(previous==1)createDeliveryTables(db)
+        var last=Long.MIN_VALUE
+        while(true){
+            val row=db.rawQuery("SELECT rowid,id,owner,envelope FROM groups WHERE rowid>? ORDER BY rowid LIMIT 1",
+                arrayOf(last.toString())).use{c->
+                if(c.moveToFirst())MigrationRow(c.getLong(0),c.getString(1),c.getString(2),"",c.getBlob(3))else null
+            }?:break
+            check(db.update("groups",ContentValues().apply{
+                put("envelope",protection.seal(row.bytes,"roster",row.id,row.sender))
+            },"rowid=?",arrayOf(row.row.toString()))==1)
+            last=row.row
+        }
+        last=Long.MIN_VALUE
+        while(true){
+            val row=db.rawQuery("SELECT rowid,group_id,sender,message_id,body FROM group_text WHERE rowid>? ORDER BY rowid LIMIT 1",
+                arrayOf(last.toString())).use{c->
+                if(c.moveToFirst())MigrationRow(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4).toByteArray(Charsets.UTF_8))else null
+            }?:break
+            check(db.update("group_text",ContentValues().apply{
+                put("body",protection.seal(row.bytes,"text",row.id,row.sender,row.messageId))
+            },"rowid=?",arrayOf(row.row.toString()))==1)
+            last=row.row
+        }
     }
+
+    private data class MigrationRow(val row:Long,val id:String,val sender:String,val messageId:String,val bytes:ByteArray)
 
     private fun validId(id: String) = UUID.fromString(id).toString() == id
 
@@ -74,7 +112,7 @@ internal class GroupStore(
         db.rawQuery("SELECT owner,envelope,state,required_revision,conflicted FROM groups WHERE id=?",
             arrayOf(id)).use { cursor ->
             if (!cursor.moveToFirst()) null else {
-                val verified = GroupRosterCodec.verify(cursor.getBlob(1), cursor.getString(0))
+                val verified = GroupRosterCodec.verify(envelope(id,cursor.getString(0),cursor.getBlob(1)), cursor.getString(0))
                 check(verified.roster.groupId == id)
                 StoredGroup(verified, GroupLocalState.valueOf(cursor.getString(2)),
                     cursor.getLong(3), cursor.getInt(4) != 0)
@@ -109,7 +147,7 @@ internal class GroupStore(
         val current = active(db,id)
         require(current.verified.roster.ownerPin == localPin)
         db.rawQuery("SELECT envelope FROM groups WHERE id=?",arrayOf(id)).use {
-            require(it.moveToFirst()); it.getBlob(0)
+            require(it.moveToFirst()); envelope(id,localPin,it.getBlob(0))
         }
     }
 
@@ -124,7 +162,7 @@ internal class GroupStore(
             FROM group_text t WHERE t.group_id=? ORDER BY t.created DESC,t.message_id DESC LIMIT 50""", arrayOf(localPin,localPin,id)).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(GroupHistoryText(cursor.getString(0),cursor.getString(1),
-                    cursor.getString(2),cursor.getLong(3),cursor.getInt(4),cursor.getInt(5)))
+                    text(id,cursor.getString(0),cursor.getString(1),cursor.getBlob(2)),cursor.getLong(3),cursor.getInt(4),cursor.getInt(5)))
             }.asReversed()
         }
     }
@@ -145,7 +183,7 @@ internal class GroupStore(
         val values = ContentValues().apply {
             put("id", roster.groupId)
             put("owner", roster.ownerPin)
-            put("envelope", envelope)
+            put("envelope", protection.seal(envelope,"roster",roster.groupId,roster.ownerPin))
             put("state", state.name)
             put("required_revision", requiredRevision)
             put("conflicted", if (conflicted) 1 else 0)
@@ -287,7 +325,7 @@ internal class GroupStore(
         ).use {
             if (!it.moveToFirst()) false else {
                 require(it.getLong(0) == packet.revision &&
-                    MessageDigest.isEqual(it.getBlob(1), digest) && it.getString(2) == packet.text)
+                    MessageDigest.isEqual(it.getBlob(1), digest) && text(packet.groupId,packet.senderPin,packet.messageId,it.getBlob(2)) == packet.text)
                 true
             }
         }
@@ -305,7 +343,7 @@ internal class GroupStore(
             put("message_id", packet.messageId)
             put("revision", packet.revision)
             put("digest", digest)
-            put("body", packet.text)
+            put("body", protection.seal(packet.text.toByteArray(Charsets.UTF_8),"text",packet.groupId,packet.senderPin,packet.messageId))
             put("created", System.currentTimeMillis())
         }) != -1L)
         return true
@@ -362,7 +400,7 @@ internal class GroupStore(
             buildList {
                 while (cursor.moveToNext()) {
                     require(MessageDigest.isEqual(cursor.getBlob(2), current.verified.rosterDigest()))
-                    val packet = GroupTextPacket(id, revision, localPin, recipient, cursor.getString(0), cursor.getString(1))
+                    val packet = GroupTextPacket(id, revision, localPin, recipient, cursor.getString(0), text(id,localPin,cursor.getString(0),cursor.getBlob(1)))
                     add(PendingGroupText(packet.messageId, revision,
                         GroupPacketCodec.encode(packet, current.verified, localPin)))
                 }
@@ -384,7 +422,7 @@ internal class GroupStore(
             arrayOf(id, localPin, messageId, revision.toString(), authenticatedRecipientPin)).use {
             require(it.moveToFirst())
             require(MessageDigest.isEqual(it.getBlob(1), current.verified.rosterDigest()))
-            it.getString(0)
+            text(id,localPin,messageId,it.getBlob(0))
         }
         val frame = GroupPacketCodec.encode(GroupTextPacket(id, revision, localPin,
             authenticatedRecipientPin, messageId, text), current.verified, localPin)

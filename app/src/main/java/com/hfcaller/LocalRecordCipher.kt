@@ -34,6 +34,7 @@ internal class LocalRecordCipher(namespace:String) {
             .setRandomizedEncryptionRequired(true).build())
         generator.generateKey()
     }
+    fun requireExistingKey(){key(false)}
     fun seal(plain:ByteArray,vararg parts:String):ByteArray {
         val cipher=Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE,key(true))

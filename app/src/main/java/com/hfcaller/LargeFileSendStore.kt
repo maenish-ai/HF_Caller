@@ -22,7 +22,13 @@ internal class LargeFileSendStore(
 
     override fun onConfigure(db:SQLiteDatabase){
         super.onConfigure(db)
-        db.execSQL("PRAGMA secure_delete=ON")
+        db.rawQuery("PRAGMA secure_delete=ON",null).use{check(it.moveToFirst() && it.getInt(0)==1)}
+    }
+    override fun onOpen(db:SQLiteDatabase){
+        super.onOpen(db)
+        val exists=db.rawQuery("SELECT EXISTS(SELECT 1 FROM outgoing) OR EXISTS(SELECT 1 FROM outgoing_parts)",null)
+            .use{check(it.moveToFirst());it.getInt(0)!=0}
+        if(exists)protection.requireExistingKey()
     }
     private fun manifestBytes(pin:String,id:String,raw:ByteArray)=protection.open(raw,"manifest",pin,id)
     private fun partBytes(pin:String,id:String,index:Int,raw:ByteArray)=protection.open(raw,"part",pin,id,index.toString())
