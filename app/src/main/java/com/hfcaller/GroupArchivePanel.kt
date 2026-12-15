@@ -38,20 +38,33 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
     var password by remember{mutableStateOf("")}
     var repeatPassword by remember{mutableStateOf("")}
     var status by remember{mutableStateOf("")}
+    val guard=remember{BackupRequestGuard()}
+    DisposableEffect(guard){onDispose{guard.clear()}}
     fun clearPassword(){password="";repeatPassword=""}
-    fun runFile(operation:suspend(CharArray)->Unit,onSuccess:()->Unit){
+    fun cancelRequest(ticket:BackupRequestGuard.Ticket,message:String=""){
+        if(guard.finish(ticket)){clearPassword();busy=false;dialog=false;status=message}
+    }
+    fun runFile(ticket:BackupRequestGuard.Ticket,stage:BackupStage,operation:suspend(CharArray)->Unit,onSuccess:()->Unit){
+        if(guard.current(stage)!==ticket)return
+        if(!BackupRequestGuard.validSecret(ticket.restoring,password,repeatPassword)){
+            cancelRequest(ticket,"أُلغيت العملية لأن عبارة الاسترداد لم تعد متاحة.");return
+        }
+        if(!guard.advance(ticket,stage,BackupStage.RUNNING))return
         val secret=password.toCharArray();clearPassword();dialog=false;busy=true
         scope.launch{
-            try{withContext(Dispatchers.IO){operation(secret)};onSuccess()}
-            catch(cancelled:CancellationException){throw cancelled}
-            catch(_:Exception){status="تعذّرت العملية. تحقق من عبارة الاسترداد وصلاحية الملف والمساحة."}
-            finally{secret.fill('\u0000');busy=false}
+            try{
+                withContext(Dispatchers.IO){operation(secret)}
+                if(guard.current(BackupStage.RUNNING)===ticket)onSuccess()
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){if(guard.current(BackupStage.RUNNING)===ticket)status="تعذّرت العملية. تحقق من عبارة الاسترداد وصلاحية الملف والمساحة."}
+            finally{secret.fill('\u0000');if(guard.finish(ticket))busy=false}
         }
     }
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
+        val ticket=guard.current(BackupStage.SAVE)?:return@rememberLauncherForActivityResult
         val archive=selected
-        if(uri==null){clearPassword();busy=false;dialog=false}
-        else runFile({secret->
+        if(uri==null)cancelRequest(ticket)
+        else runFile(ticket,BackupStage.SAVE,{secret->
             BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{out->
                 BackupCodec.writeStaged(out,secret,5){data->
                     if(liveGroupId!=null)store.writeLiveArchive(data,liveGroupId)
@@ -65,8 +78,9 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
         },{status="تم حفظ سجل المجموعة المشفّر."})
     }
     val open=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
-        if(uri==null){clearPassword();busy=false;dialog=false}
-        else runFile({secret->
+        val ticket=guard.current(BackupStage.LOAD)?:return@rememberLauncherForActivityResult
+        if(uri==null)cancelRequest(ticket)
+        else runFile(ticket,BackupStage.LOAD,{secret->
             requireNotNull(context.contentResolver.openInputStream(uri)).use{input->
                 BackupCodec.readVersioned(input,secret){version,data->
                     require(version==5);store.restoreArchive(data)
@@ -140,10 +154,14 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
                 singleLine=true,visualTransformation=PasswordVisualTransformation())
             if(!restoring)OutlinedTextField(repeatPassword,{repeatPassword=it.take(128)},enabled=!busy,
                 label={Text("تأكيد العبارة")},singleLine=true,visualTransformation=PasswordVisualTransformation())
-        }},confirmButton={Button(enabled=!busy&&password.length>=12&&(restoring||password==repeatPassword),onClick={
-            busy=true;status=""
-            try{if(restoring)open.launch(arrayOf("*/*"))else save.launch("HF_Caller-group-${System.currentTimeMillis()}.hfga")}
-            catch(_:Exception){busy=false;clearPassword();dialog=false;status="تعذّر فتح اختيار الملف."}
+        }},confirmButton={Button(enabled=!busy&&BackupRequestGuard.validSecret(restoring,password,repeatPassword),onClick={
+            val stage=if(restoring)BackupStage.LOAD else BackupStage.SAVE
+            val ticket=guard.begin(restoring,3,stage,password,repeatPassword)
+            if(ticket!=null){
+                busy=true;status=""
+                try{if(ticket.restoring)open.launch(arrayOf("*/*"))else save.launch("HF_Caller-group-${System.currentTimeMillis()}.hfga")}
+                catch(_:Exception){cancelRequest(ticket,"تعذّر فتح اختيار الملف.")}
+            }
         }){Text(if(restoring)"اختيار ملف" else "حفظ ملف")}},
         dismissButton={TextButton(enabled=!busy,onClick={dialog=false;clearPassword()}){Text("إلغاء")}})
 }

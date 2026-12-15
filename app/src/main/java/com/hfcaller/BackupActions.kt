@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,106 +47,111 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
     var mode by remember { mutableIntStateOf(3) }
     var status by remember { mutableStateOf("") }
 
-    fun runBackup(operation: suspend (CharArray) -> Unit) {
-        val secret = password.toCharArray()
-        password = ""
-        repeatPassword = ""
-        visible = false
-        busy = true
-        status = ""
+    val guard=remember{BackupRequestGuard()}
+    DisposableEffect(guard){onDispose{guard.clear()}}
+    fun clearSecret(){password="";repeatPassword=""}
+    fun cancelRequest(ticket:BackupRequestGuard.Ticket,message:String=""){
+        if(guard.finish(ticket)){clearSecret();busy=false;visible=false;status=message}
+    }
+
+    fun runBackup(ticket:BackupRequestGuard.Ticket,stage:BackupStage,operation:suspend(CharArray)->Unit) {
+        if(guard.current(stage)!==ticket)return
+        if(!BackupRequestGuard.validSecret(ticket.restoring,password,repeatPassword)){
+            cancelRequest(ticket,"أُلغيت العملية لأن عبارة الاسترداد لم تعد متاحة.");return
+        }
+        if(!guard.advance(ticket,stage,BackupStage.RUNNING))return
+        val secret=password.toCharArray()
+        clearSecret();visible=false;busy=true;status=""
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { operation(secret) }
-                if (restoring) refresh()
-                status = if (restoring) "تمت استعادة النسخة." else "تم حفظ النسخة المشفّرة."
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                status = if (restoring) "تعذّرت الاستعادة. تحقّق من الحساب ونوع النسخة وعبارة الاسترداد."
-                else "تعذّر حفظ النسخة. جرّب ملفًا محليًا أو اختر نوع بيانات أصغر."
-            } finally {
+                withContext(Dispatchers.IO){operation(secret)}
+                if(guard.current(BackupStage.RUNNING)===ticket){
+                    if(ticket.restoring)refresh()
+                    status=if(ticket.restoring)"تمت استعادة النسخة." else "تم حفظ النسخة المشفّرة."
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){
+                if(guard.current(BackupStage.RUNNING)===ticket)
+                    status=if(ticket.restoring)"تعذّرت الاستعادة. تحقّق من الحساب ونوع النسخة وعبارة الاسترداد."
+                        else "تعذّر حفظ النسخة. جرّب ملفًا محليًا أو اختر نوع بيانات أصغر."
+            }finally{
                 secret.fill('\u0000')
-                busy = false
+                if(guard.finish(ticket))busy=false
             }
         }
     }
 
-    fun drive(token: String?) {
-        if (token.isNullOrBlank()) {
-            status = "تعذّر تفويض Google Drive."
-            busy = false
-            return
+    fun drive(ticket:BackupRequestGuard.Ticket,stage:BackupStage,token:String?) {
+        if(guard.current(stage)!==ticket)return
+        if(token.isNullOrBlank()){
+            cancelRequest(ticket,"تعذّر تفويض Google Drive.");return
         }
-        val restore = restoring
-        val category = mode
-        runBackup { secret ->
-            val driveBackup = DriveBackup(token)
-            if (restore) driveBackup.restore(category) { BackupCodec.readVersioned(it,secret){version,data->
+        runBackup(ticket,stage){secret->
+            val driveBackup=DriveBackup(token)
+            if(ticket.restoring)driveBackup.restore(ticket.category){BackupCodec.readVersioned(it,secret){version,data->
                 when(version){5->store.restoreBackupV5(data,localPin);4->store.restoreBackupV4(data,localPin);3->store.restoreBackupV3(data,localPin);else->store.restoreBackup(data)}
-            } }
-            else {
-                BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{output->
-                    BackupCodec.writeStaged(output,secret,5){store.writeBackupV5(it,category,localPin)}
-                }){length,input->driveBackup.upload(category,length,input)}
-            }
+            }}
+            else BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{output->
+                BackupCodec.writeStaged(output,secret,5){store.writeBackupV5(it,ticket.category,localPin)}
+            }){length,input->driveBackup.upload(ticket.category,length,input)}
         }
     }
 
-    val authorization = Identity.getAuthorizationClient(context)
-    val authorize = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        if (it.resultCode == Activity.RESULT_OK) {
-            val token = runCatching { authorization.getAuthorizationResultFromIntent(it.data).accessToken }.getOrNull()
-            drive(token)
-        } else {
-            busy = false
-            status = "لم يتم ربط حساب Google Drive."
-        }
+    val authorization=Identity.getAuthorizationClient(context)
+    val authorize=rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()){result->
+        val ticket=guard.current(BackupStage.RESOLUTION)?:return@rememberLauncherForActivityResult
+        if(result.resultCode==Activity.RESULT_OK){
+            val token=runCatching{authorization.getAuthorizationResultFromIntent(result.data).accessToken}.getOrNull()
+            drive(ticket,BackupStage.RESOLUTION,token)
+        }else cancelRequest(ticket,"لم يتم ربط حساب Google Drive.")
     }
-    val chooseAccount = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val name = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
-        if (result.resultCode != Activity.RESULT_OK || name.isNullOrBlank()) {
-            busy = false
-        } else {
-            val request = AuthorizationRequest.builder()
-                .setAccount(Account(name, "com.google"))
-                .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.appdata")))
-                .build()
-            authorization.authorize(request)
-                .addOnSuccessListener {
-                    val pending = it.pendingIntent
-                    if (it.hasResolution() && pending != null) {
-                        authorize.launch(IntentSenderRequest.Builder(pending.intentSender).build())
-                    } else drive(it.accessToken)
-                }
-                .addOnFailureListener {
-                    busy = false
-                    status = "تعذّر ربط Drive. يمكنك اختيار ملف من الهاتف."
-                }
-        }
-    }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri == null) busy = false
-        else {
-            val category = mode
-            runBackup { secret ->
-                BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{output->
-                    BackupCodec.writeStaged(output,secret,5){store.writeBackupV5(it,category,localPin)}
-                }){length,input->
-                    // No provider stream is opened until serialization and encryption finish.
-                    requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{output->
-                        check(input.copyTo(output)==length)
+    val chooseAccount=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+        val ticket=guard.current(BackupStage.ACCOUNT)?:return@rememberLauncherForActivityResult
+        val name=result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+        if(result.resultCode!=Activity.RESULT_OK || name.isNullOrBlank())cancelRequest(ticket)
+        else if(guard.advance(ticket,BackupStage.ACCOUNT,BackupStage.AUTHORIZE)){
+            try{
+                val request=AuthorizationRequest.builder().setAccount(Account(name,"com.google"))
+                    .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.appdata"))).build()
+                authorization.authorize(request).addOnSuccessListener{result->
+                    if(guard.current(BackupStage.AUTHORIZE)===ticket){
+                        val pending=result.pendingIntent
+                        if(result.hasResolution()){
+                            if(pending==null)cancelRequest(ticket,"تعذّر تفويض Google Drive.")
+                            else if(guard.advance(ticket,BackupStage.AUTHORIZE,BackupStage.RESOLUTION)){
+                                try{authorize.launch(IntentSenderRequest.Builder(pending.intentSender).build())}
+                                catch(_:Exception){cancelRequest(ticket,"تعذّر فتح التفويض.")}
+                            }
+                        }else drive(ticket,BackupStage.AUTHORIZE,result.accessToken)
                     }
+                }.addOnFailureListener{
+                    if(guard.current(BackupStage.AUTHORIZE)===ticket)
+                        cancelRequest(ticket,"تعذّر ربط Drive. يمكنك اختيار ملف من الهاتف.")
+                }
+            }catch(_:Exception){cancelRequest(ticket,"تعذّر ربط Drive.")}
+        }
+    }
+    val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
+        val ticket=guard.current(BackupStage.SAVE)?:return@rememberLauncherForActivityResult
+        if(uri==null)cancelRequest(ticket)
+        else runBackup(ticket,BackupStage.SAVE){secret->
+            BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{output->
+                BackupCodec.writeStaged(output,secret,5){store.writeBackupV5(it,ticket.category,localPin)}
+            }){length,input->
+                requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{output->
+                    check(input.copyTo(output)==length)
                 }
             }
         }
     }
-    val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) busy = false
-        else runBackup { secret ->
-            requireNotNull(context.contentResolver.openInputStream(uri)).use {
+    val load=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        val ticket=guard.current(BackupStage.LOAD)?:return@rememberLauncherForActivityResult
+        if(uri==null)cancelRequest(ticket)
+        else runBackup(ticket,BackupStage.LOAD){secret->
+            requireNotNull(context.contentResolver.openInputStream(uri)).use{
                 BackupCodec.readVersioned(it,secret){version,data->
-                when(version){5->store.restoreBackupV5(data,localPin);4->store.restoreBackupV4(data,localPin);3->store.restoreBackupV3(data,localPin);else->store.restoreBackup(data)}
-            }
+                    when(version){5->store.restoreBackupV5(data,localPin);4->store.restoreBackupV4(data,localPin);3->store.restoreBackupV3(data,localPin);else->store.restoreBackup(data)}
+                }
             }
         }
     }
@@ -157,7 +163,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
     if (busy) Text("جارٍ تجهيز النسخة أو انتظار التفويض…")
     if (status.isNotBlank()) Text(status)
     if (visible) {
-        val ready = password.length >= 12 && (restoring || repeatPassword == password)
+        val ready = BackupRequestGuard.validSecret(restoring,password,repeatPassword)
         AlertDialog(
             onDismissRequest = { if (!busy) { visible = false; password = ""; repeatPassword = "" } },
             title = { Text(if (restoring) "استعادة نسخة مشفّرة" else "نسخة احتياطية مشفّرة") },
@@ -169,16 +175,16 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(1 to "رسائل", 2 to "صور", 3 to "كل المحادثات الفردية").forEach { (value, title) ->
-                            FilterChip(selected = mode == value, onClick = { mode = value }, label = { Text(title) })
+                            FilterChip(selected = mode == value, enabled=!busy,onClick = { mode = value }, label = { Text(title) })
                         }
                     }
                     OutlinedTextField(
-                        password, { password = it.take(128) },
+                        password, { password = it.take(128) },enabled=!busy,
                         label = { Text("عبارة الاسترداد") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation()
                     )
                     if (!restoring) OutlinedTextField(
-                        repeatPassword, { repeatPassword = it.take(128) },
+                        repeatPassword, { repeatPassword = it.take(128) },enabled=!busy,
                         label = { Text("أعد إدخال العبارة") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation()
                     )
@@ -188,22 +194,26 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
             },
             confirmButton = {
                 Button(enabled = ready && !busy, onClick = {
-                    busy = true
-                    try {
-                        chooseAccount.launch(
-                            AccountManager.newChooseAccountIntent(null, null, arrayOf("com.google"), null, null, null, null)
-                        )
-                    } catch (_: android.content.ActivityNotFoundException) {
-                        busy = false
-                        status = "لا يوجد منتقي حسابات Google على هذا الهاتف."
+                    val ticket=guard.begin(restoring,mode,BackupStage.ACCOUNT,password,repeatPassword)
+                    if(ticket!=null){
+                        busy=true
+                        try{
+                            chooseAccount.launch(AccountManager.newChooseAccountIntent(null,null,arrayOf("com.google"),null,null,null,null))
+                        }catch(_:Exception){cancelRequest(ticket,"تعذّر فتح منتقي حسابات Google.")}
                     }
                 }) { Text("Google Drive") }
             },
             dismissButton = {
                 TextButton(enabled = ready && !busy, onClick = {
-                    busy = true
-                    if (restoring) load.launch(arrayOf("*/*"))
-                    else save.launch("HF_Caller-${System.currentTimeMillis()}.hfc")
+                    val stage=if(restoring)BackupStage.LOAD else BackupStage.SAVE
+                    val ticket=guard.begin(restoring,mode,stage,password,repeatPassword)
+                    if(ticket!=null){
+                        busy=true
+                        try{
+                            if(ticket.restoring)load.launch(arrayOf("*/*"))
+                            else save.launch("HF_Caller-${System.currentTimeMillis()}.hfc")
+                        }catch(_:Exception){cancelRequest(ticket,"تعذّر فتح اختيار الملف.")}
+                    }
                 }) { Text("ملف") }
             }
         )
