@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -30,34 +31,35 @@ internal fun ScreenShareButton(connection:DirectConnection,peer:Peer,enabled:Boo
     var preparing by remember{mutableStateOf(false)}
     var error by remember(peer.pin){mutableStateOf("")}
     val share by connection.screenShare.view.collectAsState()
+    DisposableEffect(peer.pin){onDispose{pending?.let{connection.screenShare.cancelConsent(it.id)}}}
     val consent=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
         val request=pending;pending=null
         if(request!=null){
             if(result.resultCode==Activity.RESULT_OK && result.data!=null && request.pin==peer.pin && enabled){
                 try{ContextCompat.startForegroundService(context,ScreenShareService.intent(context,request,requireNotNull(result.data)))}
-                catch(_:Exception){connection.screenShare.cancelConsent(request.id);error="تعذّر تشغيل مشاركة الشاشة."}
-            }else{connection.screenShare.cancelConsent(request.id);error="لم تُمنح موافقة مشاركة الشاشة."}
+                catch(_:Exception){connection.screenShare.cancelConsent(request.id);error=context.getString(R.string.screen_start_error)}
+            }else{connection.screenShare.cancelConsent(request.id);error=context.getString(R.string.screen_permission_denied)}
         }
     }
-    TextButton(enabled=enabled && share==null && pending==null && !preparing,onClick={review=true}){Text("مشاركة الشاشة")}
+    TextButton(enabled=enabled && share==null && pending==null && !preparing,onClick={review=true}){Text(stringResource(R.string.screen_share))}
     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
-    if(review)AlertDialog(onDismissRequest={review=false},title={Text("مشاركة الشاشة مع "+peer.name+"؟")},
-        text={Text("يطلب Android موافقتك على الشاشة أو التطبيق الذي تختاره، ثم يطلب قبول الهاتف المرتبط. لا يُسجَّل الصوت أو الشاشة ولا تُخزّن الصور. قد تظهر معلومات من تطبيقات أخرى؛ أوقف المشاركة من الإشعار أو التطبيق. تتوقف عند قفل الجهاز أو انتهاء التفويض، وعند إيقاف الاستقبال بالخلفية ومغادرة التطبيق.")},
+    if(review)AlertDialog(onDismissRequest={review=false},title={Text(stringResource(R.string.screen_review,peer.name))},
+        text={Text(stringResource(R.string.screen_review_body))},
         confirmButton={Button(onClick={
             review=false;preparing=true;error=""
             scope.launch{
                 try{
                     val request=withContext(Dispatchers.IO){connection.prepareScreenShare(peer.pin)}
-                    if(request==null){error="مشاركة الشاشة غير متاحة الآن.";return@launch}
+                    if(request==null){error=context.getString(R.string.screen_unavailable);return@launch}
                     pending=request
                     val manager=requireNotNull(context.getSystemService(MediaProjectionManager::class.java))
                     consent.launch(manager.createScreenCaptureIntent())
                 }catch(cancelled:kotlinx.coroutines.CancellationException){pending?.let{connection.screenShare.cancelConsent(it.id)};pending=null;throw cancelled}
-                catch(_:Exception){pending?.let{connection.screenShare.cancelConsent(it.id)};pending=null;error="تعذّر طلب موافقة النظام."}
+                catch(_:Exception){pending?.let{connection.screenShare.cancelConsent(it.id)};pending=null;error=context.getString(R.string.screen_permission_error)}
                 finally{preparing=false}
             }
-        }){Text("طلب موافقة النظام")}},
-        dismissButton={TextButton(onClick={review=false}){Text("إلغاء")}})
+        }){Text(stringResource(R.string.screen_request_permission))}},
+        dismissButton={TextButton(onClick={review=false}){Text(stringResource(R.string.ui_cancel))}})
 }
 
 /** Return true when the accepted inbound share owns the visible viewer. */
@@ -69,16 +71,16 @@ internal fun ScreenShareStatusPanel(connection:DirectConnection):Boolean{
     val frame=current.frame
     if(!lease.outgoing && !current.accepted){
         AlertDialog(onDismissRequest={connection.screenShare.answer(lease,false)},
-            title={Text("طلب عرض شاشة وارد")},
-            text={Text(lease.name+" يطلب مشاركة شاشته معك. لن يتم تشغيل كاميرتك أو مشاركة شاشتك.")},
-            confirmButton={Button(onClick={connection.screenShare.answer(lease,true)}){Text("قبول العرض")}},
-            dismissButton={TextButton(onClick={connection.screenShare.answer(lease,false)}){Text("رفض")}})
+            title={Text(stringResource(R.string.screen_incoming_title))},
+            text={Text(stringResource(R.string.screen_incoming_body,lease.name))},
+            confirmButton={Button(onClick={connection.screenShare.answer(lease,true)}){Text(stringResource(R.string.screen_accept))}},
+            dismissButton={TextButton(onClick={connection.screenShare.answer(lease,false)}){Text(stringResource(R.string.ui_decline))}})
     }else{
         Column{
             Text(if(lease.outgoing) {
-                if(current.accepted)"مشاركة الشاشة مع "+lease.name else "بانتظار قبول "+lease.name
-            }else "شاشة "+lease.name,style=MaterialTheme.typography.titleMedium)
-            TextButton(onClick={connection.screenShare.finish(lease)}){Text("إيقاف مشاركة الشاشة")}
+                if(current.accepted)stringResource(R.string.screen_sharing_with,lease.name) else stringResource(R.string.screen_waiting_for,lease.name)
+            }else stringResource(R.string.screen_viewing,lease.name),style=MaterialTheme.typography.titleMedium)
+            TextButton(onClick={connection.screenShare.finish(lease)}){Text(stringResource(R.string.screen_stop))}
             if(!lease.outgoing && current.accepted){
                 var image by remember(lease,frame){mutableStateOf<Bitmap?>(null)}
                 LaunchedEffect(lease,frame){
@@ -87,8 +89,8 @@ internal fun ScreenShareStatusPanel(connection:DirectConnection):Boolean{
                         if(ScreenCaptureSource.boundedJpeg(bytes))BitmapFactory.decodeByteArray(bytes,0,bytes.size)else null
                     }
                 }
-                if(image==null)Text("بانتظار صورة حديثة من الشاشة.")
-                else Image(requireNotNull(image).asImageBitmap(),"الشاشة المشتركة",Modifier.fillMaxWidth().heightIn(max=480.dp))
+                if(image==null)Text(stringResource(R.string.screen_waiting_frame))
+                else Image(requireNotNull(image).asImageBitmap(),stringResource(R.string.screen_content_description),Modifier.fillMaxWidth().heightIn(max=480.dp))
             }
         }
     }

@@ -336,3 +336,6 @@ Parent `cc3aed84d60dd867d4cf40b597280301b6ec46ce`. Added 27 matching Arabic/Engl
 
 ## Localized video and camera controls
 Parent `7ca2b641c1050f537a25c0bdc5073fe7fdc8dcf4`. Added 17 Arabic/English resources for local and remote labels, camera permission states, quality and lifecycle messaging. Static key/reference and replaced-literal verification passed 34 checks. Android resource compilation and UI/hardware acceptance still pending. Main unchanged.
+
+## Localized screen sharing consent and notification
+Parent `82416d0801ce5c6d369450203f12016ea45c0224`. Added 25 matching Arabic/English resources for permission, recipient review, session status, content description, notification and stop action. Pending consent cancelled when selected peer panel leaves composition. Static resource key/placeholder/reference verification passed 77 checks; Android resource compilation, UI and permission lifecycle pending. Main unchanged.

@@ -75,11 +75,11 @@ class ScreenShareService:Service() {
             stopSelf();return START_NOT_STICKY
         }
         val manager=requireNotNull(getSystemService(NotificationManager::class.java))
-        manager.createNotificationChannel(NotificationChannel(CHANNEL,"مشاركة الشاشة",NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL,getString(R.string.screen_share),NotificationManager.IMPORTANCE_LOW))
         if(!NotificationManagerCompat.from(this).areNotificationsEnabled() ||
             (manager.getNotificationChannel(CHANNEL)?.importance?:NotificationManager.IMPORTANCE_NONE)==NotificationManager.IMPORTANCE_NONE){
             connection.screenShare.cancelConsent(id)
-            connection.status.value="فعّل إشعارات مشاركة الشاشة ليبقى زر الإيقاف ظاهراً."
+            connection.status.value=getString(R.string.screen_notification_required)
             stopSelf();return START_NOT_STICKY
         }
         runningId=id
@@ -88,7 +88,7 @@ class ScreenShareService:Service() {
                 if(Build.VERSION.SDK_INT>=29)ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
         }catch(_:Exception){
             runningId=null;connection.screenShare.cancelConsent(id)
-            connection.status.value="تعذّر تشغيل خدمة مشاركة الشاشة."
+            connection.status.value=getString(R.string.screen_service_error)
             stopSelf();return START_NOT_STICKY
         }
         scope.launch{
@@ -103,7 +103,7 @@ class ScreenShareService:Service() {
                     }
                 }
             }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
-            catch(_:Exception){connection.status.value="تعذّرت مشاركة الشاشة أو انتهت."}
+            catch(_:Exception){connection.status.value=getString(R.string.screen_ended)}
             finally{
                 withContext(NonCancellable+Dispatchers.Main){
                     if(runningId==id){
@@ -123,10 +123,10 @@ class ScreenShareService:Service() {
             action=STOP;data=Uri.parse("hfcaller://screen-share/stop/$id");putExtra(EXTRA_ID,id)
         },PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view)
-            .setContentTitle("HF_Caller · مشاركة الشاشة")
-            .setContentText(if(active)"الشاشة تُرسل عبر الاتصال المباشر." else "بانتظار قبول الطرف الآخر.")
+            .setContentTitle(getString(R.string.screen_notification_title))
+            .setContentText(if(active)getString(R.string.screen_notification_active) else getString(R.string.screen_notification_waiting))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setOngoing(true).setOnlyAlertOnce(true)
-            .setContentIntent(open).addAction(android.R.drawable.ic_menu_close_clear_cancel,"إيقاف",stop).build()
+            .setContentIntent(open).addAction(android.R.drawable.ic_menu_close_clear_cancel,getString(R.string.ui_stop),stop).build()
     }
 
     override fun onDestroy(){
