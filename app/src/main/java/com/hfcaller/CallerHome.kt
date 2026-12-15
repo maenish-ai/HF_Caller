@@ -620,6 +620,18 @@ private fun ChatScreen(
     var pages by remember(peer.pin) { mutableStateOf(emptyList<MessageCursor>()) }
     var loading by remember(peer.pin) { mutableStateOf(true) }
     var historyError by remember(peer.pin) { mutableStateOf(false) }
+    var autoExpiryRows by remember(peer.pin){mutableStateOf(emptyMap<String,AutoExpiryStatus>())}
+    LaunchedEffect(peer.pin,updates,messages){
+        autoExpiryRows=emptyMap()
+        try {
+            autoExpiryRows=withContext(Dispatchers.IO){
+                messages.filter{it.outgoing && !it.historical}.mapNotNull{message->
+                    store.autoExpiryStatus(peer.pin,message.id)?.let{message.id to it}
+                }.toMap()
+            }
+        }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+        catch(_:Exception){autoExpiryRows=emptyMap()}
+    }
     val searching = searchVisible && searchTerm.isNotBlank()
     LaunchedEffect(peer.pin, updates, searching, searchTerm, pages) {
         loading = true
@@ -659,6 +671,7 @@ private fun ChatScreen(
     }
     TextButton(onClick={retentionDialog=true}){Text(if(retention==0)"الحذف المحلي التلقائي: متوقف" else "الحذف المحلي بعد $retention يوم")}
     SharedExpiryConsentControl(peer.pin,store,updates,writable,refresh)
+    AutoExpiryControl(peer.pin,store,updates,writable,refresh)
     if(expiryStatus.isNotEmpty())Text(expiryStatus)
     if(retentionDialog)AlertDialog(onDismissRequest={retentionDialog=false},title={Text("مدة الاحتفاظ المحلي")},
         text={Column{
@@ -743,6 +756,7 @@ private fun ChatScreen(
                 }
                 if(message.historical)Text("سجل مستعاد من هاتف آخر",style=MaterialTheme.typography.labelSmall)
                 else if (message.outgoing) Text(if (message.delivered) "تم التسليم" else "بانتظار التسليم", style = MaterialTheme.typography.labelSmall)
+                autoExpiryRows[message.id]?.takeIf{message.outgoing && !message.historical}?.let{AutoExpiryLabel(it)}
                 val signals=signalRows[message.outgoing to message.id].orEmpty()
                 val reactions=signals.filter{it.second.kind==MessageSignalCodec.REACTION && it.second.value.isNotEmpty()}
                 if(reactions.isNotEmpty())Text(reactions.joinToString(" "){it.second.value})
