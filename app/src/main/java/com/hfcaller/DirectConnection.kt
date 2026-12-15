@@ -146,6 +146,7 @@ internal class DirectConnection(
     val callQuality=MutableStateFlow(CallQuality.UNKNOWN)
     val callSession=MutableStateFlow<String?>(null)
     val videoActive=MutableStateFlow(false)
+    val videoCaptureProfile=MutableStateFlow(VideoCaptureProfile.NORMAL)
     val localVideo=MutableStateFlow<VideoImage?>(null)
     val remoteVideo=MutableStateFlow<VideoImage?>(null)
     private val cameraEnabled=MutableStateFlow(false)
@@ -794,7 +795,7 @@ internal class DirectConnection(
             VideoCallMedia.run(context,socket,scope,
                 {videoForeground && accountEnabled && !closed && !socket.isClosed && authorization.permitted()},
                 {muted.value},{cameraEnabled.value},{cameraFacing.value},{cameraRevision.get()},{cameraEnabled.value=false;cameraRevision.incrementAndGet();localVideo.value=null},
-                {localVideo.value=it},{remoteVideo.value=it},monitor::audioArrived)
+                {localVideo.value=it},{remoteVideo.value=it},monitor::audioArrived,{videoCaptureProfile.value=it})
         } else {
             status.value="مكالمة صوتية نشطة"
             audio(socket,authorization,monitor)
@@ -985,6 +986,7 @@ internal class DirectConnection(
                 audioRoute.value=AudioRouteChoice.DEFAULT
                 activeVideo=false
                 videoActive.value=false
+                videoCaptureProfile.value=VideoCaptureProfile.NORMAL
                 cameraEnabled.value=false
                 localVideo.value=null
                 remoteVideo.value=null

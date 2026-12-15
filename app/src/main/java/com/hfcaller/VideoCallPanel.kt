@@ -20,6 +20,7 @@ internal fun VideoCallPanel(connection:DirectConnection) {
     val remote by connection.remoteVideo.collectAsState()
     val local by connection.localVideo.collectAsState()
     val camera by connection.videoCameraEnabled.collectAsState()
+    val captureProfile by connection.videoCaptureProfile.collectAsState()
     val facing by connection.videoCameraFacing.collectAsState()
     Column {
         VideoPreview(remote,"الطرف الآخر")
@@ -28,9 +29,19 @@ internal fun VideoCallPanel(connection:DirectConnection) {
             TextButton(onClick=connection::toggleVideoCamera){Text(if(camera)"إيقاف الكاميرا" else "تشغيل الكاميرا")}
             TextButton(onClick=connection::switchVideoCamera){Text(if(facing==CameraFacing.FRONT)"الكاميرا الأمامية · تبديل" else "الكاميرا الخلفية · تبديل")}
         }
+        if(camera)VideoQualityLabel(captureProfile)
         Text("تبدأ الكاميرا متوقفة حتى تختار تشغيلها.")
         Text("تنتهي مكالمة الفيديو عند مغادرة التطبيق أو قفله.")
     }
+}
+
+@Composable
+internal fun VideoQualityLabel(profile:VideoCaptureProfile) {
+    Text(when(profile){
+        VideoCaptureProfile.NORMAL->"جودة الإرسال: عادية"
+        VideoCaptureProfile.REDUCED->"جودة الإرسال: مخفّضة"
+        VideoCaptureProfile.MINIMAL->"جودة الإرسال: منخفضة لتخفيف الضغط"
+    },style=MaterialTheme.typography.labelSmall)
 }
 
 @Composable

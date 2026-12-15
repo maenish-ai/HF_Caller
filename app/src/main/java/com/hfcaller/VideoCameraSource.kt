@@ -25,6 +25,7 @@ internal class VideoCameraSource private constructor(
     private val cameraId:String,
     width:Int,height:Int,
     private val rotation:()->Int,
+    private val captureProfile:()->VideoCaptureProfile,
     private val frame:(VideoImage)->Unit,
     private val failed:()->Unit
 ):Closeable {
@@ -43,9 +44,10 @@ internal class VideoCameraSource private constructor(
             val image=runCatching{source.acquireLatestImage()}.getOrNull()?:return@setOnImageAvailableListener
             try {
                 val now=SystemClock.elapsedRealtime()
-                if(!closed && now-lastFrame>=200L) {
+                val profile=captureProfile()
+                if(!closed && now-lastFrame>=profile.intervalMs) {
                     lastFrame=now
-                    val bytes=runCatching{jpeg(image)}.getOrNull()
+                    val bytes=runCatching{jpeg(image,profile.jpegQuality)}.getOrNull()
                     if(bytes!=null && !closed)frame(VideoImage(bytes,rotation()))
                 }
             } finally {image.close()}
@@ -100,7 +102,7 @@ internal class VideoCameraSource private constructor(
 
     companion object {
         @SuppressLint("MissingPermission")
-        fun open(context:Context,facing:CameraFacing,frame:(VideoImage)->Unit,failed:()->Unit):VideoCameraSource {
+        fun open(context:Context,facing:CameraFacing,captureProfile:()->VideoCaptureProfile,frame:(VideoImage)->Unit,failed:()->Unit):VideoCameraSource {
             val manager=requireNotNull(context.getSystemService(CameraManager::class.java))
             val selected=manager.cameraIdList.mapNotNull{id->
                 val c=manager.getCameraCharacteristics(id)
@@ -117,7 +119,7 @@ internal class VideoCameraSource private constructor(
             require(sensor in listOf(0,90,180,270))
             val front=selected.second.get(CameraCharacteristics.LENS_FACING)==CameraCharacteristics.LENS_FACING_FRONT
             return VideoCameraSource(manager,selected.first,selected.third.width,selected.third.height,
-                {CallMediaPolicy.rotation(sensor,displayDegrees(context),front)},frame,failed)
+                {CallMediaPolicy.rotation(sensor,displayDegrees(context),front)},captureProfile,frame,failed)
                 .also { try{it.start()}catch(failure:Exception){it.close();throw failure} }
         }
 
@@ -133,7 +135,7 @@ internal class VideoCameraSource private constructor(
             manager.cameraIdList.any{id->manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING)==CameraCharacteristics.LENS_FACING_FRONT}
         }.getOrDefault(false))CameraFacing.FRONT else CameraFacing.BACK
 
-        private fun jpeg(image:Image):ByteArray? {
+        private fun jpeg(image:Image,quality:Int):ByteArray? {
             val crop=image.cropRect
             require(CallMediaPolicy.validCrop(image.width,image.height,crop.left,crop.top,crop.right,crop.bottom))
             require(image.planes.size==3)
@@ -152,8 +154,16 @@ internal class VideoCameraSource private constructor(
                 nv21[index++]=sample(v,x+crop.left/2,row+crop.top/2);nv21[index++]=sample(u,x+crop.left/2,row+crop.top/2)
             }
             val out=ByteArrayOutputStream()
-            if(!YuvImage(nv21,ImageFormat.NV21,w,h,null).compressToJpeg(Rect(0,0,w,h),55,out))return null
-            return out.toByteArray().takeIf{it.size<=VideoCallProtocol.MAX_JPEG}
+            try {
+                val source=YuvImage(nv21,ImageFormat.NV21,w,h,null)
+                val bounds=Rect(0,0,w,h)
+                if(!source.compressToJpeg(bounds,quality,out))return null
+                if(out.size()>VideoCallProtocol.MAX_JPEG && quality>30) {
+                    out.reset()
+                    if(!source.compressToJpeg(bounds,30,out))return null
+                }
+                return if(out.size()<=VideoCallProtocol.MAX_JPEG)out.toByteArray()else null
+            }finally{nv21.fill(0)}
         }
     }
 }

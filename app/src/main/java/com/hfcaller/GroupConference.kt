@@ -36,7 +36,8 @@ internal class GroupConference(
     private class Link(val socket:SSLSocket) {
         val outgoing=Channel<ByteArray>(3,BufferOverflow.DROP_OLDEST)
         val incoming=Channel<ByteArray>(3,BufferOverflow.DROP_OLDEST)
-        val video=AtomicReference<VideoImage?>(null)
+        val video=AtomicReference<Pair<Long,VideoImage>?>(null)
+        val adaptation=AdaptiveVideoPolicy()
         val cameraOff=AtomicBoolean(false)
         fun close(){outgoing.close();incoming.close();runCatching{socket.close()}}
     }
@@ -46,6 +47,8 @@ internal class GroupConference(
     val remoteVideo=MutableStateFlow<Map<String,VideoImage>>(emptyMap())
     val localVideo=MutableStateFlow<VideoImage?>(null)
     val cameraEnabled=MutableStateFlow(false)
+    val captureProfile=MutableStateFlow(VideoCaptureProfile.NORMAL)
+    private fun currentProfile()=AdaptiveVideoPolicy.conservative(links.values.map{it.adaptation.profile})
     val cameraFacing=MutableStateFlow(VideoCameraSource.defaultFacing(context))
     private val cameraGeneration=AtomicLong(0)
     val running:Boolean get()=!stopped.get()
@@ -75,12 +78,19 @@ internal class GroupConference(
                 try {
                     for(pcm in link.outgoing) {
                         if(!permitted())break
+                        val started=SystemClock.elapsedRealtime()
                         VideoCallProtocol.write(output,CallMediaPacket.Audio(pcm))
                         if(link.cameraOff.getAndSet(false))VideoCallProtocol.write(output,CallMediaPacket.CameraOff)
                         val image=link.video.getAndSet(null)
-                        if(offer.video && cameraEnabled.value && VideoCallMedia.cameraPermitted(context) && image!=null && permitted())
-                            VideoCallProtocol.write(output,CallMediaPacket.Video(image))
+                        var sentVideo=false
+                        if(offer.video && cameraEnabled.value && VideoCallMedia.cameraPermitted(context) &&
+                            image!=null && image.first==cameraGeneration.get() && permitted()){
+                            VideoCallProtocol.write(output,CallMediaPacket.Video(image.second));sentVideo=true
+                        }
                         output.flush()
+                        val before=link.adaptation.profile
+                        link.adaptation.observe((SystemClock.elapsedRealtime()-started).coerceAtLeast(0),sentVideo)
+                        if(link.adaptation.profile!=before)captureProfile.value=currentProfile()
                     }
                 }catch(_:Exception){}finally{link.close()}
             }
@@ -103,6 +113,7 @@ internal class GroupConference(
             connected.update{it-pin}
             remoteVideo.update{it-pin}
             links.remove(pin,link)
+            captureProfile.value=currentProfile()
         }
     }
 
@@ -162,10 +173,10 @@ internal class GroupConference(
                     camera?.close();camera=null;previousCamera=want
                     if(want!=null) {
                         try {
-                            camera=VideoCameraSource.open(context,want,{image->
+                            camera=VideoCameraSource.open(context,want,{currentProfile()},{image->
                                 if(cameraGeneration.get()==token && permitted() && connected.value.isNotEmpty() && cameraEnabled.value && cameraFacing.value==want && VideoCallMedia.cameraPermitted(context)) {
                                     localVideo.value=image
-                                    links.values.forEach{it.video.set(image)}
+                                    links.values.forEach{it.video.set(token to image)}
                                 }
                             },{if(cameraGeneration.get()==token)cameraEnabled.value=false})
                         } catch(_:Exception){cameraEnabled.value=false}
@@ -198,7 +209,7 @@ internal class GroupConference(
         if(stopped.compareAndSet(false,true)){
             cameraEnabled.value=false;clearCameraFrames()
             links.values.forEach{it.close()}
-            connected.value=emptySet();remoteVideo.value=emptyMap();localVideo.value=null
+            connected.value=emptySet();remoteVideo.value=emptyMap();localVideo.value=null;captureProfile.value=VideoCaptureProfile.NORMAL
         }
     }
 }

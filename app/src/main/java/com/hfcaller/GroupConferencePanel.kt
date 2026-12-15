@@ -15,6 +15,7 @@ internal fun GroupConferencePanel(session:GroupConference,peers:List<Peer>,end:(
     val frames by session.remoteVideo.collectAsState()
     val local by session.localVideo.collectAsState()
     val camera by session.cameraEnabled.collectAsState()
+    val captureProfile by session.captureProfile.collectAsState()
     val facing by session.cameraFacing.collectAsState()
     val names=peers.associate{it.pin to it.name}
     Column {
@@ -25,6 +26,7 @@ internal fun GroupConferencePanel(session:GroupConference,peers:List<Peer>,end:(
         if(session.offer.video){
             TextButton(onClick=session::toggleCamera){Text(if(camera)"إيقاف الكاميرا" else "تشغيل الكاميرا")}
             TextButton(onClick=session::switchCamera){Text(if(facing==CameraFacing.FRONT)"الكاميرا الأمامية · تبديل" else "الكاميرا الخلفية · تبديل")}
+            if(camera)VideoQualityLabel(captureProfile)
             Text("تبدأ الكاميرا متوقفة حتى تختار تشغيلها.")
         }
         LazyColumn(Modifier.heightIn(max=450.dp)){
