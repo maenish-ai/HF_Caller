@@ -245,6 +245,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             // Changes affect future messages only. Cancel outstanding local expiry on explicit opt-out.
             if(days==0){
                 db.delete("auto_expiry_mode","peer=?",arrayOf(pin))
+                db.update("auto_expiry_queue",ContentValues().apply{put("state",AutoExpiryState.UNCONFIRMED.name)},
+                    "peer=? AND state='CONFIRMED'",arrayOf(pin))
                 db.delete("message_expiry","peer=?",arrayOf(pin))
             }
             db.setTransactionSuccessful()
@@ -396,6 +398,17 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             updateAutoExpiry(db,pin,request.id,AutoExpiryState.ATTEMPTING,state)
             db.setTransactionSuccessful()
             return state
+        }finally{db.endTransaction()}
+    }
+
+    fun confirmManualExpiry(pin:String,request:SharedExpiryRequest):Boolean {
+        val db=writableDatabase;db.beginTransaction()
+        try {
+            val accepted=applySharedExpiry(pin,true,request)
+            if(accepted)db.update("auto_expiry_queue",ContentValues().apply{put("state",AutoExpiryState.CONFIRMED.name)},
+                "peer=? AND id=? AND days=?",arrayOf(pin,request.id,request.days.toString()))
+            db.setTransactionSuccessful()
+            return accepted
         }finally{db.endTransaction()}
     }
 
