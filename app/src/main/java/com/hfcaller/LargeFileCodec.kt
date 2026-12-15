@@ -141,9 +141,14 @@ internal object LargeFileCodec {
             val index = it.readInt()
             val length = it.readInt()
             require(length == chunkLength(m.size, index) && it.available() == length)
-            val bytes = ByteArray(length).apply(it::readFully)
-            verifyChunk(m, index, bytes)
-            Chunk(index, bytes)
+            val bytes = ExactTransferInput.read(it,length,CHUNK_SIZE)
+            try {
+                verifyChunk(m, index, bytes)
+                Chunk(index, bytes)
+            } catch (failure: Throwable) {
+                bytes.fill(0)
+                throw failure
+            }
         }
     }
 }
