@@ -387,3 +387,6 @@ Parent `00a8cd4963ed0c55ab7d6d56e688c3caf14a654e`. HFB5/HFB6 restored tombstones
 
 ## Exact archive part-set verification
 Parent `6ba0d4594608590bd55e8734e21df9aedfc747c2`. Completed live export rejects extra/missing stored indices before encryption. Historical archive reimport/re-export and plaintext export require exact part count; late mismatch rolls back import. Extra parts in one source/recipient/transfer scope cannot affect another. Actual SQLite fixture passed five assertion statements for scoped counts, extra row, rollback and recovery. Android Keystore/DB regression authored, not executed. Main unchanged.
+
+## Voice note buffer lifetime and stale recorder callbacks
+Parent `e93940818543e92ee80a447cb341fa39dc18e267`. Wipe discarded/finished draft buffers, use independent scoped send copy wiped on success, failure or cancellation, zero raw recording scratch, ignore callbacks from released recorder/player, handle permission launcher failure. Explicit send may still complete once its blocking local DB operation has committed; no retroactive cancellation claim. Actual standalone Kotlin/JVM coroutine fixture `f316cfdec96013fbc21244c3f27fa72f64b5311e` passed 700 assertions. Android microphone/playback lifecycle tests not run. Main unchanged.

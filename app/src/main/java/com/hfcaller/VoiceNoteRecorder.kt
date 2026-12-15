@@ -39,10 +39,10 @@ internal class VoiceNoteRecorder(context: Context, onLimitOrError: () -> Unit) :
             media.setOutputFile(file.fd)
             media.setMaxDuration(VoiceNotePolicy.MAX_DURATION_MS)
             media.setMaxFileSize(AttachmentCodec.MAX_FILE.toLong())
-            media.setOnErrorListener { _, _, _ -> onLimitOrError() }
-            media.setOnInfoListener { _, what, _ ->
-                if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ||
-                    what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) onLimitOrError()
+            media.setOnErrorListener { source, _, _ -> if(recorder===source)onLimitOrError() }
+            media.setOnInfoListener { source, what, _ ->
+                if (recorder===source && (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ||
+                    what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED)) onLimitOrError()
             }
             media.prepare()
             media.start()
@@ -59,7 +59,9 @@ internal class VoiceNoteRecorder(context: Context, onLimitOrError: () -> Unit) :
             val size = file.length()
             require(size in 1L..AttachmentCodec.MAX_FILE.toLong())
             file.seek(0)
-            return VoiceNotePolicy.encode(ByteArray(size.toInt()).apply { file.readFully(this) })
+            val bytes=ByteArray(size.toInt())
+            try{file.readFully(bytes);return VoiceNotePolicy.encode(bytes)}
+            finally{bytes.fill(0)}
         } finally { close() }
     }
 

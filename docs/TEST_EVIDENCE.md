@@ -200,3 +200,5 @@
 - Actual Kotlin/JVM pending-work restore policy: PASS 96 combinations, exact blob `bd8340cf77245b184fe0982e937a1dd749c6532c`; Android transaction integration pending.
 
 - Actual isolated SQLite fixture: PASS five assertion statements for archive part count/scoping/rollback/recovery. Android corruption/reimport/re-export test authored, not executed.
+
+- Actual Kotlin/JVM VoicePayloadScope `f316cfdec96013fbc21244c3f27fa72f64b5311e`: PASS 700 copy/failure/cancellation assertions. Android MediaRecorder/MediaPlayer not run.

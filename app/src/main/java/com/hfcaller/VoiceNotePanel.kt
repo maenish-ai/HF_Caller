@@ -26,6 +26,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -53,10 +54,12 @@ internal fun VoiceNotePanel(send: suspend (ByteArray) -> Unit) {
         recording?.close()
         recording = null
     }
+    fun discardPrepared(){prepared?.fill(0);prepared=null}
     fun finish() {
         val active = recording ?: return
         recording = null
         try {
+            discardPrepared()
             prepared = active.finish()
         } catch (_: Exception) {
             error = context.getString(R.string.voice_finish_error)
@@ -70,14 +73,14 @@ internal fun VoiceNotePanel(send: suspend (ByteArray) -> Unit) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 discardRecording()
-                prepared = null
+                discardPrepared()
             }
         }
         lifecycle?.addObserver(observer)
         onDispose {
             lifecycle?.removeObserver(observer)
             discardRecording()
-            prepared = null
+            discardPrepared()
         }
     }
     LaunchedEffect(recording) {
@@ -100,10 +103,10 @@ internal fun VoiceNotePanel(send: suspend (ByteArray) -> Unit) {
                 TextButton(enabled = !busy, onClick = {
                     val envelope = prepared ?: return@TextButton
                     busy = true
-                    scope.launch {
+                    scope.launch(start=CoroutineStart.UNDISPATCHED) {
                         try {
-                            send(envelope)
-                            prepared = null
+                            VoicePayloadScope.useCopy(envelope,send)
+                            if(prepared===envelope)discardPrepared()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -111,13 +114,14 @@ internal fun VoiceNotePanel(send: suspend (ByteArray) -> Unit) {
                         } finally { busy = false }
                     }
                 }) { Text(context.getString(R.string.voice_send)) }
-                TextButton(enabled = !busy, onClick = { prepared = null }) { Text(context.getString(R.string.voice_delete)) }
+                TextButton(enabled = !busy, onClick = { discardPrepared() }) { Text(context.getString(R.string.voice_delete)) }
             }
         } else {
             TextButton(enabled = lifecycle != null && !busy, onClick = {
                 error = ""
                 if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    permission.launch(Manifest.permission.RECORD_AUDIO)
+                    try{permission.launch(Manifest.permission.RECORD_AUDIO)}
+                    catch(_:Exception){error=context.getString(R.string.voice_permission_required)}
                 } else if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true) {
                     try {
                         recording = VoiceNoteRecorder(context) {
@@ -170,8 +174,13 @@ internal fun VoicePlaybackDialog(attachment: AttachmentCodec.Attachment, close: 
                     } catch (_: Exception) { release(); status = context.getString(R.string.voice_play_error) }
                 } else release()
             }
-            media.setOnCompletionListener { release(); status = context.getString(R.string.voice_finished) }
-            media.setOnErrorListener { _, _, _ -> release(); status = context.getString(R.string.voice_play_error); true }
+            media.setOnCompletionListener {
+                if(player===it){release();status=context.getString(R.string.voice_finished)}
+            }
+            media.setOnErrorListener { failed, _, _ ->
+                if(player===failed){release();status=context.getString(R.string.voice_play_error)}
+                true
+            }
             media.prepareAsync()
         } catch (_: Exception) { release(); status = context.getString(R.string.voice_play_error) }
         onDispose {

@@ -56,3 +56,5 @@ Dedicated pinned mTLS operation; selected peer and one-use OS consent bound in p
 - HFB5/6 import rejects conflicting tombstones/newer mutations targeting live pending local work. No silent deletion or replacement of such queue entries; old formats retain prior semantics. Android transaction regression pending.
 
 - HFLA archive restore/re-export requires exact stored part cardinality in addition to authenticated manifest and every part/whole-file digest. Existing extraneous local rows are rejected, not silently copied or ignored.
+
+- Voice note draft and explicit send copy have separate mutable buffer lifetimes; discarded draft and send scratch are overwritten where controlled, stale released audio callbacks ignored. No promise of full JVM/provider memory erasure.
