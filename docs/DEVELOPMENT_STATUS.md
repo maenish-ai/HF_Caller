@@ -154,3 +154,10 @@ Preserve Android 8/API 26+, JDK 17, compile SDK 35, com.hfcaller, HFC1 pairing, 
 - Next check postmerge main and #33/#36, reconcile #35/#37 after parent verified merge, then staged authenticated group/file socket integration and user-visible workflows; no live content before authorization and protocol checks. Physical phones, independent audit, live SMS/deployment, Drive configuration and signing remain gated.
 
 - PR #33 retargeted to main and marked ready. Trigger exact-head Android checks; #35 remains stacked and must preserve group store v1-to-v2 upgrade.
+
+- Latest PR #33 head `025ef9e7b12b40d3cd5aea200e6cc57a48b477bd`: [Android #113](https://github.com/maenish-ai/HF_Caller/actions/runs/49460116211) in_progress/pending. PR #35 synchronized head `feabf3872b38645f7194d6ddbbb6876d488a2bda`. PR #36 [Android #111](https://github.com/maenish-ai/HF_Caller/actions/runs/49459770730) in_progress/pending; #37 head `1b69b3cabddca7bfcd001fc56ae17e325f0277ed`. Main [Android #112](https://github.com/maenish-ai/HF_Caller/actions/runs/49460017295) in_progress/pending. Combined master-development tree preserves all staged changes, is not yet fully tested, and must not be merged wholesale. Next exact-head CI, reconcile stacked PRs and enable only reviewed authenticated operations. No physical tests or production deployment.
+
+## Resume batch 33 — verified group and large-file codec merges
+- PR #33 [Android #113](https://github.com/maenish-ai/HF_Caller/actions/runs/49460116211) and PR #36 [Android #111](https://github.com/maenish-ai/HF_Caller/actions/runs/49459770730) passed build/unit/lint and emulator; merged `1ab1a5a6ae680a7ea66239eb14ac573a8140ca7a` and `be0a5302f739ad93e4427885a23f0d8f089ecea9`. Main #112 passed. PR #35 reconciled against latest main with checked non-overlapping source changes. Exact-head Android CI required. No live group/large-file transport or physical acceptance.
+
+- Retarget complete; trigger exact-head Android CI on the ready PR before merge.

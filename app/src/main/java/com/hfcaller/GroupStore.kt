@@ -7,6 +7,8 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
 import java.security.MessageDigest
 
+internal data class PendingGroupText(val messageId: String, val revision: Long, val frame: ByteArray)
+
 internal enum class GroupLocalState { PENDING, ACTIVE, REMOVED, DECLINED }
 internal enum class RosterResult { STORED, UNCHANGED, GAP, CONFLICT, STALE }
 
@@ -27,7 +29,7 @@ internal class GroupStore(
     private val localPin: String,
     private val isPaired: (String) -> Boolean,
     name: String = "hfcaller_groups.db"
-) : SQLiteOpenHelper(context, name, null, 1) {
+) : SQLiteOpenHelper(context, name, null, 2) {
     init { require(localPin.matches(Regex("[0-9a-f]{64}"))) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -40,10 +42,26 @@ internal class GroupStore(
             group_id TEXT NOT NULL, revision INTEGER NOT NULL, digest BLOB NOT NULL,
             PRIMARY KEY(group_id,revision)
         )""")
+        createDeliveryTables(db)
+    }
+
+    private fun createDeliveryTables(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE group_text (
+            group_id TEXT NOT NULL, sender TEXT NOT NULL, message_id TEXT NOT NULL,
+            revision INTEGER NOT NULL, digest BLOB NOT NULL, body TEXT NOT NULL,
+            created INTEGER NOT NULL, PRIMARY KEY(group_id,sender,message_id)
+        )""")
+        db.execSQL("""CREATE TABLE group_delivery (
+            group_id TEXT NOT NULL, message_id TEXT NOT NULL, recipient TEXT NOT NULL,
+            delivered INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(group_id,message_id,recipient)
+        )""")
+        db.execSQL("CREATE INDEX group_delivery_pending ON group_delivery(recipient,delivered)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
-        error("Unsupported group database upgrade")
+        require(previous == 1 && current == 2)
+        createDeliveryTables(db)
     }
 
     private fun validId(id: String) = UUID.fromString(id).toString() == id
@@ -198,16 +216,147 @@ internal class GroupStore(
         }
     }
 
+    private fun permits(current: StoredGroup, peer: String, revision: Long): Boolean =
+        current.state == GroupLocalState.ACTIVE && !current.conflicted &&
+            current.requiredRevision == current.verified.roster.revision &&
+            trusted(current.verified.roster.ownerPin) && trusted(peer) &&
+            GroupRosterCodec.permitsTraffic(current.verified, localPin, peer, revision)
+
     /** Fail closed for unknown or stale revisions, unpaired peers, gaps and tombstones. */
     fun permitsTraffic(id: String, senderPin: String, revision: Long): Boolean {
         val current = get(id) ?: return false
-        return current.state == GroupLocalState.ACTIVE && !current.conflicted &&
-            current.requiredRevision == current.verified.roster.revision &&
-            trusted(current.verified.roster.ownerPin) && trusted(senderPin) &&
-            GroupRosterCodec.permitsTraffic(current.verified, localPin, senderPin, revision)
+        return permits(current, senderPin, revision)
+    }
+
+    private fun active(db: SQLiteDatabase, id: String): StoredGroup {
+        require(validId(id))
+        val current = requireNotNull(read(db, id))
+        require(permits(current, localPin, current.verified.roster.revision))
+        return current
+    }
+
+    private fun insertText(db: SQLiteDatabase, packet: GroupTextPacket, digest: ByteArray): Boolean {
+        val args = arrayOf(packet.groupId, packet.senderPin, packet.messageId)
+        val existing = db.rawQuery(
+            "SELECT revision,digest,body FROM group_text WHERE group_id=? AND sender=? AND message_id=?", args
+        ).use {
+            if (!it.moveToFirst()) false else {
+                require(it.getLong(0) == packet.revision &&
+                    MessageDigest.isEqual(it.getBlob(1), digest) && it.getString(2) == packet.text)
+                true
+            }
+        }
+        if (existing) return false
+        val total = db.rawQuery("SELECT count(*) FROM group_text", null).use {
+            check(it.moveToFirst()); it.getInt(0)
+        }
+        val count = db.rawQuery("SELECT count(*) FROM group_text WHERE group_id=?", arrayOf(packet.groupId)).use {
+            check(it.moveToFirst()); it.getInt(0)
+        }
+        require(total < MAX_TEXT_ROWS && count < MAX_TEXT_PER_GROUP) { "Group history limit reached" }
+        check(db.insertOrThrow("group_text", null, ContentValues().apply {
+            put("group_id", packet.groupId)
+            put("sender", packet.senderPin)
+            put("message_id", packet.messageId)
+            put("revision", packet.revision)
+            put("digest", digest)
+            put("body", packet.text)
+            put("created", System.currentTimeMillis())
+        }) != -1L)
+        return true
+    }
+
+    /** Store one local text and its full recipient set atomically. No implicit forwarding. */
+    fun queueText(id: String, text: String): String = transaction { db ->
+        val current = active(db, id)
+        val roster = current.verified.roster
+        val recipients = roster.memberPins.filter { it != localPin }
+        require(recipients.isNotEmpty() && recipients.all { permits(current, it, roster.revision) })
+        val messageId = UUID.randomUUID().toString()
+        val packet = GroupTextPacket(id, roster.revision, localPin, recipients.first(), messageId, text)
+        GroupPacketCodec.encode(packet, current.verified, localPin)
+        check(insertText(db, packet, current.verified.rosterDigest()))
+        for (recipient in recipients) {
+            check(db.insertOrThrow("group_delivery", null, ContentValues().apply {
+                put("group_id", id)
+                put("message_id", messageId)
+                put("recipient", recipient)
+                put("delivered", 0)
+            }) != -1L)
+        }
+        messageId
+    }
+
+    /** A successful return permits a transport ACK only for this authenticated channel.
+     * Duplicate exact current-revision packets are idempotent; conflicting IDs are rejected.
+     */
+    fun receiveText(id: String, frame: ByteArray, authenticatedSenderPin: String): Boolean {
+        require(frame.size in 1..GroupPacketCodec.MAX_PACKET)
+        val input = frame.copyOf()
+        return transaction { db ->
+            val current = active(db, id)
+            require(permits(current, authenticatedSenderPin, current.verified.roster.revision))
+            val packet = GroupPacketCodec.decode(input, current.verified, authenticatedSenderPin, localPin)
+            insertText(db, packet, current.verified.rosterDigest())
+        }
+    }
+
+    /** Only exact current-roster packets are eligible. Old queued revisions remain history,
+     * never silently retargeted to a changed membership. Recheck before any future socket write.
+     */
+    fun pendingText(id: String, recipient: String): List<PendingGroupText> = transaction { db ->
+        val current = active(db, id)
+        val revision = current.verified.roster.revision
+        require(recipient != localPin && permits(current, recipient, revision))
+        db.rawQuery("""SELECT t.message_id,t.body,t.digest FROM group_text t
+            JOIN group_delivery d ON t.group_id=d.group_id AND t.message_id=d.message_id
+            WHERE t.group_id=? AND t.sender=? AND t.revision=? AND d.recipient=? AND d.delivered=0
+            ORDER BY t.created,t.message_id LIMIT 25""",
+            arrayOf(id, localPin, revision.toString(), recipient)).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    require(MessageDigest.isEqual(cursor.getBlob(2), current.verified.rosterDigest()))
+                    val packet = GroupTextPacket(id, revision, localPin, recipient, cursor.getString(0), cursor.getString(1))
+                    add(PendingGroupText(packet.messageId, revision,
+                        GroupPacketCodec.encode(packet, current.verified, localPin)))
+                }
+            }
+        }
+    }
+
+    /** Transport must supply the certificate pin of the recipient that actually ACKed the frame.
+     * An ACK from another member cannot change this member's delivery row.
+     */
+    fun acknowledgeText(id: String, messageId: String, revision: Long, frameDigest: ByteArray,
+                        authenticatedRecipientPin: String) = transaction { db ->
+        require(validId(messageId) && frameDigest.size == 32)
+        val current = active(db, id)
+        require(authenticatedRecipientPin != localPin && permits(current, authenticatedRecipientPin, revision))
+        val text = db.rawQuery("""SELECT t.body,t.digest FROM group_text t JOIN group_delivery d
+            ON t.group_id=d.group_id AND t.message_id=d.message_id
+            WHERE t.group_id=? AND t.sender=? AND t.message_id=? AND t.revision=? AND d.recipient=?""",
+            arrayOf(id, localPin, messageId, revision.toString(), authenticatedRecipientPin)).use {
+            require(it.moveToFirst())
+            require(MessageDigest.isEqual(it.getBlob(1), current.verified.rosterDigest()))
+            it.getString(0)
+        }
+        val frame = GroupPacketCodec.encode(GroupTextPacket(id, revision, localPin,
+            authenticatedRecipientPin, messageId, text), current.verified, localPin)
+        require(MessageDigest.isEqual(frameDigest, MessageDigest.getInstance("SHA-256").digest(frame)))
+        check(db.update("group_delivery", ContentValues().apply { put("delivered", 1) },
+            "group_id=? AND message_id=? AND recipient=?", arrayOf(id, messageId, authenticatedRecipientPin)) == 1)
+    }
+
+    fun deliveryCounts(id: String, messageId: String): Pair<Int, Int> {
+        require(validId(id) && validId(messageId))
+        return readableDatabase.rawQuery(
+            "SELECT count(*),coalesce(sum(delivered),0) FROM group_delivery WHERE group_id=? AND message_id=?",
+            arrayOf(id, messageId)).use { check(it.moveToFirst()); it.getInt(1) to it.getInt(0) }
     }
 
     companion object {
+        const val MAX_TEXT_ROWS = 2048
+        const val MAX_TEXT_PER_GROUP = 256
         const val MAX_GROUPS = 128 // includes retained tombstones; no silent eviction
         const val MAX_GAP_WITNESSES = 16 // overflow suspends group for reviewed recovery
     }
