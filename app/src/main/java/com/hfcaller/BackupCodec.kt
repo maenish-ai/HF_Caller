@@ -19,6 +19,7 @@ internal object BackupCodec {
     private const val MAGIC_V2 = 0x48464232
     private const val MAGIC_V3 = 0x48464233
     private const val MAGIC_V4 = 0x48464234
+    private const val MAGIC_V5 = 0x48464235
     private const val ITERATIONS = 600_000
     private const val SALT_BYTES = 16
     private const val NONCE_BYTES = 12
@@ -27,12 +28,12 @@ internal object BackupCodec {
         write(destination, password, 1, records)
 
     fun write(destination: OutputStream, password: CharArray, formatVersion: Int, records: (DataOutputStream) -> Unit) {
-        require(formatVersion in 1..4)
+        require(formatVersion in 1..5)
         val random = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
         val data = LimitedBuffer(MAX_BYTES)
-        val magic = when (formatVersion) { 1 -> MAGIC; 2 -> MAGIC_V2; 3 -> MAGIC_V3; else -> MAGIC_V4 }
+        val magic = when (formatVersion) { 1 -> MAGIC; 2 -> MAGIC_V2; 3 -> MAGIC_V3; 4 -> MAGIC_V4; else -> MAGIC_V5 }
         val encrypted = try {
             DataOutputStream(data).use(records)
             data.finish(cipher(Cipher.ENCRYPT_MODE, password, salt, nonce, magic))
@@ -53,13 +54,16 @@ internal object BackupCodec {
 
     /** Only for a private stage that will be discarded on any failure. Same HFB4 envelope,
      * PBKDF2 and GCM AAD; no full plaintext/ciphertext backup-sized buffers in the writer. */
-    fun writeStaged(destination: OutputStream, password: CharArray, records: (DataOutputStream) -> Unit) {
+    fun writeStaged(destination: OutputStream, password: CharArray, formatVersion:Int=4,
+                    records: (DataOutputStream) -> Unit) {
+        require(formatVersion in 4..5)
+        val magic=if(formatVersion==4)MAGIC_V4 else MAGIC_V5
         val random=SecureRandom()
         val salt=ByteArray(SALT_BYTES).also(random::nextBytes)
         val nonce=ByteArray(NONCE_BYTES).also(random::nextBytes)
-        val encryption=cipher(Cipher.ENCRYPT_MODE,password,salt,nonce,MAGIC_V4)
+        val encryption=cipher(Cipher.ENCRYPT_MODE,password,salt,nonce,magic)
         val output=DataOutputStream(destination)
-        output.writeInt(MAGIC_V4);output.write(salt);output.write(nonce)
+        output.writeInt(magic);output.write(salt);output.write(nonce)
         BackupStreamWriter.write(output,encryption,MAX_BYTES.toLong(),records)
     }
 
@@ -69,7 +73,7 @@ internal object BackupCodec {
     fun readVersioned(source: InputStream, password: CharArray, records: (Int, DataInputStream) -> Unit) {
         DataInputStream(source).use {
             val magic = it.readInt()
-            require(magic in setOf(MAGIC, MAGIC_V2, MAGIC_V3, MAGIC_V4))
+            require(magic in setOf(MAGIC, MAGIC_V2, MAGIC_V3, MAGIC_V4, MAGIC_V5))
             val salt = ByteArray(SALT_BYTES).apply(it::readFully)
             val nonce = ByteArray(NONCE_BYTES).apply(it::readFully)
             val buffer = LimitedBuffer(MAX_BYTES + 16)
@@ -82,7 +86,7 @@ internal object BackupCodec {
             try {
                 // Never pass bytes to a record parser until GCM authentication succeeds.
                 DataInputStream(ByteArrayInputStream(plain)).use { data ->
-                    records(when (magic) { MAGIC -> 1; MAGIC_V2 -> 2; MAGIC_V3 -> 3; else -> 4 }, data)
+                    records(when (magic) { MAGIC -> 1; MAGIC_V2 -> 2; MAGIC_V3 -> 3; MAGIC_V4 -> 4; else -> 5 }, data)
                 }
             } finally {
                 plain.fill(0)

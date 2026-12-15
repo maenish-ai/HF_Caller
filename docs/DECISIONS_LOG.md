@@ -59,3 +59,6 @@ When authenticated owner-signed revisions are missing, preserve the highest rece
 
 ## ADR — HFB4 local metadata merge
 Add a bounded authenticated extension to full archives only. Preserve old-format readers and writers. HFB4 does not create peer trust; different-identity imports are historical only. Preserve current drafts and pins, preserve local organization, merge block/mute restrictively, never import opt-in outbound privacy controls. Do not evict current call history. Group, large-file, signal and retention backup and streaming require further implementation.
+
+## ADR — HFB5 expiry and acknowledged signals
+Preserve existing absolute message deadlines, never extend a known earlier deadline or infer an outgoing ACK time, never import future-message retention preferences. Apply due eligible deletion before restore commit. Restore nonpending message signals only for exact device identity and existing originals, preserving local state and never requeueing controls. Separate envelope/version from HFB4; preserve prior readers/writers.

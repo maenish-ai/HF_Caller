@@ -81,11 +81,11 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
         runBackup { secret ->
             val driveBackup = DriveBackup(token)
             if (restore) driveBackup.restore(category) { BackupCodec.readVersioned(it,secret){version,data->
-                when(version){4->store.restoreBackupV4(data,localPin);3->store.restoreBackupV3(data,localPin);else->store.restoreBackup(data)}
+                when(version){5->store.restoreBackupV5(data,localPin);4->store.restoreBackupV4(data,localPin);3->store.restoreBackupV3(data,localPin);else->store.restoreBackup(data)}
             } }
             else {
                 BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{output->
-                    BackupCodec.writeStaged(output,secret){store.writeBackupV4(it,category,localPin)}
+                    BackupCodec.writeStaged(output,secret,5){store.writeBackupV5(it,category,localPin)}
                 }){length,input->driveBackup.upload(category,length,input)}
             }
         }
@@ -129,7 +129,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
             val category = mode
             runBackup { secret ->
                 BackupExport.staged(context.cacheDir,BackupCodec.MAX_ENCRYPTED_BYTES.toLong(),{output->
-                    BackupCodec.writeStaged(output,secret){store.writeBackupV4(it,category,localPin)}
+                    BackupCodec.writeStaged(output,secret,5){store.writeBackupV5(it,category,localPin)}
                 }){length,input->
                     // No provider stream is opened until serialization and encryption finish.
                     requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{output->
@@ -144,7 +144,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
         else runBackup { secret ->
             requireNotNull(context.contentResolver.openInputStream(uri)).use {
                 BackupCodec.readVersioned(it,secret){version,data->
-                when(version){4->store.restoreBackupV4(data,localPin);3->store.restoreBackupV3(data,localPin);else->store.restoreBackup(data)}
+                when(version){5->store.restoreBackupV5(data,localPin);4->store.restoreBackupV4(data,localPin);3->store.restoreBackupV3(data,localPin);else->store.restoreBackup(data)}
             }
             }
         }
@@ -164,8 +164,8 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (restoring) "في Drive اختر الحساب ونوع النسخة نفسها. النسخة v4 لا تعيد الربط تلقائياً؛ النسخ الأقدم تحتفظ بسلوك الاستعادة القديم."
-                        else "نسخة v4 تحفظ المحادثات الفردية وتعديلات النص والحذف. النسخة الكاملة تشمل المسودات وإعدادات التنظيم والكتم والحظر والتثبيت وسجل المكالمات. على هوية أخرى تُستعاد المحادثات وسجل المكالمات فقط. لا تشمل المجموعات أو مخزن الملفات الكبيرة أو إعدادات إرسال إيصالات القراءة والكتابة أو مؤقتات الحذف."
+                        if (restoring) "في Drive اختر الحساب ونوع النسخة نفسها. النسختان v4 وv5 لا تعيدان الربط تلقائياً؛ النسخ الأقدم تحتفظ بسلوك الاستعادة القديم."
+                        else "نسخة v5 تحفظ المحادثات الفردية وتعديلات النص والحذف ومواعيد الحذف المحلي القائمة. النسخة الكاملة تشمل المسودات والتنظيم والكتم والحظر والتثبيت وسجل المكالمات والردود والتفاعلات والإيصالات المحفوظة غير المعلّقة. على هوية أخرى تُستعاد المحادثات كسجل وسجل المكالمات والمواعيد القائمة فقط. لا تشمل المجموعات أو مخزن الملفات الكبيرة ولا تُفعّل إعدادات الإرسال أو الحذف للمحادثات المستقبلية."
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(1 to "رسائل", 2 to "صور", 3 to "كل المحادثات الفردية").forEach { (value, title) ->

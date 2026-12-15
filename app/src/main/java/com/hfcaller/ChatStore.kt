@@ -229,7 +229,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             val count=db.rawQuery("SELECT count(*) FROM deleted_messages",null).use{check(it.moveToFirst());it.getInt(0)}
             val limit=(10000-count).coerceIn(0,25)
             if(limit==0){db.setTransactionSuccessful();return 0}
-            val due=query("""WHERE delivered=1 AND EXISTS(SELECT 1 FROM message_expiry e WHERE
+            val due=query("""WHERE (delivered=1 OR EXISTS(SELECT 1 FROM historical_messages h WHERE
+                h.peer=messages.peer AND h.id=messages.id AND h.outgoing=messages.outgoing)) AND EXISTS(SELECT 1 FROM message_expiry e WHERE
                 e.peer=messages.peer AND e.id=messages.id AND e.outgoing=messages.outgoing AND e.expires>0
                 AND e.expires<=CAST(? AS INTEGER)) AND NOT EXISTS(SELECT 1 FROM message_mutations m WHERE
                 m.peer=messages.peer AND m.id=messages.id AND m.outgoing=messages.outgoing AND m.pending=1)
@@ -914,12 +915,15 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
      * A different device imports history without reactivating old peer trust or pending transmissions.
      */
     fun writeBackupV3(output:java.io.DataOutputStream,mode:Int,localPin:String)=
-        writeBackupInternal(output,mode,localPin,false)
+        writeBackupInternal(output,mode,localPin,3)
 
     fun writeBackupV4(output:java.io.DataOutputStream,mode:Int,localPin:String)=
-        writeBackupInternal(output,mode,localPin,true)
+        writeBackupInternal(output,mode,localPin,4)
 
-    private fun writeBackupInternal(output:java.io.DataOutputStream,mode:Int,localPin:String,withMetadata:Boolean){
+    fun writeBackupV5(output:java.io.DataOutputStream,mode:Int,localPin:String)=
+        writeBackupInternal(output,mode,localPin,5)
+
+    private fun writeBackupInternal(output:java.io.DataOutputStream,mode:Int,localPin:String,version:Int){
         require(mode in 1..3 && validPin(localPin))
         val db=readableDatabase;db.beginTransaction()
         try{
@@ -955,16 +959,19 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 }
             }
             output.writeByte(0)
-            if(withMetadata)writeMetadata(db,output,mode==3)
+            if(version>=4)writeMetadata(db,output,mode,version,localPin)
             db.setTransactionSuccessful()
         }finally{db.endTransaction()}
     }
 
-    fun restoreBackupV3(input:java.io.DataInputStream,localPin:String)=restoreBackupInternal(input,localPin,false)
+    fun restoreBackupV3(input:java.io.DataInputStream,localPin:String)=restoreBackupInternal(input,localPin,3)
 
-    fun restoreBackupV4(input:java.io.DataInputStream,localPin:String)=restoreBackupInternal(input,localPin,true)
+    fun restoreBackupV4(input:java.io.DataInputStream,localPin:String)=restoreBackupInternal(input,localPin,4)
 
-    private fun restoreBackupInternal(input:java.io.DataInputStream,localPin:String,withMetadata:Boolean){
+    fun restoreBackupV5(input:java.io.DataInputStream,localPin:String)=restoreBackupInternal(input,localPin,5)
+
+    private fun restoreBackupInternal(input:java.io.DataInputStream,localPin:String,version:Int){
+        val withMetadata=version>=4
         require(validPin(localPin))
         val source=input.readUTF();require(validPin(source))
         val sameIdentity=source==localPin
@@ -1079,16 +1086,16 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                     }
                 }
             }
-            if(withMetadata)BackupMetadataCodec.read(input,mode==3){restoreMetadata(db,it,sameIdentity)}
+            if(withMetadata)BackupMetadataCodec.read(input,mode==3,version,source){restoreMetadata(db,it,sameIdentity,localPin)}
             else require(input.read()==-1)
             db.setTransactionSuccessful()
         }finally{db.endTransaction()}
     }
 
     /** Full HFB4 exports include local organization and history; category exports omit metadata. */
-    private fun writeMetadata(db:SQLiteDatabase,output:java.io.DataOutputStream,full:Boolean) {
-        BackupMetadataCodec.start(output)
-        if(full) {
+    private fun writeMetadata(db:SQLiteDatabase,output:java.io.DataOutputStream,mode:Int,version:Int,localPin:String) {
+        BackupMetadataCodec.start(output,version)
+        if(mode==3) {
             db.rawQuery("""SELECT p.peer,coalesce(s.pinned,0),coalesce(s.archived,0),coalesce(s.blocked,0),
                 EXISTS(SELECT 1 FROM muted_chats m WHERE m.peer=p.peer)
                 FROM (SELECT peer FROM conversation_state UNION SELECT peer FROM muted_chats) p
@@ -1119,12 +1126,32 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                     cursor.getLong(5),cursor.getLong(6)))
             }
         }
+        if(version>=5) {
+            db.rawQuery("""SELECT e.peer,e.id,e.outgoing,e.ttl,e.expires FROM message_expiry e
+                JOIN messages m ON m.peer=e.peer AND m.id=e.id AND m.outgoing=e.outgoing
+                WHERE m.kind=? OR CAST(? AS INTEGER)=3 ORDER BY e.peer,e.outgoing,e.id""",
+                arrayOf(mode.toString(),mode.toString())).use{cursor->
+                while(cursor.moveToNext())BackupMetadataCodec.write(output,BackupMetadata.Expiry(
+                    cursor.getString(0),cursor.getString(1),cursor.getInt(2)!=0,
+                    BackupExpiry(cursor.getInt(3),cursor.getLong(4))),version,localPin)
+            }
+            if(mode==3)db.rawQuery("""SELECT s.peer,s.actor,s.id,s.author,s.kind,s.revision,s.value FROM message_signals s
+                JOIN messages m ON m.peer=s.peer AND m.id=s.id AND
+                    m.outgoing=CASE WHEN s.author=? THEN 1 ELSE 0 END
+                WHERE s.pending=0 AND (s.actor=? OR s.actor=s.peer) AND (s.author=? OR s.author=s.peer)
+                AND NOT EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=m.peer AND h.id=m.id AND h.outgoing=m.outgoing)
+                ORDER BY s.peer,s.id,s.author,s.actor,s.kind""",arrayOf(localPin,localPin,localPin)).use{cursor->
+                while(cursor.moveToNext())BackupMetadataCodec.write(output,BackupMetadata.Signal(
+                    cursor.getString(0),cursor.getString(1),MessageSignal(cursor.getString(2),cursor.getString(3),
+                        cursor.getInt(4),cursor.getLong(5),cursor.getString(6))),version,localPin)
+            }
+        }
         BackupMetadataCodec.end(output)
     }
 
     /** Import inside the same message transaction. Never overwrite current drafts/pins, unblock,
      * enable outbound privacy opt-ins or evict current call history to make room for old records. */
-    private fun restoreMetadata(db:SQLiteDatabase,record:BackupMetadata,sameIdentity:Boolean) {
+    private fun restoreMetadata(db:SQLiteDatabase,record:BackupMetadata,sameIdentity:Boolean,localPin:String) {
         when(record) {
             is BackupMetadata.Conversation -> if(sameIdentity) {
                 db.insertWithOnConflict("conversation_state",null,ContentValues().apply{
@@ -1156,6 +1183,34 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                     put("id",record.id);put("peer",record.peer);put("outgoing",if(record.outgoing)1 else 0)
                     put("kind",record.kind);put("outcome",record.outcome);put("started",record.started);put("duration",record.duration)
                 },SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            is BackupMetadata.Expiry -> {
+                val args=arrayOf(record.peer,if(record.outgoing)"1" else "0",record.id)
+                val message=query("WHERE peer=? AND outgoing=? AND id=?",args).singleOrNull()
+                if(message!=null){
+                    val existing=db.rawQuery("SELECT ttl,expires FROM message_expiry WHERE peer=? AND outgoing=? AND id=?",args)
+                        .use{if(it.moveToFirst())BackupExpiry(it.getInt(0),it.getLong(1))else null}
+                    val merged=BackupExpiryPolicy.merge(existing,record.expiry,record.outgoing,message.delivered,message.historical)
+                    if(merged!=null){
+                        if(BackupExpiryPolicy.due(merged,System.currentTimeMillis(),message.delivered,message.historical,message.mutationPending)){
+                            deleteLocal(message)
+                        }else if(merged!=existing)check(db.insertWithOnConflict("message_expiry",null,ContentValues().apply{
+                            put("peer",record.peer);put("outgoing",if(record.outgoing)1 else 0);put("id",record.id)
+                            put("ttl",merged.days);put("expires",merged.expires)
+                        },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
+                    }
+                }
+            }
+            is BackupMetadata.Signal -> if(sameIdentity){
+                val s=record.signal
+                val outgoing=s.author==localPin
+                if(hasOriginal(db,record.peer,s.id,outgoing) && !isHistorical(db,record.peer,outgoing,s.id)){
+                    val args=signalArgs(record.peer,s,record.actor)
+                    val exists=db.rawQuery("SELECT 1 FROM message_signals WHERE peer=? AND id=? AND author=? AND actor=? AND kind=?",args)
+                        .use{it.moveToFirst()}
+                    // Existing local state wins, including a pending reaction/read receipt.
+                    if(!exists)saveSignal(db,record.peer,record.actor,s,false)
+                }
             }
         }
     }

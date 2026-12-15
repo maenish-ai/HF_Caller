@@ -126,3 +126,5 @@
 - Actual local kotlinc/JVM run: BackupExport blob `38b7abe163fe696193eed40da339b3635b6cd76e`, 30 assertions passed (bounds, producer failure before publish, cleanup after failures and success). Android SAF and Drive OAuth not executed.
 
 - Local actual Kotlin/JVM BackupStreamWriter blob `10f355bbc49af32c59d136f79b16ea3c5befd459`: 64 assertions passed, exact 24 MiB, varied chunking, byte-for-byte equivalence to one-shot AES-GCM with fixed test key/nonce/AAD, decrypt, failed producer/overflow. Integrated HFB4 JUnit test authored, not yet executed; Android/provider/OAuth pending.
+
+- Actual integrated HFB4 JVM staging/crypto: PASS 29 assertions, BackupCodec `f86d22394e09bc61fac3fb162a3efade55220b4e`, writer `10f355bbc49af32c59d136f79b16ea3c5befd459`, export `38b7abe163fe696193eed40da339b3635b6cd76e` all read-back matched. HFB5 BackupExpiryPolicy `53d8b779228219920a73ffd89d097dcc998ed2c2` PASS 352 generated policy combinations. HFB5 integration and Android regression authored only at this checkpoint.
