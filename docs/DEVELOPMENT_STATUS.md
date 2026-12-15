@@ -159,3 +159,5 @@ Preserve Android 8/API 26+, JDK 17, compile SDK 35, com.hfcaller, HFC1 pairing, 
 
 ## Resume batch 33 — verified group and large-file codec merges
 - PR #33 [Android #113](https://github.com/maenish-ai/HF_Caller/actions/runs/49460116211) and PR #36 [Android #111](https://github.com/maenish-ai/HF_Caller/actions/runs/49459770730) passed build/unit/lint and emulator; merged `1ab1a5a6ae680a7ea66239eb14ac573a8140ca7a` and `be0a5302f739ad93e4427885a23f0d8f089ecea9`. Main #112 passed. PR #35 reconciled against latest main with checked non-overlapping source changes. Exact-head Android CI required. No live group/large-file transport or physical acceptance.
+
+- Retarget complete; trigger exact-head Android CI on the ready PR before merge.
