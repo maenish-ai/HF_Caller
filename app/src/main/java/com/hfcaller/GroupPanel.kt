@@ -27,6 +27,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
     var busy by remember { mutableStateOf(false) }
     var version by remember { mutableStateOf(0) }
     var create by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<VerifiedGroupRoster?>(null) }
     var importing by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var members by remember { mutableStateOf(setOf<String>()) }
@@ -62,7 +63,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
     if (status.isNotBlank()) Text(status,color=MaterialTheme.colorScheme.error)
     if (current == null) {
         Row {
-            TextButton(enabled=!busy,onClick={ title=""; members=emptySet(); create=true }) { Text("إنشاء") }
+            TextButton(enabled=!busy,onClick={ title=""; members=emptySet(); editing=null; create=true }) { Text("إنشاء") }
             TextButton(enabled=!busy,onClick={ code=""; owner=null; importing=true }) { Text("استيراد دعوة") }
         }
         Text("يتطلب إرسال الرسائل أن تكون جميع هواتف الأعضاء مرتبطة ببعضها. شارك الدعوة عبر وسيلة موثوقة.")
@@ -94,17 +95,26 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
             }
         }
         if (current.state == GroupLocalState.ACTIVE && ready) {
-            if (roster.ownerPin==identity.pin) TextButton(enabled=!busy,onClick={
+            if (roster.ownerPin==identity.pin) {
+                TextButton(enabled=!busy,onClick={
+                    title=roster.title
+                    members=roster.memberPins.filter { it!=identity.pin }.toSet()
+                    editing=current.verified; create=true
+                }) { Text("تعديل الأعضاء") }
+                TextButton(enabled=!busy,onClick={
                 action {
                     val invitation=withContext(Dispatchers.IO) { GroupInvitationCode.encode(store.ownedInvitation(roster.groupId)) }
                     share(invitation)
                 }
-            }) { Text("مشاركة الدعوة الموقّعة") }
+                }) { Text("مشاركة الدعوة الموقّعة") }
+            }
             LazyColumn(Modifier.heightIn(max=230.dp)) {
                 items(history,key={ it.sender+":"+it.id }) { m ->
                     Column {
                         Text(if(m.sender==identity.pin) "أنت" else peerNames[m.sender] ?: "عضو",style=MaterialTheme.typography.labelSmall)
                         Text(m.body)
+                        if(m.sender==identity.pin) Text("تم التسليم ${m.delivered}/${m.recipients}",
+                            style=MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -122,9 +132,11 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
             }
         }
     }
-    if (create) AlertDialog(onDismissRequest={if(!busy)create=false},title={Text("إنشاء مجموعة خاصة")},
+    if (create) AlertDialog(onDismissRequest={if(!busy)create=false},
+        title={Text(if(editing==null) "إنشاء مجموعة خاصة" else "تعديل المجموعة")},
         text={
             Column {
+                if(editing!=null) Text("شارك الإصدار الجديد يدوياً مع الأعضاء الحاليين والسابقين. لا تصل الإزالة فوراً للأجهزة غير المتصلة.")
                 OutlinedTextField(title,{title=it.take(80)},label={Text("اسم المجموعة")})
                 LazyColumn(Modifier.heightIn(max=200.dp)) {
                     items(peers,key={it.pin}) { peer ->
@@ -141,17 +153,21 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                 }
             }
         },confirmButton={
-            Button(enabled=!busy && title.isNotBlank() && members.isNotEmpty(),onClick={
+            Button(enabled=!busy && title.isNotBlank() && (members.isNotEmpty() || editing!=null),onClick={
                 val name=title.trim(); val pins=(members+identity.pin).sorted()
+                val reviewed=editing
                 action {
                     val id=withContext(Dispatchers.IO) {
-                        val roster=GroupRoster(UUID.randomUUID().toString(),1,name,identity.pin,identity.registrationPublicKey(),pins)
-                        store.createOwned(identity.signGroupRoster(roster))
+                        val roster=GroupRoster(reviewed?.roster?.groupId ?: UUID.randomUUID().toString(),
+                            (reviewed?.roster?.revision ?: 0L)+1L,name,identity.pin,identity.registrationPublicKey(),pins)
+                        val signed=identity.signGroupRoster(roster)
+                        if(reviewed==null) store.createOwned(signed)
+                        else store.changeOwned(reviewed,signed)
                         roster.groupId
                     }
-                    create=false; selected=id
+                    create=false; editing=null; selected=id
                 }
-            }) { Text("إنشاء") }
+            }) { Text(if(editing==null) "إنشاء" else "حفظ التعديل") }
         },dismissButton={TextButton(enabled=!busy,onClick={create=false}){Text("إلغاء")}})
     if (importing) AlertDialog(onDismissRequest={if(!busy)importing=false},title={Text("دعوة أو تحديث مجموعة")},
         text={

@@ -183,9 +183,10 @@ internal class DirectConnection(
                     if (closed) break
                     try {
                         // Bound one action; no unbounded loop or cross-peer fallback.
-                        repeat(25) {
-                            val current = store.peers().firstOrNull { it.pin == recipient } ?: return@repeat
-                            if (groupStore.pendingText(id,recipient).isEmpty()) return@repeat
+                        for (attempt in 0 until 25) {
+                            if (closed) break
+                            val current = store.peers().firstOrNull { it.pin == recipient } ?: break
+                            if (groupStore.pendingText(id,recipient).isEmpty()) break
                             withPeer(current) { socket ->
                                 val input = DataInputStream(socket.inputStream)
                                 val output = DataOutputStream(socket.outputStream)
