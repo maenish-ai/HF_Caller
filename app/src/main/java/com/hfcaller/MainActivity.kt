@@ -143,7 +143,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         runtime.connection.setVideoForeground(false)
-        if(lockEnabled)unlocked=false
+        if(lockEnabled){runtime.connection.screenShare.stopActive();unlocked=false}
         isForeground = false
         if (!backgroundReceiving || !ConnectionForegroundService.isRunning) runtime.connection.foreground = false
         super.onStop()

@@ -257,6 +257,8 @@ internal fun CallerHome(
         },style=MaterialTheme.typography.labelSmall)
     }
 
+    if(ScreenShareStatusPanel(connection))return
+
     incomingGroup?.let{request->
         AlertDialog(onDismissRequest={request.answer.complete(false)},
             title={Text(if(request.offer.video)"فيديو جماعي وارد" else "مكالمة جماعية واردة")},
@@ -366,6 +368,7 @@ internal fun CallerHome(
             call={dialPeer(selected,false)},
             callVideo={dialPeer(selected,true)},
             videoSupported=connection.supportsVideo,
+            screenShareControl={writable->ScreenShareButton(connection,selected,writable)},
             loadDraft = {
                 draftMutex.withLock { withContext(Dispatchers.IO) { store.draft(selected.pin) } }
             },
@@ -507,6 +510,7 @@ private fun ChatScreen(
     updateAddress: () -> Unit, addImage: () -> Unit, addFile: () -> Unit,
     voiceAllowed: Boolean, sendVoice: suspend (ByteArray) -> Unit, call: () -> Unit,
     callVideo:()->Unit,videoSupported:Boolean,
+    screenShareControl:@Composable (Boolean)->Unit,
     loadDraft: suspend () -> String, saveDraft: (String) -> Unit,
     send: suspend (String,Message?) -> Boolean, unlink: () -> Unit
 ) {
@@ -639,6 +643,7 @@ private fun ChatScreen(
         TextButton(onClick = updateAddress) { Text("تحديث الربط") }
     }
     Text(peer.name, style = MaterialTheme.typography.titleLarge)
+    screenShareControl(writable)
     if(typingVisible && writable)Text("يكتب الآن…",style=MaterialTheme.typography.labelSmall)
     MessageMuteControl(peer.pin, store)
     ConversationControls(peer.pin,localPreferences,store,refresh)

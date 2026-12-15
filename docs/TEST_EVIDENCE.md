@@ -132,3 +132,5 @@
 - Actual local HFB5 integration: 801 Kotlin/JVM assertions passed; exact tested blobs BackupCodec `cd4ca6102ed8dfc8b04c3f28419b2c9d42b49e9b`, BackupMetadataCodec `a0090e04eb610b5013adeaebea751fff8c8e287c`, MessageSignalCodec `b0c29af9fa15624ef6df3a18aa07f414e3cdb67a`, BackupExpiryPolicy `53d8b779228219920a73ffd89d097dcc998ed2c2`. 7 isolated SQLite assertions also passed (category, nonpending/identity-scoped signals, historical expiry eligibility). Repeated edited-expiry Android test authored, not executed. No consolidated CI or devices.
 
 - Actual local Kotlin/JVM ScreenShareProtocol/ScreenShareConsent blob `1a782b663b3ecd17f48572aa5f875f81b013b846`: 146 assertions passed; sequence/ACK, size/dimensions, truncated frames and single-use peer-bound consent. No Android capture/transport acceptance yet.
+
+- Actual local Kotlin/JVM ScreenShareRuntime blob `03675778993880e9abcfd36d400414d51c9bda42`: 26 assertions passed, current/stale lease isolation, incoming consent, resource closure, frame clearance and account stop. Android screen-sharing source and UI not executed; physical devices required.

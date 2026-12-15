@@ -73,6 +73,7 @@ internal class DirectConnection(
     private val rosterSending=RetryWorkGate<Pair<String,String>>(2)
     private val rosterRetry=ConcurrentHashMap<Pair<String,String>,DeliveryRetryState>()
     private val lock = Any()
+    val screenShare=ScreenShareRuntime()
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var closed = false
     @Volatile private var accountGrant = AccountTrafficGrant.create(true,null,0,0)
@@ -92,6 +93,7 @@ internal class DirectConnection(
         get() = isAccountTrafficAllowed() && (!requireForegroundReceiver || foreground)
 
     private fun stopTrafficLocked() {
+        screenShare.stopAll()
         incoming.value?.answer?.complete(false)
         incomingGroup.value?.answer?.complete(false)
         conference.value?.close()
@@ -166,7 +168,7 @@ internal class DirectConnection(
     fun setVideoForeground(visible:Boolean) {
         synchronized(lock) {
             videoForeground=visible
-            if(!visible){incomingGroup.value?.answer?.complete(false);conference.value?.close()}
+            if(!visible){screenShare.stopIncoming();incomingGroup.value?.answer?.complete(false);conference.value?.close()}
             if(!visible && activeVideo) {
                 cameraEnabled.value=false
                 incoming.value?.takeIf{it.video}?.answer?.complete(false)
@@ -837,6 +839,85 @@ internal class DirectConnection(
         }finally{finishAttempt(attempt)}
     }
 
+    fun prepareScreenShare(pin:String):ScreenShareConsent.Request? {
+        if(closed || !accountEnabled || !videoForeground || !store.canCommunicate(pin))return null
+        return screenShare.prepare(pin,SystemClock.elapsedRealtime())
+    }
+
+    /** Called only by the nonexported foreground service after a fresh OS consent result. */
+    fun runOutgoingScreenShare(pin:String,id:String,externalAllowed:()->Boolean,
+                               createSource:(()->Boolean)->ScreenFrameSource){
+        if(closed || !accountEnabled || !videoForeground || !externalAllowed() || !store.canCommunicate(pin)){
+            screenShare.cancelConsent(id);return
+        }
+        val peer=store.peers().firstOrNull{it.pin==pin}?:run{screenShare.cancelConsent(id);return}
+        val lease=screenShare.claimOutgoing(id,pin,peer.name,SystemClock.elapsedRealtime())?:return
+        fun allowed()=screenShare.isCurrent(lease) && !closed && accountEnabled && externalAllowed() && store.canCommunicate(pin)
+        try{
+            withPeer(peer){socket->
+                require(screenShare.attach(lease,socket) && allowed())
+                socket.soTimeout=RING_TIMEOUT+5000
+                val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
+                output.writeInt(MAGIC);output.writeByte(ScreenShareProtocol.OPERATION);output.flush()
+                require(input.readUnsignedByte()==ScreenShareProtocol.READY && input.readUnsignedByte()==ScreenShareProtocol.VERSION)
+                ScreenShareProtocol.writeOffer(output,id)
+                if(input.readUnsignedByte()!=ScreenShareProtocol.ACCEPTED){
+                    status.value="لم تُقبل مشاركة الشاشة.";return@withPeer
+                }
+                require(allowed() && screenShare.accepted(lease))
+                // No capture before both system consent and the authenticated peer's acceptance.
+                val source=createSource(::allowed)
+                require(screenShare.attach(lease,source) && allowed())
+                socket.soTimeout=6000
+                var sequence=1L
+                while(allowed() && source.running){
+                    val frame=source.takeFrame()
+                    try{
+                        if(!allowed() || !source.running)break
+                        ScreenShareProtocol.writePacket(output,sequence,frame)
+                        ScreenShareProtocol.requireAck(input,sequence)
+                    }finally{frame?.fill(0)}
+                    if(sequence==Long.MAX_VALUE)break
+                    sequence++
+                    Thread.sleep(350)
+                }
+            }
+        }catch(_:Exception){
+            if(screenShare.isCurrent(lease) && !closed)status.value="تعذّرت مشاركة الشاشة أو انتهت."
+        }finally{screenShare.finish(lease)}
+    }
+
+    private fun receiveScreenShare(socket:SSLSocket,input:DataInputStream,output:DataOutputStream,peer:Peer){
+        output.writeByte(ScreenShareProtocol.READY);output.writeByte(ScreenShareProtocol.VERSION);output.flush()
+        val id=ScreenShareProtocol.readOffer(input)
+        val lease=if(videoForeground && accountEnabled && store.canCommunicate(peer.pin))
+            screenShare.claimIncoming(id,peer.pin,peer.name)else null
+        if(lease==null){output.writeByte(ScreenShareProtocol.REJECTED);output.flush();return}
+        fun allowed()=screenShare.isCurrent(lease) && !closed && videoForeground && accountEnabled && store.canCommunicate(peer.pin)
+        try{
+            require(screenShare.attach(lease,socket) && allowed())
+            val answer=runBlocking{withTimeoutOrNull(RING_TIMEOUT.toLong()){lease.answer.await()}}
+            val accepted=answer==true && allowed() && screenShare.accepted(lease)
+            output.writeByte(if(accepted)ScreenShareProtocol.ACCEPTED else ScreenShareProtocol.REJECTED);output.flush()
+            if(!accepted)return
+            socket.soTimeout=6000
+            var sequence=1L;var lastFrame=0L
+            while(allowed()){
+                val frame=ScreenShareProtocol.readPacket(input,sequence)
+                if(!allowed())break
+                val now=SystemClock.elapsedRealtime()
+                if(frame!=null){
+                    require(ScreenCaptureSource.boundedJpeg(frame))
+                    screenShare.publish(lease,frame);lastFrame=now
+                }else if(now-lastFrame>2000L)screenShare.publish(lease,null)
+                if(!allowed())break
+                ScreenShareProtocol.acknowledge(output,sequence)
+                if(sequence==Long.MAX_VALUE)break
+                sequence++
+            }
+        }finally{screenShare.finish(lease)}
+    }
+
     private inline fun <T> withPeer(peer: Peer, action: (SSLSocket) -> T): T {
         val socket = connect(peer)
         try {
@@ -964,6 +1045,7 @@ internal class DirectConnection(
                 refresh()
             }
             GroupCallProtocol.INVITE, GroupCallProtocol.LINK -> handleGroupCall(operation,socket,input,output,peer)
+            ScreenShareProtocol.OPERATION -> receiveScreenShare(socket,input,output,peer)
             VideoCallProtocol.OPERATION -> handleIncomingCall(socket,output,peer,true)
             CALL -> handleIncomingCall(socket,output,peer,false)
         }
@@ -1072,6 +1154,7 @@ internal class DirectConnection(
     override fun close() {
         synchronized(lock) {
             closed = true
+            screenShare.stopAll()
             incomingGroup.value?.answer?.complete(false)
             conference.value?.close()
             incoming.value?.answer?.complete(false)

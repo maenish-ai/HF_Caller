@@ -1,0 +1,121 @@
+package com.hfcaller
+
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
+
+/** Only an explicit activity-result grant can start this nonexported service. No sticky restart. */
+class ScreenShareService:Service() {
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+    private val connection get()=(application as HfCallerApplication).connection
+    @Volatile private var runningId:String?=null
+    private val keyguard get()=getSystemService(KeyguardManager::class.java)
+    private val power get()=getSystemService(PowerManager::class.java)
+
+    override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
+        val id=intent?.getStringExtra(EXTRA_ID)
+        if(intent?.action==STOP){
+            if(id!=null && runningId==id){connection.screenShare.stopOutgoing(id);stopSelf()}
+            return START_NOT_STICKY
+        }
+        if(runningId!=null){
+            if(id!=null)connection.screenShare.cancelConsent(id)
+            return START_NOT_STICKY
+        }
+        val pin=intent?.getStringExtra(EXTRA_PIN)
+        @Suppress("DEPRECATION")
+        val data=if(Build.VERSION.SDK_INT>=33)intent?.getParcelableExtra(EXTRA_DATA,Intent::class.java)
+            else intent?.getParcelableExtra<Intent>(EXTRA_DATA)
+        if(id==null || !ScreenShareProtocol.validId(id) || pin==null || !pin.matches(Regex("[0-9a-f]{64}")) || data==null){
+            stopSelf();return START_NOT_STICKY
+        }
+        val manager=requireNotNull(getSystemService(NotificationManager::class.java))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL,"مشاركة الشاشة",NotificationManager.IMPORTANCE_LOW))
+        if(!NotificationManagerCompat.from(this).areNotificationsEnabled() ||
+            manager.getNotificationChannel(CHANNEL).importance==NotificationManager.IMPORTANCE_NONE){
+            connection.screenShare.cancelConsent(id)
+            connection.status.value="فعّل إشعارات مشاركة الشاشة ليبقى زر الإيقاف ظاهراً."
+            stopSelf();return START_NOT_STICKY
+        }
+        runningId=id
+        try{
+            ServiceCompat.startForeground(this,NOTIFICATION_ID,notification(id,false),
+                if(Build.VERSION.SDK_INT>=29)ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
+        }catch(_:Exception){
+            runningId=null;connection.screenShare.cancelConsent(id)
+            connection.status.value="تعذّر تشغيل خدمة مشاركة الشاشة."
+            stopSelf();return START_NOT_STICKY
+        }
+        scope.launch{
+            try{
+                connection.runOutgoingScreenShare(pin,id,{
+                    runningId==id && power?.isInteractive==true && keyguard?.isDeviceLocked==false
+                }){allowed->
+                    ScreenCaptureSource.open(this@ScreenShareService,data,allowed).also{
+                        manager.notify(NOTIFICATION_ID,notification(id,true))
+                    }
+                }
+            }finally{
+                withContext(NonCancellable+Dispatchers.Main){
+                    if(runningId==id){
+                        runningId=null
+                        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()
+                    }
+                }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun notification(id:String,active:Boolean):Notification{
+        val open=PendingIntent.getActivity(this,601,Intent(this,MainActivity::class.java).apply{
+            flags=Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        },PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stop=PendingIntent.getService(this,602,Intent(this,ScreenShareService::class.java).apply{
+            action=STOP;putExtra(EXTRA_ID,id)
+        },PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle("HF_Caller · مشاركة الشاشة")
+            .setContentText(if(active)"الشاشة تُرسل عبر الاتصال المباشر." else "بانتظار قبول الطرف الآخر.")
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentIntent(open).addAction(android.R.drawable.ic_menu_close_clear_cancel,"إيقاف",stop).build()
+    }
+
+    override fun onDestroy(){
+        val id=runningId;runningId=null
+        if(id!=null){connection.screenShare.cancelConsent(id);connection.screenShare.stopOutgoing(id)}
+        scope.cancel()
+        super.onDestroy()
+    }
+    override fun onBind(intent:Intent?):IBinder?=null
+    companion object{
+        private const val CHANNEL="hfcaller_screen_share"
+        private const val NOTIFICATION_ID=41698
+        private const val EXTRA_ID="share_id"
+        private const val EXTRA_PIN="share_pin"
+        private const val EXTRA_DATA="projection_result"
+        private const val STOP="com.hfcaller.STOP_SCREEN_SHARE"
+        internal fun intent(context:Context,request:ScreenShareConsent.Request,data:Intent)=
+            Intent(context,ScreenShareService::class.java).putExtra(EXTRA_ID,request.id)
+                .putExtra(EXTRA_PIN,request.pin).putExtra(EXTRA_DATA,data)
+    }
+}
