@@ -251,7 +251,10 @@ internal class DirectConnection(
                                                 try{socket.use(::receive)}
                                                 catch(cancelled:CancellationException){throw cancelled}
                                                 catch(_:Exception){}
-                                                finally{sockets.remove(socket);connectionSlots.release()}
+                                            }.invokeOnCompletion {
+                                                runCatching{socket.close()}
+                                                sockets.remove(socket)
+                                                connectionSlots.release()
                                             }
                                         }
                                     }
