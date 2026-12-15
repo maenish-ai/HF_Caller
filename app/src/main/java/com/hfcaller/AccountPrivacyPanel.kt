@@ -90,6 +90,7 @@ internal fun AccountPrivacyPanel(
                         }
                     }) { Text(context.getString(R.string.profile_save)) }
                 TextButton(enabled = !busy, onClick = { confirm = true }) { Text(context.getString(R.string.profile_revoke_others)) }
+                key(token) { AccountSessionPanel(api, token, onLeasesCleared) }
             }
             if (message.isNotBlank()) Text(message)
         }
