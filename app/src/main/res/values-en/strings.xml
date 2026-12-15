@@ -376,4 +376,16 @@
     <string name="group_member_separator">", "</string>
     <string name="archive_group_drive_note">Google Drive saves one group archive per operation. Import selects the newest group archive in the selected account; individual chats and files are not included.</string>
     <string name="archive_file_drive_note">Google Drive saves one completed encrypted file per operation, up to 32 MiB. Import selects the newest file archive in the selected account. Transfer queues and pairing permissions are not restored.</string>
+    <string name="session_inventory_title">Account sessions</string>
+    <string name="session_inventory_note">These are account login sessions, not directly paired devices. Revoking a session does not automatically unlink peers.</string>
+    <string name="session_inventory_load_error">Could not load sessions. Try again.</string>
+    <string name="session_inventory_empty">No sessions on this page.</string>
+    <string name="session_inventory_current">Current session</string>
+    <string name="session_inventory_other">Other session</string>
+    <string name="session_inventory_expiry">Refresh access expires in about %1$d minutes.</string>
+    <string name="session_inventory_next">Next page</string>
+    <string name="session_inventory_revoke_title">Revoke this session?</string>
+    <string name="session_inventory_revoke_note">The selected login will be revoked and account publication leases cleared. Messages and the current session will be preserved.</string>
+    <string name="session_inventory_revoked">Selected session revoked.</string>
+    <string name="session_inventory_revoke_error">Could not confirm revocation. Refresh before retrying.</string>
 </resources>
