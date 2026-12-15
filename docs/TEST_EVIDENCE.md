@@ -80,3 +80,10 @@
 - PR #33 [#113](https://github.com/maenish-ai/HF_Caller/actions/runs/49460116211) and PR #36 [#111](https://github.com/maenish-ai/HF_Caller/actions/runs/49459770730) exact-head verify and instrumented passed; merged. Main #112 passed. Main #115, PR #35 #116 and PR #37 #117 pending. #38/#39 tests authored, not run. No physical tests.
 
 - #35 [#116](https://github.com/maenish-ai/HF_Caller/actions/runs/49463310065) exact-head required checks passed on retry, merged. #37 [#117](https://github.com/maenish-ai/HF_Caller/actions/runs/49463327426) first two emulator attempts failed external Maven 429 before assertions, third requested. [Android #117](https://github.com/maenish-ai/HF_Caller/actions/runs/49463327426) in_progress/pending attempt 3; [Android #118](https://github.com/maenish-ai/HF_Caller/actions/runs/49466144643) in_progress/pending attempt 1; [Android #119](https://github.com/maenish-ai/HF_Caller/actions/runs/49466273541) in_progress/pending attempt 1. #40/#41/#42 integration and loopback tests authored but not run. No physical tests.
+
+## Latest verified historical runs before consolidated development
+- [#118](https://github.com/maenish-ai/HF_Caller/actions/runs/49466144643) completed/success on main `f04cb41e634381790a56974f804dcbd19e431db1`.
+- [#119](https://github.com/maenish-ai/HF_Caller/actions/runs/49466273541) completed/success on `53d56d37226997b755f5b415ad4624277b32a0d9`.
+- [#120](https://github.com/maenish-ai/HF_Caller/actions/runs/49466753415) completed/success on combined preview `1c3825fd26761617ea414d9ab6b23bc5fa64285b`.
+- [#121](https://github.com/maenish-ai/HF_Caller/actions/runs/49466948615) completed/success on `e8716a85ab7082c59de77eb3c9d67bd1b57de207`.
+- Intermediate PRs #37–#43 were closed without merging after verifying all heads were ancestors of canonical development. Evidence retained. New canonical changes through `fb7504a1911ab513481866aa233b7518aeca5fd7` have not been run through comprehensive CI. No physical-device tests claimed.

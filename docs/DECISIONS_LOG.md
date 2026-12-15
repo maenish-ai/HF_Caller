@@ -43,3 +43,9 @@ Use one bounded group frame per negotiated operation; ACK carries exact frame di
 
 ## ADR — Initial manual direct group and file workflows
 Stage app-owned GroupStore and file stores behind distinct negotiated HFC1 operations 4/5. Explicit group invite sharing/import with selected paired owner, current signed roster and local acceptance. Explicit file staging/offer/accept/resume/pause/export. Manual controls and bounded concurrency, no server content or fallback. Defer automatic roster distribution and background retry, remote cancellation and backup integration until tested; do not claim instant offline revocation.
+
+## ADR — Consolidated delivery override (2026-12-15)
+All remaining approved implementation is accumulated on codex/hf-caller-master-development. Close intermediate PRs only after preserving their ancestry. Internal commits and checkpoints are allowed; no incremental main merges or repeated per-feature comprehensive CI. Run consolidated safety checks when implementation is complete, integrate once into main and verify/fix on main. The owner did not waive independent acceptance, privacy, external deployment or financial/signing approval requirements.
+
+## ADR — Direct call media baseline
+Individual video and small private group calls use distinct versioned HFC1 operations and the existing pinned TLS identities. Initial PCM/JPEG is bounded and direct, not a claim of WebRTC or adaptive production quality. Group calls use exact signed roster revision/digest, direct pairwise links, local PCM mixing only, explicit foreground acceptance and at most four participants. No forwarding or relay. A conference ends on background/lock/logout/local roster invalidation; physical multi-device and resource/lifecycle testing are mandatory.

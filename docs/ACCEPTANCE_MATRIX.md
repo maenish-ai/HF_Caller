@@ -47,3 +47,8 @@ A successful build is not equivalent to product acceptance. Do not promote any p
 - #33 and #36 required Android CI passed and merged; codec foundation only. #35/#37 CI pending; #38 wire adapter and #39 outgoing storage not yet tested. Live group/file feature and physical acceptance not complete.
 
 - Group delivery storage #35 passed CI and merged. Initial group/file runtime source and UI exist in #41/#42, not yet tested/merged. #37/#38 CI pending; #39/#40 staged. No physical or production acceptance.
+
+## Consolidated delivery acceptance
+- Historical exact-head preview [#120](https://github.com/maenish-ai/HF_Caller/actions/runs/49466753415) passed; #119/#121 and main #118 also passed. These precede the new source changes and do not certify the current development tree.
+- ChatStore v4–v6, conversation actions, authenticated edits/deletion, account privacy/device administration, individual video, call history/routes and group conference are implemented as development source with new tests authored but not yet executed. Current exact-head build, backend checks, Android unit/lint/instrumentation and physical acceptance remain pending.
+- Mandatory feature implementation is still incomplete (see FEATURE_MATRIX.md). No final merge, production deployment, signing or full acceptance has occurred.
