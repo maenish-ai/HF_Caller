@@ -626,10 +626,13 @@ internal class DirectConnection(
 
     fun callGroup(offer:GroupCallOffer) {
         scope.launch {
+            val attempt=CallAttempt(identity.pin,true,if(offer.video)CallKind.VIDEO else CallKind.AUDIO)
+            var handedOff=false
             try{
                 require(offer.initiator==identity.pin && videoForeground && accountEnabled && groupPermission())
-                val session=reserveConference(offer,checkedGroup(offer),null)?:return@launch
-                runConference(session)
+                val session=reserveConference(offer,checkedGroup(offer),null)?:run{attempt.outcome=CallOutcome.BUSY;return@launch}
+                attempt.outcome=CallOutcome.NOT_ACCEPTED
+                runConference(session,attempt);handedOff=true
                 for(pin in session.members-identity.pin)scope.launch {
                     try{
                         if(!session.running)return@launch
@@ -648,6 +651,7 @@ internal class DirectConnection(
                 }
             }catch(cancelled:CancellationException){throw cancelled}
             catch(_:Exception){status.value="تعذّرت المكالمة الجماعية. تحقق من العضوية والربط والأذونات."}
+            finally{if(!handedOff)finishGroupAttempt(offer,attempt)}
         }
     }
 
@@ -669,12 +673,20 @@ internal class DirectConnection(
         }
     }
 
-    private fun runConference(session:GroupConference) {
+    private fun finishGroupAttempt(offer:GroupCallOffer,attempt:CallAttempt){
+        runCatching{groups?.recordGroupCall(offer,attempt.record())}
+        refresh()
+    }
+
+    private fun runConference(session:GroupConference,attempt:CallAttempt) {
         for(pin in session.members-identity.pin)if(GroupCallProtocol.opensLink(identity.pin,pin))scope.launch {
             // Each pair has a single connecting side; bounded reconnect attempts per session.
-            repeat(20) {
-                if(!session.running)return@launch
+            val budget=GroupReconnectBudget()
+            while(session.running && !closed && accountEnabled && videoForeground) {
                 if(!session.hasLink(pin)){
+                    if(!budget.canAttempt())return@launch
+                    budget.started()
+                    var connectedAt:Long?=null
                     try{
                         checkedGroup(session.offer)
                         val peer=requireNotNull(store.peers().firstOrNull{it.pin==pin})
@@ -685,10 +697,14 @@ internal class DirectConnection(
                             require(input.readUnsignedByte()==GroupCallProtocol.READY && input.readUnsignedByte()==GroupCallProtocol.VERSION)
                             require(session.running && videoForeground && accountEnabled)
                             GroupCallProtocol.write(output,session.offer)
-                            if(input.readUnsignedByte()==ACCEPTED)session.link(pin,socket,input,output)
+                            if(input.readUnsignedByte()==ACCEPTED){
+                                connectedAt=SystemClock.elapsedRealtime()
+                                session.link(pin,socket,input,output)
+                            }
                         }
                     }catch(cancelled:CancellationException){throw cancelled}
                     catch(_:Exception){}
+                    finally{budget.finished(connectedAt?.let{(SystemClock.elapsedRealtime()-it).coerceAtLeast(0)}?:0)}
                 }
                 delay(2000)
             }
@@ -699,10 +715,14 @@ internal class DirectConnection(
                     synchronized(lock){
                         require(conference.value===session && session.running)
                         audioRouting?.begin();callActive.value=true
+                        attempt.answered()
                     }
                 }
             }catch(cancelled:CancellationException){throw cancelled}
-            catch(_:Exception){status.value="تعذّر تشغيل وسائط المكالمة الجماعية."}
+            catch(_:Exception){
+                if(attempt.outcome!=CallOutcome.ANSWERED)attempt.outcome=CallOutcome.FAILED
+                status.value="تعذّر تشغيل وسائط المكالمة الجماعية."
+            }
             finally{
                 session.close()
                 synchronized(lock){
@@ -712,7 +732,7 @@ internal class DirectConnection(
                         conference.value=null
                     }
                 }
-                refresh()
+                finishGroupAttempt(session.offer,attempt)
             }
         }
     }
@@ -733,22 +753,30 @@ internal class DirectConnection(
         }
         require(peer.pin==offer.initiator && peer.pin!=identity.pin)
         val request=IncomingGroup(offer,roster.roster.title,peer,CompletableDeferred())
-        synchronized(lock){
-            if(closed || !accountEnabled || !videoForeground || active!=null ||
-                conference.value!=null || incomingGroup.value!=null){
+        val attempt=CallAttempt(peer.pin,false,if(offer.video)CallKind.VIDEO else CallKind.AUDIO)
+        var handedOff=false
+        try{
+            val reserved=synchronized(lock){
+                if(closed || !accountEnabled || !videoForeground || active!=null ||
+                    conference.value!=null || incomingGroup.value!=null)false
+                else{incomingGroup.value=request;true}
+            }
+            if(!reserved){
+                attempt.outcome=CallOutcome.BUSY
                 output.writeByte(REJECTED);output.flush();return
             }
-            incomingGroup.value=request
-        }
-        try{
-            val accepted=runBlocking{withTimeoutOrNull(RING_TIMEOUT.toLong()){request.answer.await()}}==true
-            val session=if(accepted)reserveConference(offer,checkedGroup(offer),request)else null
+            val answer=runBlocking{withTimeoutOrNull(RING_TIMEOUT.toLong()){request.answer.await()}}
+            attempt.outcome=when(answer){null->CallOutcome.MISSED;false->CallOutcome.NOT_ACCEPTED;true->CallOutcome.FAILED}
+            val session=if(answer==true)reserveConference(offer,checkedGroup(offer),request)else null
             if(session!=null){
                 try{output.writeByte(ACCEPTED);output.flush()}
-                catch(failure:Exception){session.close();runConference(session);throw failure}
-                runConference(session)
+                catch(failure:Exception){session.close();runConference(session,attempt);handedOff=true;throw failure}
+                runConference(session,attempt);handedOff=true
             }else{output.writeByte(REJECTED);output.flush()}
-        }finally{incomingGroup.compareAndSet(request,null)}
+        }finally{
+            incomingGroup.compareAndSet(request,null)
+            if(!handedOff)finishGroupAttempt(offer,attempt)
+        }
     }
 
     fun callVideo(peer:Peer) = dial(peer,true)

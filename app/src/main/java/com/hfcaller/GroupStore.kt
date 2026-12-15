@@ -11,6 +11,8 @@ import java.io.DataOutputStream
 
 internal data class GroupHistoryText(val sender: String, val id: String, val body: String, val time: Long,
                                      val delivered: Int, val recipients: Int)
+internal data class GroupCallRecord(val groupId:String,val sessionId:String,val initiator:String,val outgoing:Boolean,
+    val kind:CallKind,val outcome:CallOutcome,val startedAt:Long,val durationMs:Long)
 internal data class GroupReceiveResult(val inserted: Boolean, val shouldNotify: Boolean)
 internal data class PendingRoster(val groupId: String, val recipient: String, val revision: Long, val frame: ByteArray)
 internal data class PendingGroupText(val messageId: String, val revision: Long, val frame: ByteArray)
@@ -35,7 +37,7 @@ internal class GroupStore(
     private val localPin: String,
     private val isPaired: (String) -> Boolean,
     name: String = "hfcaller_groups.db"
-) : SQLiteOpenHelper(context, name, null, 7) {
+) : SQLiteOpenHelper(context, name, null, 8) {
     private val protection=LocalRecordCipher("groups:"+name+":"+localPin)
     override fun onConfigure(db:SQLiteDatabase){
         super.onConfigure(db)
@@ -69,6 +71,43 @@ internal class GroupStore(
         createRosterOutbox(db)
         createRecoveryTable(db)
         createArchiveTables(db)
+        createCallHistory(db)
+    }
+
+    private fun createCallHistory(db:SQLiteDatabase){
+        db.execSQL("""CREATE TABLE IF NOT EXISTS group_calls(
+            group_id TEXT NOT NULL,session_id TEXT NOT NULL,initiator TEXT NOT NULL,
+            outgoing INTEGER NOT NULL,kind TEXT NOT NULL,outcome TEXT NOT NULL,started INTEGER NOT NULL,
+            duration INTEGER NOT NULL,PRIMARY KEY(group_id,session_id,initiator))""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS group_call_chronology ON group_calls(group_id,started)")
+    }
+
+    fun recordGroupCall(offer:GroupCallOffer,record:CallRecord)=transaction{db->
+        require(validId(offer.groupId) && validId(offer.sessionId) && validPinForCall(offer.initiator))
+        require(record.outgoing==(offer.initiator==localPin) &&
+            record.kind==(if(offer.video)CallKind.VIDEO else CallKind.AUDIO) &&
+            record.startedAt>0 && record.durationMs>=0)
+        db.insertWithOnConflict("group_calls",null,ContentValues().apply{
+            put("group_id",offer.groupId);put("session_id",offer.sessionId);put("initiator",offer.initiator)
+            put("outgoing",if(record.outgoing)1 else 0);put("kind",record.kind.name);put("outcome",record.outcome.name)
+            put("started",record.startedAt);put("duration",record.durationMs)
+        },SQLiteDatabase.CONFLICT_IGNORE)
+        db.execSQL("DELETE FROM group_calls WHERE rowid NOT IN (SELECT rowid FROM group_calls ORDER BY started DESC,rowid DESC LIMIT 500)")
+    }
+
+    private fun validPinForCall(pin:String)=pin.matches(Regex("[0-9a-f]{64}"))
+
+    fun groupCallHistory(id:String):List<GroupCallRecord> = transaction{db->
+        require(validId(id))
+        db.rawQuery("""SELECT group_id,session_id,initiator,outgoing,kind,outcome,started,duration
+            FROM group_calls WHERE group_id=? ORDER BY started DESC,rowid DESC LIMIT 100""",arrayOf(id)).use{c->
+            buildList{while(c.moveToNext())add(GroupCallRecord(c.getString(0),c.getString(1),c.getString(2),c.getInt(3)!=0,
+                CallKind.valueOf(c.getString(4)),CallOutcome.valueOf(c.getString(5)),c.getLong(6),c.getLong(7)))}
+        }
+    }
+
+    fun clearGroupCalls(id:String)=transaction{db->
+        require(validId(id));db.delete("group_calls","group_id=?",arrayOf(id));Unit
     }
 
     private fun createArchiveTables(db:SQLiteDatabase){
@@ -114,11 +153,12 @@ internal class GroupStore(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
-        require(previous in 1..6 && current==7)
+        require(previous in 1..7 && current==8)
         createMuteTable(db)
         createRosterOutbox(db)
         createRecoveryTable(db)
         createArchiveTables(db)
+        createCallHistory(db)
         if(previous>=3)return // Existing ciphertext must not be encrypted a second time.
         if(previous==1)createDeliveryTables(db)
         var last=Long.MIN_VALUE

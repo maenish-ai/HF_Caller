@@ -34,6 +34,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
     var version by remember { mutableStateOf(0) }
     var create by remember { mutableStateOf(false) }
     var archiveMode by remember { mutableStateOf(false) }
+    var callsMode by remember(selected){mutableStateOf(false)}
     var editing by remember { mutableStateOf<VerifiedGroupRoster?>(null) }
     var importing by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
@@ -66,6 +67,10 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
             candidate=result.recovery
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { status = "تعذّر تحميل المجموعات." }
+    }
+    if(callsMode && selected!=null){
+        GroupCallHistoryPanel(store,requireNotNull(selected),peerNames,identity.pin,updates){callsMode=false}
+        return
     }
     if(archiveMode){
         GroupArchivePanel(store,selected){archiveMode=false;version++}
@@ -100,6 +105,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
         val ready = !current.conflicted && current.requiredRevision == roster.revision
         Text(roster.title,style=MaterialTheme.typography.titleLarge)
         TextButton(enabled=!busy,onClick={archiveMode=true}){Text("تصدير سجل المجموعة المشفّر")}
+        TextButton(enabled=!busy,onClick={callsMode=true}){Text("سجل مكالمات المجموعة")}
         Text("المالك: "+(if(roster.ownerPin==identity.pin) "أنت" else peerNames[roster.ownerPin] ?: "غير مرتبط"))
         Text("الأعضاء: "+roster.memberPins.joinToString("، ") {
             if(it==identity.pin) "أنت" else peerNames[it] ?: "غير مرتبط"
