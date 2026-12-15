@@ -59,11 +59,11 @@ internal fun VoiceNotePanel(send: suspend (ByteArray) -> Unit) {
         try {
             prepared = active.finish()
         } catch (_: Exception) {
-            error = "تعذّر إنهاء التسجيل. حاول تسجيل مقطع جديد."
+            error = context.getString(R.string.voice_finish_error)
         } finally { active.close() }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        error = if (granted) "تم السماح. اضغط تسجيل لبدء المقطع." else "يلزم السماح بالميكروفون للتسجيل."
+        error = if (granted) context.getString(R.string.voice_permission_granted) else context.getString(R.string.voice_permission_required)
     }
 
     DisposableEffect(lifecycle) {
@@ -89,13 +89,13 @@ internal fun VoiceNotePanel(send: suspend (ByteArray) -> Unit) {
 
     Column {
         if (recording != null) {
-            Text("جارٍ تسجيل رسالة صوتية (حتى 55 ثانية)")
+            Text(context.getString(R.string.voice_recording))
             Row {
-                TextButton(onClick = { finish() }) { Text("إنهاء التسجيل") }
-                TextButton(onClick = { discardRecording() }) { Text("إلغاء التسجيل") }
+                TextButton(onClick = { finish() }) { Text(context.getString(R.string.voice_finish)) }
+                TextButton(onClick = { discardRecording() }) { Text(context.getString(R.string.voice_cancel)) }
             }
         } else if (prepared != null) {
-            Text("التسجيل جاهز. لن يُرسل دون تأكيدك.")
+            Text(context.getString(R.string.voice_ready))
             Row {
                 TextButton(enabled = !busy, onClick = {
                     val envelope = prepared ?: return@TextButton
@@ -107,11 +107,11 @@ internal fun VoiceNotePanel(send: suspend (ByteArray) -> Unit) {
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
-                            error = "تعذّر حفظ الرسالة الصوتية. يمكنك إعادة المحاولة."
+                            error = context.getString(R.string.voice_send_error)
                         } finally { busy = false }
                     }
-                }) { Text("إرسال التسجيل") }
-                TextButton(enabled = !busy, onClick = { prepared = null }) { Text("حذف التسجيل") }
+                }) { Text(context.getString(R.string.voice_send)) }
+                TextButton(enabled = !busy, onClick = { prepared = null }) { Text(context.getString(R.string.voice_delete)) }
             }
         } else {
             TextButton(enabled = lifecycle != null && !busy, onClick = {
@@ -122,11 +122,11 @@ internal fun VoiceNotePanel(send: suspend (ByteArray) -> Unit) {
                     try {
                         recording = VoiceNoteRecorder(context) {
                             discardRecording()
-                            error = "توقف التسجيل بسبب الحد الأقصى أو خطأ في الميكروفون."
+                            error = context.getString(R.string.voice_limit_error)
                         }
-                    } catch (_: Exception) { error = "تعذّر بدء التسجيل." }
+                    } catch (_: Exception) { error = context.getString(R.string.voice_start_error) }
                 }
-            }) { Text("تسجيل رسالة صوتية") }
+            }) { Text(context.getString(R.string.voice_record)) }
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
     }
@@ -137,7 +137,7 @@ internal fun VoiceNotePanel(send: suspend (ByteArray) -> Unit) {
 internal fun VoicePlaybackDialog(attachment: AttachmentCodec.Attachment, close: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = remember(context) { context.voiceLifecycle() }
-    var status by remember { mutableStateOf("جارٍ تحضير التسجيل…") }
+    var status by remember { mutableStateOf(context.getString(R.string.voice_preparing)) }
     DisposableEffect(attachment, lifecycle) {
         var player: MediaPlayer? = null
         fun release() {
@@ -166,19 +166,19 @@ internal fun VoicePlaybackDialog(attachment: AttachmentCodec.Attachment, close: 
                 if (player === it && lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true) {
                     try {
                         it.start()
-                        status = "جارٍ تشغيل الرسالة الصوتية"
-                    } catch (_: Exception) { release(); status = "تعذّر التشغيل." }
+                        status = context.getString(R.string.voice_playing)
+                    } catch (_: Exception) { release(); status = context.getString(R.string.voice_play_error) }
                 } else release()
             }
-            media.setOnCompletionListener { release(); status = "انتهى التشغيل." }
-            media.setOnErrorListener { _, _, _ -> release(); status = "تعذّر التشغيل."; true }
+            media.setOnCompletionListener { release(); status = context.getString(R.string.voice_finished) }
+            media.setOnErrorListener { _, _, _ -> release(); status = context.getString(R.string.voice_play_error); true }
             media.prepareAsync()
-        } catch (_: Exception) { release(); status = "تعذّر التشغيل." }
+        } catch (_: Exception) { release(); status = context.getString(R.string.voice_play_error) }
         onDispose {
             lifecycle?.removeObserver(observer)
             release()
         }
     }
-    AlertDialog(onDismissRequest = close, title = { Text("رسالة صوتية") },
-        text = { Text(status) }, confirmButton = { TextButton(onClick = close) { Text("إغلاق") } })
+    AlertDialog(onDismissRequest = close, title = { Text(context.getString(R.string.voice_title)) },
+        text = { Text(status) }, confirmButton = { TextButton(onClick = close) { Text(context.getString(R.string.ui_close)) } })
 }

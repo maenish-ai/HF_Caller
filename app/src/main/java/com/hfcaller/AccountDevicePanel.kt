@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -23,6 +24,7 @@ internal object DeviceAccountPolicy {
 
 @Composable
 internal fun AccountDevicePanel(api:PhoneServiceClient,token:String,ownPin:String) {
+    val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var shown by remember(token){mutableStateOf(false)}
     var devices by remember(token){mutableStateOf(emptyList<AccountDevice>())}
@@ -35,36 +37,36 @@ internal fun AccountDevicePanel(api:PhoneServiceClient,token:String,ownPin:Strin
         scope.launch{
             try{devices=api.ownDevices(token);error=""}
             catch(cancelled:CancellationException){throw cancelled}
-            catch(_:Exception){error="تعذّر تحميل الأجهزة الموثّقة."}
+            catch(_:Exception){error=context.getString(R.string.devices_load_error)}
             finally{busy=false}
         }
     }
-    TextButton(onClick={shown=!shown;if(shown)load()}){Text(if(shown)"إغلاق الأجهزة" else "الأجهزة الموثّقة")}
+    TextButton(onClick={shown=!shown;if(shown)load()}){Text(if(shown)context.getString(R.string.devices_close) else context.getString(R.string.devices_verified))}
     if(shown) {
-        Text("إلغاء جهاز يمنع مفتاحه من التسجيل في الدليل مجدداً. الربط اليدوي على الهواتف الأخرى يحتاج إلغاء ربط محلي.")
-        TextButton(enabled=!busy,onClick={load()}){Text("تحديث الأجهزة")}
+        Text(context.getString(R.string.devices_revoke_note))
+        TextButton(enabled=!busy,onClick={load()}){Text(context.getString(R.string.devices_refresh))}
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
         LazyColumn(Modifier.heightIn(max=240.dp)){
             items(devices,key={it.pin}){device->
                 Column{
-                    Text(if(device.pin==ownPin)"هذا الهاتف" else device.pin.take(12)+"…")
-                    Text(if(device.published)"منشور" else "غير منشور")
-                    if(device.pin!=ownPin)TextButton(enabled=!busy,onClick={target=device}){Text("إلغاء الجهاز")}
+                    Text(if(device.pin==ownPin)context.getString(R.string.devices_this_phone) else device.pin.take(12)+"…")
+                    Text(if(device.published)context.getString(R.string.devices_published) else context.getString(R.string.devices_unpublished))
+                    if(device.pin!=ownPin)TextButton(enabled=!busy,onClick={target=device}){Text(context.getString(R.string.devices_revoke))}
                 }
             }
         }
     }
     target?.let{device->
-        AlertDialog(onDismissRequest={target=null},title={Text("إلغاء مفتاح الجهاز نهائياً؟")},
-            text={Text("هذا الإجراء يمنع إعادة تسجيل المفتاح ${device.pin.take(12)}… في خدمة الحسابات. لا يحذف بيانات الجهاز ولا يلغي جلساته الأخرى تلقائياً.")},
+        AlertDialog(onDismissRequest={target=null},title={Text(context.getString(R.string.devices_revoke_title))},
+            text={Text(context.getString(R.string.devices_revoke_warning,device.pin.take(12)))},
             confirmButton={TextButton(enabled=!busy,onClick={
                 target=null;busy=true
                 scope.launch{
                     try{api.revokeDevice(token,device.pin);devices=api.ownDevices(token);error=""}
                     catch(cancelled:CancellationException){throw cancelled}
-                    catch(_:Exception){error="تعذّر تأكيد إلغاء الجهاز."}
+                    catch(_:Exception){error=context.getString(R.string.devices_revoke_error)}
                     finally{busy=false}
                 }
-            }){Text("إلغاء المفتاح")}},dismissButton={TextButton(onClick={target=null}){Text("رجوع")}})
+            }){Text(context.getString(R.string.devices_revoke_key))}},dismissButton={TextButton(onClick={target=null}){Text(context.getString(R.string.ui_back))}})
     }
 }

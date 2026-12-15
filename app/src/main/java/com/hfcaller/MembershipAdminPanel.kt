@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -27,6 +28,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun MembershipAdminPanel(api: PhoneServiceClient, token: String, share: (String) -> Unit) {
     key(api, token) {
+        val context=LocalContext.current
         val scope = rememberCoroutineScope()
         var open by remember { mutableStateOf(false) }
         var actor by remember { mutableStateOf<AdminIdentity?>(null) }
@@ -48,7 +50,7 @@ internal fun MembershipAdminPanel(api: PhoneServiceClient, token: String, share:
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    status = "تعذّر إكمال الطلب. تحقّق من الاتصال والصلاحيات."
+                    status = context.getString(R.string.admin_error)
                     page = null
                     invitation = null
                 } finally { busy = false }
@@ -67,38 +69,38 @@ internal fun MembershipAdminPanel(api: PhoneServiceClient, token: String, share:
                     page = api.adminMembers(token, state, "")
                 }
             }
-        }) { Text("إدارة العضوية") }
+        }) { Text(context.getString(R.string.admin_title)) }
 
         if (open) AlertDialog(
             onDismissRequest = {
                 if (!busy) { open = false; invitation = null; confirmation = null; page = null }
             },
-            title = { Text("إدارة العضوية") },
+            title = { Text(context.getString(R.string.admin_title)) },
             text = {
                 val current = actor
                 LazyColumn(Modifier.heightIn(max = 440.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
-                        if (busy) Text("جارٍ تنفيذ الطلب…")
+                        if (busy) Text(context.getString(R.string.admin_busy))
                         if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.error)
                         Text(when (current?.role) {
-                            "admin" -> "الصلاحية: مدير"
-                            "moderator" -> "الصلاحية: مشرف"
-                            "member" -> "الصلاحية: عضو"
-                            else -> "لم تُتحقق الصلاحية بعد."
+                            "admin" -> context.getString(R.string.admin_role_admin)
+                            "moderator" -> context.getString(R.string.admin_role_moderator)
+                            "member" -> context.getString(R.string.admin_role_member)
+                            else -> context.getString(R.string.admin_role_unknown)
                         })
                     }
                     if (current?.role in listOf("admin", "moderator")) {
                         item {
                             TextButton(enabled = !busy, onClick = {
                                 runRequest { invitation = api.issueMembershipInvitation(token) }
-                            }) { Text("إنشاء دعوة صالحة لمدة ساعة") }
+                            }) { Text(context.getString(R.string.admin_invite)) }
                             invitation?.let { code ->
-                                Text("الدعوة سرية، للاستخدام مرة واحدة فقط.")
+                                Text(context.getString(R.string.admin_invite_note))
                                 TextButton(enabled = !busy, onClick = {
                                     share(code)
                                     invitation = null
-                                }) { Text("مشاركة الدعوة") }
+                                }) { Text(context.getString(R.string.admin_share_invite)) }
                             }
                         }
                     }
@@ -109,32 +111,32 @@ internal fun MembershipAdminPanel(api: PhoneServiceClient, token: String, share:
                                     TextButton(enabled = !busy, onClick = {
                                         state = filter; after = ""; page = null
                                         runRequest { page = api.adminMembers(token, state, "") }
-                                    }) { Text((if (state == filter) "✓ " else "") + memberState(filter)) }
+                                    }) { Text((if (state == filter) "✓ " else "") + memberState(context,filter)) }
                                 }
                             }
                         }
                         items(page?.members.orEmpty(), key = { it.id }) { member ->
                             Column(Modifier.fillMaxWidth()) {
                                 Text(member.name, style = MaterialTheme.typography.titleMedium)
-                                Text(memberState(member.state) + " · " + member.role)
+                                Text(memberState(context,member.state) + " · " + member.role)
                                 AdminPolicy.availableActions(current, member).forEach { action ->
                                     TextButton(enabled = !busy, onClick = { confirmation = member to action }) {
-                                        Text(actionLabel(action))
+                                        Text(actionLabel(context,action))
                                     }
                                 }
                             }
                         }
                         item {
-                            if (page?.members?.isEmpty() == true) Text("لا توجد نتائج.")
+                            if (page?.members?.isEmpty() == true) Text(context.getString(R.string.admin_empty))
                             Row {
                                 TextButton(enabled = !busy, onClick = {
                                     after = ""; page = null
                                     runRequest { page = api.adminMembers(token, state, "") }
-                                }) { Text("تحديث / الأولى") }
+                                }) { Text(context.getString(R.string.admin_first)) }
                                 TextButton(enabled = !busy && page?.nextAfter != null, onClick = {
                                     val next = page?.nextAfter ?: return@TextButton
                                     runRequest { page = api.adminMembers(token, state, next); after = next }
-                                }) { Text("التالي") }
+                                }) { Text(context.getString(R.string.ui_next)) }
                             }
                         }
                     }
@@ -143,14 +145,14 @@ internal fun MembershipAdminPanel(api: PhoneServiceClient, token: String, share:
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
                     open = false; invitation = null; confirmation = null; page = null
-                }) { Text("إغلاق") }
+                }) { Text(context.getString(R.string.ui_close)) }
             }
         )
         confirmation?.let { (member, action) ->
             AlertDialog(
                 onDismissRequest = { if (!busy) confirmation = null },
-                title = { Text("تأكيد الإجراء") },
-                text = { Text(actionLabel(action) + " — " + member.name + "؟") },
+                title = { Text(context.getString(R.string.admin_confirm)) },
+                text = { Text(actionLabel(context,action) + " — " + member.name + "؟") },
                 confirmButton = {
                     TextButton(enabled = !busy, onClick = {
                         confirmation = null
@@ -158,28 +160,28 @@ internal fun MembershipAdminPanel(api: PhoneServiceClient, token: String, share:
                             api.changeMembership(token, member.id, action)
                             page = api.adminMembers(token, state, after)
                         }
-                    }) { Text("تأكيد") }
+                    }) { Text(context.getString(R.string.ui_confirm)) }
                 },
-                dismissButton = { TextButton(onClick = { confirmation = null }) { Text("إلغاء") } }
+                dismissButton = { TextButton(onClick = { confirmation = null }) { Text(context.getString(R.string.ui_cancel)) } }
             )
         }
     }
 }
 
-private fun memberState(state: String) = when (state) {
-    "pending" -> "قيد الموافقة"
-    "active" -> "نشط"
-    "suspended" -> "موقوف"
-    "revoked" -> "ملغى"
+private fun memberState(context:android.content.Context,state: String) = when (state) {
+    "pending" -> context.getString(R.string.admin_pending)
+    "active" -> context.getString(R.string.admin_active)
+    "suspended" -> context.getString(R.string.admin_suspended)
+    "revoked" -> context.getString(R.string.admin_revoked)
     else -> state
 }
 
-private fun actionLabel(action: String) = when (action) {
-    "approve" -> "قبول العضوية"
-    "suspend" -> "تعليق العضوية"
-    "reinstate" -> "إعادة التفعيل"
-    "revoke" -> "إلغاء العضوية نهائيًا"
-    "promoteModerator" -> "ترقية إلى مشرف"
-    "demoteMember" -> "إعادة إلى عضو"
+private fun actionLabel(context:android.content.Context,action: String) = when (action) {
+    "approve" -> context.getString(R.string.admin_approve)
+    "suspend" -> context.getString(R.string.admin_suspend)
+    "reinstate" -> context.getString(R.string.admin_reinstate)
+    "revoke" -> context.getString(R.string.admin_revoke)
+    "promoteModerator" -> context.getString(R.string.admin_promote)
+    "demoteMember" -> context.getString(R.string.admin_demote)
     else -> action
 }

@@ -375,3 +375,6 @@ Parent `869e2cfe7a0f4fb9468be50475e77ce10087e0a3`. Restored HFGA v2 calls are ac
 
 ## Backup secret cleanup on pre-start cancellation
 Parent `2ebdbc652002a07ce503bf877f976feb403bd66d`. Individual, group and large-file backup jobs enter their cleanup `try/finally` undispatched before suspension to IO, so even an already-cancelled UI scope wipes the mutable recovery phrase. Disposal invalidates the ticket and clears UI phrase fields. Actual standalone JVM/coroutines cancellation fixture passed 300 assertions over 100 cancelled scopes (cleanup entered, IO not started, char array wiped). Android UI/lifecycle not executed; no claim of rollback on cancellation after a blocking operation has already committed or wiping immutable JVM strings. Main unchanged.
+
+## Localized device administration, voice notes, conversations and group-call UI
+Parent `b7abc675b3eb707b31878f16b9422be311203903`. 76 Arabic/English resource pairs, migrated five panels and formatted device/connection/unread counts. Static key, reference and placeholder validation passed 241 checks. No Android compilation or UI tests executed. Main unchanged.

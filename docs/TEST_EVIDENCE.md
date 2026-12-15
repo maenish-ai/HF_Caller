@@ -192,3 +192,5 @@
 - Archived-call viewer resource references verified: 90 static checks passed. Android UI not executed.
 
 - Actual Kotlin/JVM coroutine fixture: 300 assertions over 100 already-cancelled scope launches with undispatched cleanup, no IO execution and zeroed char arrays. Android lifecycle not executed.
+
+- Static localization verification: 241 checks over 76 new pairs and references. Android aapt/Compose not run.
