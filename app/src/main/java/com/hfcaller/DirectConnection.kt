@@ -361,7 +361,7 @@ internal class DirectConnection(
                     }catch(cancelled:CancellationException){throw cancelled}
                     catch(_:Exception){return@launch}
                     finally {
-                        try{store.finishAutoExpiry(pin,request,result)}finally{refresh()}
+                        try{store.finishAutoExpiry(pin,request,if(accountEnabled && !closed)result else null)}finally{refresh()}
                     }
                 }
             }catch(cancelled:CancellationException){throw cancelled}
@@ -390,7 +390,7 @@ internal class DirectConnection(
                 val peer=requireNotNull(store.peers().firstOrNull{it.pin==pin})
                 val accepted=exchangeSharedExpiry(peer,request,::allowed)
                 if(!accepted)return@withContext false
-                check(allowed() && store.applySharedExpiry(pin,true,request)){"Remote accepted; local expiry not confirmed"}
+                check(allowed() && store.confirmManualExpiry(pin,request)){"Remote accepted; local expiry not confirmed"}
                 refresh()
                 true
             }finally{expirySending.finish(pin)}
