@@ -227,6 +227,89 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             db.setTransactionSuccessful()
         }finally{db.endTransaction()}
     }
+    fun sharedExpiryEnabled(pin:String):Boolean {
+        require(validPin(pin))
+        return readableDatabase.rawQuery("SELECT 1 FROM shared_expiry_opt_in WHERE peer=?",arrayOf(pin))
+            .use{it.moveToFirst()}
+    }
+
+    fun setSharedExpiry(pin:String,enabled:Boolean) {
+        require(validPin(pin))
+        val db=writableDatabase;db.beginTransaction()
+        try {
+            if(enabled){
+                require(canCommunicate(pin))
+                db.insertWithOnConflict("shared_expiry_opt_in",null,ContentValues().apply{put("peer",pin)},SQLiteDatabase.CONFLICT_IGNORE)
+            }else db.delete("shared_expiry_opt_in","peer=?",arrayOf(pin))
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+
+    private fun expiryArgs(pin:String,outgoing:Boolean,id:String)=arrayOf(pin,if(outgoing)"1" else "0",id)
+
+    private fun existingExpiry(db:SQLiteDatabase,args:Array<String>):BackupExpiry? =
+        db.rawQuery("SELECT ttl,expires FROM message_expiry WHERE peer=? AND outgoing=? AND id=?",args)
+            .use{if(it.moveToFirst())BackupExpiry(it.getInt(0),it.getLong(1))else null}
+
+    private fun sharedDays(db:SQLiteDatabase,args:Array<String>):Int? =
+        db.rawQuery("SELECT days FROM shared_expiry_receipts WHERE peer=? AND outgoing=? AND id=?",args)
+            .use{if(it.moveToFirst())it.getInt(0)else null}
+
+    private fun originalExpiryRequest(db:SQLiteDatabase,pin:String,outgoing:Boolean,id:String,days:Int):SharedExpiryRequest? {
+        require(days in SharedExpiryPolicy.durations && UUID.fromString(id).toString()==id)
+        if(!canCommunicate(pin)||isHistorical(db,pin,outgoing,id))return null
+        return db.rawQuery("SELECT kind,bytes FROM messages WHERE peer=? AND outgoing=? AND id=? AND delivered=1",
+            expiryArgs(pin,outgoing,id)).use{c->
+            if(!c.moveToFirst())null else {
+                val kind=c.getInt(0)
+                val bytes=clearMessage(pin,outgoing,id,kind,c.getBlob(1))
+                try{SharedExpiryRequest(id,kind,days,SharedExpiryWire.hash(bytes))}
+                finally{bytes.fill(0)}
+            }
+        }
+    }
+
+    /** Explicit author action on an already delivered live original. No durable outbound command. */
+    fun prepareSharedExpiry(message:Message,days:Int):SharedExpiryRequest {
+        require(message.outgoing && message.delivered && !message.historical)
+        val db=readableDatabase;db.beginTransaction()
+        try {
+            val args=expiryArgs(message.peer,true,message.id)
+            require(SharedExpiryPolicy.canApply(sharedDays(db,args),existingExpiry(db,args),days))
+            val result=requireNotNull(originalExpiryRequest(db,message.peer,true,message.id,days))
+            require(result.kind==message.kind)
+            db.setTransactionSuccessful()
+            return result
+        }finally{db.endTransaction()}
+    }
+
+    /** Commit an exact consented original; an ACK never extends an existing shorter timer. */
+    fun applySharedExpiry(pin:String,outgoing:Boolean,request:SharedExpiryRequest):Boolean {
+        val db=writableDatabase;db.beginTransaction()
+        try {
+            val args=expiryArgs(pin,outgoing,request.id)
+            val current=originalExpiryRequest(db,pin,outgoing,request.id,request.days)
+            val existing=existingExpiry(db,args)
+            val previous=sharedDays(db,args)
+            if(current!=request || (!outgoing && !sharedExpiryEnabled(pin)) ||
+                !SharedExpiryPolicy.canApply(previous,existing,request.days)){
+                db.setTransactionSuccessful();return false
+            }
+            if(previous==null){
+                val chosen=SharedExpiryPolicy.choose(existing,request.days,System.currentTimeMillis())
+                check(db.insertWithOnConflict("message_expiry",null,ContentValues().apply{
+                    put("peer",pin);put("outgoing",if(outgoing)1 else 0);put("id",request.id)
+                    put("ttl",chosen.days);put("expires",chosen.expires)
+                },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
+                check(db.insertOrThrow("shared_expiry_receipts",null,ContentValues().apply{
+                    put("peer",pin);put("outgoing",if(outgoing)1 else 0);put("id",request.id);put("days",request.days)
+                })!=-1L)
+            }
+            db.setTransactionSuccessful()
+            return true
+        }finally{db.endTransaction()}
+    }
+
     private fun scheduleExpiry(db:SQLiteDatabase,pin:String,outgoing:Boolean,id:String,now:Long){
         val days=retentionDays(pin)
         if(days==0)return
