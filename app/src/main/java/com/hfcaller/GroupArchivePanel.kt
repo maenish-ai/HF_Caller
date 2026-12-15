@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,8 +42,8 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
     var repeatPassword by remember{mutableStateOf("")}
     var status by remember{mutableStateOf("")}
     val guard=remember{BackupRequestGuard()}
-    DisposableEffect(guard){onDispose{guard.clear()}}
     fun clearPassword(){password="";repeatPassword=""}
+    DisposableEffect(guard){onDispose{guard.clear();clearPassword()}}
     fun cancelRequest(ticket:BackupRequestGuard.Ticket,message:String=""){
         if(guard.finish(ticket)){clearPassword();busy=false;dialog=false;status=message}
     }
@@ -53,7 +54,7 @@ internal fun GroupArchivePanel(store:GroupStore,liveGroupId:String?,close:()->Un
         }
         if(!guard.advance(ticket,stage,BackupStage.RUNNING))return
         val secret=password.toCharArray();clearPassword();dialog=false;busy=true
-        scope.launch{
+        scope.launch(start=CoroutineStart.UNDISPATCHED){
             try{
                 withContext(Dispatchers.IO){operation(secret)}
                 if(guard.current(BackupStage.RUNNING)===ticket)onSuccess()

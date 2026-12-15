@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -24,7 +25,6 @@ internal fun LargeFileArchivePanel(store:LargeFileReceiveStore,live:LargeFileMan
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val guard=remember{BackupRequestGuard()}
-    DisposableEffect(guard){onDispose{guard.clear()}}
     var rows by remember{mutableStateOf(emptyList<LargeFileManifest>())}
     var selected by remember{mutableStateOf<LargeFileManifest?>(null)}
     var plain by remember{mutableStateOf<LargeFileManifest?>(null)}
@@ -37,6 +37,7 @@ internal fun LargeFileArchivePanel(store:LargeFileReceiveStore,live:LargeFileMan
     var repeatPassword by remember{mutableStateOf("")}
     var status by remember{mutableStateOf("")}
     fun clearSecret(){password="";repeatPassword=""}
+    DisposableEffect(guard){onDispose{guard.clear();clearSecret()}}
     fun cancel(ticket:BackupRequestGuard.Ticket){
         if(guard.finish(ticket)){clearSecret();busy=false;dialog=false}
     }
@@ -45,7 +46,7 @@ internal fun LargeFileArchivePanel(store:LargeFileReceiveStore,live:LargeFileMan
         if(!BackupRequestGuard.validSecret(ticket.restoring,password,repeatPassword)){cancel(ticket);return}
         if(!guard.advance(ticket,stage,BackupStage.RUNNING))return
         val secret=password.toCharArray();clearSecret();dialog=false
-        scope.launch{
+        scope.launch(start=CoroutineStart.UNDISPATCHED){
             try{
                 withContext(Dispatchers.IO){block(secret)}
                 if(guard.current(BackupStage.RUNNING)===ticket){refresh++;status=context.getString(R.string.archive_success)}

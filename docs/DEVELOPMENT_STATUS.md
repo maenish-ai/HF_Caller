@@ -372,3 +372,6 @@ Parent `c1941fa85c6ad13b87b1a80c23437bc21bf9c56b`. BackupExport latches any boun
 
 ## Read-only archived group call viewer
 Parent `869e2cfe7a0f4fb9468be50475e77ce10087e0a3`. Restored HFGA v2 calls are accessible from the historical group archive, separate from message pages; source-relative direction, kind/outcome, date/duration and bilingual historical-only note. No dial control or membership activation. Hide stale rows during loading; failed reads clear list data. Static 90 resource-reference checks passed. Android Compose/Keystore tests pending. Main unchanged.
+
+## Backup secret cleanup on pre-start cancellation
+Parent `2ebdbc652002a07ce503bf877f976feb403bd66d`. Individual, group and large-file backup jobs enter their cleanup `try/finally` undispatched before suspension to IO, so even an already-cancelled UI scope wipes the mutable recovery phrase. Disposal invalidates the ticket and clears UI phrase fields. Actual standalone JVM/coroutines cancellation fixture passed 300 assertions over 100 cancelled scopes (cleanup entered, IO not started, char array wiped). Android UI/lifecycle not executed; no claim of rollback on cancellation after a blocking operation has already committed or wiping immutable JVM strings. Main unchanged.

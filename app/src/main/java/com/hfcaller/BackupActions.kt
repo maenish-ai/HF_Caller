@@ -32,6 +32,7 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -48,8 +49,8 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
     var status by remember { mutableStateOf("") }
 
     val guard=remember{BackupRequestGuard()}
-    DisposableEffect(guard){onDispose{guard.clear()}}
     fun clearSecret(){password="";repeatPassword=""}
+    DisposableEffect(guard){onDispose{guard.clear();clearSecret()}}
     fun cancelRequest(ticket:BackupRequestGuard.Ticket,message:String=""){
         if(guard.finish(ticket)){clearSecret();busy=false;visible=false;status=message}
     }
@@ -62,7 +63,7 @@ internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit
         if(!guard.advance(ticket,stage,BackupStage.RUNNING))return
         val secret=password.toCharArray()
         clearSecret();visible=false;busy=true;status=""
-        scope.launch {
+        scope.launch(start=CoroutineStart.UNDISPATCHED) {
             try {
                 withContext(Dispatchers.IO){operation(secret)}
                 if(guard.current(BackupStage.RUNNING)===ticket){
