@@ -403,4 +403,14 @@
     <string name="shared_expiry_accepted">تم تأكيد جدولة انتهاء الصلاحية على الهاتفين، وليس الحذف الفعلي.</string>
     <string name="shared_expiry_declined">لم يؤكد المستلم جدولة هذا الطلب. لم يُضف موعد جديد هنا.</string>
     <string name="shared_expiry_uncertain">تعذّر تأكيد النتيجة. قد يكون المستلم قد جدْول الحذف بالفعل. أعد طلب المدة نفسها للتحقق إذا بقيت الرسالة.</string>
+    <string name="auto_expiry_title">انتهاء صلاحية الرسائل الجديدة تلقائياً</string>
+    <string name="auto_expiry_active">طلب انتهاء الصلاحية تلقائياً: %1$d يوم</string>
+    <string name="auto_expiry_note">يُحفظ اختيارك للرسائل الجديدة فقط. بعد تسليم كل رسالة يرسل التطبيق طلباً واحداً، بشرط موافقة المستلم. قد لا يدعم الهاتف الآخر هذه الميزة، وقد تصل الرسالة من دون حذف مؤقت. راجع حالة كل رسالة؛ عند عدم التأكيد يمكنك طلب المدة نفسها يدوياً. إيقاف هذا الخيار يلغي الطلبات المنتظرة ولا يمحو المواعيد المؤكدة أو النسخ المحفوظة.</string>
+    <string name="auto_expiry_off">إيقاف الطلبات التلقائية</string>
+    <string name="auto_expiry_save">حفظ الإعداد</string>
+    <string name="auto_expiry_waiting">انتهاء الصلاحية (%1$d يوم): بانتظار الطلب</string>
+    <string name="auto_expiry_confirmed">انتهاء الصلاحية (%1$d يوم): تأكدت الجدولة وليس الحذف</string>
+    <string name="auto_expiry_declined">انتهاء الصلاحية (%1$d يوم): لم يوافق المستلم على الطلب</string>
+    <string name="auto_expiry_cancelled">انتهاء الصلاحية (%1$d يوم): أُلغي الطلب المنتظر</string>
+    <string name="auto_expiry_unconfirmed">انتهاء الصلاحية (%1$d يوم): النتيجة غير مؤكدة، تحقق يدوياً</string>
 </resources>
