@@ -26,4 +26,19 @@ class DeliveryRetryStateTest {
     @Test fun successfulDeliveryCanResetBackoff() {
         assertTrue(DeliveryRetryState().canRetry(0L))
     }
+
+    @Test fun monotonicDeadlineCannotWrapAndBecomeImmediatelyEligible() {
+        for (failures in 0..6) {
+            val previous = DeliveryRetryState(failures, 0)
+            val next = previous.failed(Long.MAX_VALUE - 1)
+            assertEquals(Long.MAX_VALUE, next.retryAtMillis)
+            assertFalse(next.canRetry(Long.MAX_VALUE - 1))
+            assertTrue(next.canRetry(Long.MAX_VALUE))
+            assertFalse(next.canRetry(-1))
+        }
+        assertTrue(runCatching { DeliveryRetryState(-1) }.isFailure)
+        assertTrue(runCatching { DeliveryRetryState(7) }.isFailure)
+        assertTrue(runCatching { DeliveryRetryState(0, -1) }.isFailure)
+        assertTrue(runCatching { DeliveryRetryState().failed(-1) }.isFailure)
+    }
 }
