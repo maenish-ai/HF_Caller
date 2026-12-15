@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-import unicodedata
+from identity_policy import display_name
 
 from device_api import BadRequest, DeviceApi, Response, _object
 from membership import MembershipError
@@ -31,14 +31,7 @@ class ProfileApi:
 
     @staticmethod
     def _name(value):
-        if not isinstance(value, str):
-            raise BadRequest("Invalid display name")
-        name = value.strip()
-        if not 1 <= len(name) <= 100 or any(unicodedata.category(c) in ("Cc", "Cs") or
-                ord(c) in (0x061c, 0x200e, 0x200f) or 0x202a <= ord(c) <= 0x202e or
-                0x2066 <= ord(c) <= 0x2069 for c in name):
-            raise BadRequest("Invalid display name")
-        return name
+        return display_name(value)
 
     def handle(self, method, path, authorization, body):
         routes = {"/v1/profile/me", "/v1/profile/update", "/v1/profile/revoke-other-sessions"}
