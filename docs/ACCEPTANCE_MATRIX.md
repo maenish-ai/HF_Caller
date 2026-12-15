@@ -41,3 +41,5 @@ A successful build is not equivalent to product acceptance. Do not promote any p
 - PR #23 and #28 passed required Android CI and merged. Voice notes PR #30 and group roster PR #31 are source implementations with tests pending; physical acceptance and full group workflow remain unverified.
 
 - PR #27, #30, #31 required Android CI passed and merged. Voice recording/playback and multi-device group acceptance remain untested physically. PR #32 durable roster, #33 packet and #34 interaction targeting tests awaiting CI; no live group messaging.
+
+- PR #34 and #32 passed required Android CI and merged. #33, #35, #36, #37 staged group text and large file foundations await exact-head tests; no live group/large-file transport or physical acceptance yet.

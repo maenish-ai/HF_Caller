@@ -29,6 +29,10 @@
 | Foreground voice notes | Merged; Android CI passed | PR #30 #101; physical microphone and playback acceptance pending |
 | Signed group roster foundation | Merged; Android CI passed | PR #31 #104; no group content delivery yet |
 
-| Durable private group roster store | Implemented; CI pending | PR #32; no transport/UI |
+| Durable private group roster store | Merged; Android CI passed | PR #32 #109 retry; no transport/UI |
 | Group text packet codec | Implemented; stacked CI pending | PR #33; no live transport |
-| Media/call request peer binding | Implemented; CI pending | PR #34 #106 |
+| Media/call request peer binding | Merged; Android CI passed | PR #34 #106 |
+
+| Group text delivery database | Implemented; stacked CI pending | PR #35; no group socket operation |
+| Large file manifest and chunk codec | Implemented; Android CI pending | PR #36; 32 MiB/64 KiB, no transport |
+| Durable large file receive staging | Implemented; stacked CI pending | PR #37; no sender/network/UI |
