@@ -101,7 +101,7 @@ class MembershipStore:
         return hmac.new(self._pepper, purpose + b"\x00" + value.encode("utf-8"), hashlib.sha256).digest()
 
     def _phone_key(self, verified_phone: str) -> bytes:
-        if not re.fullmatch(r"\+[1-9][0-9]{7,14}", verified_phone):
+        if not isinstance(verified_phone, str) or not re.fullmatch(r"\+[1-9][0-9]{7,14}", verified_phone):
             raise MembershipError("Invalid verified identity")
         return self._digest(b"phone-v1", verified_phone)
 
@@ -169,7 +169,7 @@ class MembershipStore:
 
     def redeem_invite(self, verified_phone: str, display_name: str, token: str) -> str:
         phone_key, name = self._phone_key(verified_phone), self._name(display_name)
-        if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
             raise MembershipError("Invitation unavailable")
         token_key = self._digest(b"invite-v1", token)
         with self._tx() as db:
