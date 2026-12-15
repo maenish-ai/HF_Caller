@@ -117,6 +117,16 @@ class VerificationTests(unittest.TestCase):
         with self.assertRaises(VerificationError):
             self.start("+12025550101", "192.0.2.2")
 
+    def test_transport_ip_and_challenge_receipt_privacy(self):
+        for ip in (None, 123, b"192.0.2.1", "fe80::1%eth0", "fe80::1%eth1"):
+            with self.subTest(ip=ip):
+                with self.assertRaises(VerificationError):
+                    self.verify.start(self.phone, ip)
+        receipt = self.verify.start(self.phone, "2001:db8::1")
+        self.assertNotIn(receipt.challenge_id, repr(receipt))
+        self.assertEqual(self.verify.confirm(receipt.challenge_id,
+                                            self.provider.codes[self.phone]).state, "active")
+
 
 if __name__ == "__main__":
     unittest.main()
