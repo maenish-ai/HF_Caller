@@ -22,7 +22,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
     val scope = rememberCoroutineScope()
     var localGroups by remember { mutableStateOf(emptyList<StoredGroup>()) }
     var selected by remember { mutableStateOf<String?>(null) }
-    var history by remember { mutableStateOf(emptyList<GroupHistoryText>()) }
+    var history by remember(selected) { mutableStateOf(emptyList<GroupHistoryText>()) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var version by remember { mutableStateOf(0) }
@@ -57,7 +57,7 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
         catch (_: Exception) { status = "تعذّر تحميل المجموعات." }
     }
     Row {
-        TextButton(onClick = { if (selected != null) selected = null else close() }) { Text("رجوع") }
+        TextButton(enabled=!busy,onClick = { if (selected != null) selected = null else close() }) { Text("رجوع") }
         Text("المجموعات الخاصة")
     }
     if (status.isNotBlank()) Text(status,color=MaterialTheme.colorScheme.error)
