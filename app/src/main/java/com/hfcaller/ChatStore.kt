@@ -24,6 +24,8 @@ internal data class Message(
     val storageRowId:Long=0L
 )
 
+internal data class PendingMessageRef(val id: String, val kind: Int)
+
 internal data class ChatPreferences(val pinned: Boolean = false, val archived: Boolean = false,
                                     val blocked: Boolean = false, val unread: Int = 0)
 
@@ -793,15 +795,17 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         }
     }
 
-    fun acknowledge(message: Message) {
+    fun acknowledge(message: Message) = acknowledge(message.peer, message.id)
+
+    fun acknowledge(pin: String, id: String) {
         val db=writableDatabase;db.beginTransaction()
         try{
             db.update("messages", ContentValues().apply { put("delivered", true) },
-                "peer = ? AND id = ? AND outgoing = 1", arrayOf(message.peer, message.id))
+                "peer = ? AND id = ? AND outgoing = 1", arrayOf(pin, id))
             db.execSQL("""UPDATE message_expiry SET expires=CAST(? AS INTEGER)+ttl*86400000
                 WHERE peer=? AND id=? AND outgoing=1 AND expires=0 AND EXISTS(
                 SELECT 1 FROM messages m WHERE m.peer=message_expiry.peer AND m.id=message_expiry.id AND m.outgoing=1 AND m.delivered=1)""",
-                arrayOf(System.currentTimeMillis().toString(),message.peer,message.id))
+                arrayOf(System.currentTimeMillis().toString(),pin,id))
             db.setTransactionSuccessful()
         }finally{db.endTransaction()}
     }
@@ -909,6 +913,20 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             "WHERE peer = ? AND outgoing = 1 AND delivered = 0 $kind AND NOT EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=messages.peer AND h.id=messages.id AND h.outgoing=messages.outgoing) ORDER BY time, rowid LIMIT $limit",
             arrayOf(pin)
         )
+    }
+
+    /** Queue scan returns only metadata. Decrypt one original at a time immediately before sending. */
+    fun pendingRefs(pin: String, attachmentOnly: Boolean, limit: Int = 5): List<PendingMessageRef> {
+        require(limit in 1..25)
+        val kind = if (attachmentOnly) "m.kind=3" else "m.kind IN (1,2)"
+        return readableDatabase.rawQuery("""SELECT m.id,m.kind FROM messages m JOIN peers p ON p.pin=m.peer
+            LEFT JOIN conversation_state s ON s.peer=m.peer
+            WHERE m.peer=? AND m.outgoing=1 AND m.delivered=0 AND $kind
+            AND coalesce(s.blocked,0)=0 AND NOT EXISTS(SELECT 1 FROM historical_messages h
+            WHERE h.peer=m.peer AND h.id=m.id AND h.outgoing=m.outgoing)
+            ORDER BY m.time,m.rowid LIMIT $limit""", arrayOf(pin)).use { c ->
+            buildList { while(c.moveToNext()) add(PendingMessageRef(c.getString(0),c.getInt(1))) }
+        }
     }
 
     /** Resolve the original (not an edited display body) immediately before a wire write.
