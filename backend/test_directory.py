@@ -155,3 +155,27 @@ class DirectoryTests(unittest.TestCase):
             self.store.begin_registration(self.b, self.spki)
         with self.assertRaises(MembershipError):
             self.store.begin_registration(self.b, self.spki)
+
+    def test_proof_invalidated_by_session_rotation_and_logout(self):
+        session = self.store.issue_verified("+12025550101")
+        challenge = self.store.begin_registration(session.access_token, self.spki)
+        current = self.store.refresh(session.refresh_token)
+        with self.assertRaises(MembershipError):
+            self.store.confirm_registration(current.access_token, self.spki,
+                self.verifier.sign(self.spki, challenge))
+        self.store.begin_registration(current.access_token, self.spki)
+        self.store.logout_authenticated(current.access_token)
+        with self.store._tx() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM device_challenges").fetchone()[0], 0)
+        self.assertEqual(self.register(), hashlib.sha256(self.spki).hexdigest())
+
+    def test_endpoint_format_validation(self):
+        for bad in ("[example.test]", "[192.168.1.2]", "example.test..",
+                    "\nexample.test", "example.test\r", "example.test" + " " * 300):
+            with self.subTest(bad=repr(bad)):
+                with self.assertRaises(MembershipError):
+                    self.store._host(bad)
+        for raw, expected in (("Example.Test.", "example.test"),
+                              ("[2001:db8::1]", "2001:db8::1"),
+                              ("192.168.1.2", "192.168.1.2")):
+            self.assertEqual(self.store._host(raw), expected)
