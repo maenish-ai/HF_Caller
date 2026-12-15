@@ -9,4 +9,9 @@ internal object BackupReplayPolicy {
     fun restorePendingMutation(version:Int, sameIdentity:Boolean, outgoing:Boolean, pending:Boolean,
                                historical:Boolean, linked:Boolean):Boolean =
         version<5 && sameIdentity && outgoing && pending && !historical && (version<4 || linked)
+
+    /** Do not let a new-format historical import delete or change a live pending send/edit. */
+    fun requireNoPendingConflict(version:Int,outgoing:Boolean,delivered:Boolean,historical:Boolean,mutationPending:Boolean){
+        if(version>=5)require(!mutationPending && (!outgoing || delivered || historical)){"Pending local work conflicts with backup"}
+    }
 }

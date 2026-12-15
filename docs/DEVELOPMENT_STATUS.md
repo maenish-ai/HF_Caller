@@ -381,3 +381,6 @@ Parent `b7abc675b3eb707b31878f16b9422be311203903`. 76 Arabic/English resource pa
 
 ## Group membership localization and conversation refresh correction
 Parent `6c176275481dfaac5cdb0bd1865937dc57f374ae`. 48 new bilingual group resources, localized review/recovery and membership controls, fixed missing context in conversation-list localization and clear stale rows after failed load. Static reference/placeholder checks passed 177. Android compilation not run. Main unchanged.
+
+## Protect live pending work during historical restore
+Parent `00a8cd4963ed0c55ab7d6d56e688c3caf14a654e`. HFB5/HFB6 restored tombstones or newer mutations cannot delete/change a live pending original or pending edit; conflict fails the enclosing transaction. Legacy archive behavior preserved. Original comparison scratch wiped. Actual standalone Kotlin/JVM BackupReplayPolicy `bd8340cf77245b184fe0982e937a1dd749c6532c` passed all 96 boolean/version combinations. Android restore rollback not run. Main unchanged.

@@ -196,3 +196,5 @@
 - Static localization verification: 241 checks over 76 new pairs and references. Android aapt/Compose not run.
 
 - Group panel/conversation static localization verification: 177 checks over 48 new pairs/references. Android Compose not executed.
+
+- Actual Kotlin/JVM pending-work restore policy: PASS 96 combinations, exact blob `bd8340cf77245b184fe0982e937a1dd749c6532c`; Android transaction integration pending.
