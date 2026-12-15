@@ -275,6 +275,7 @@ internal class LargeFileReceiveStore(
     fun writeLiveArchive(reviewed:LargeFileManifest,password:CharArray,output:OutputStream)=transaction{db->
         val entry=requireNotNull(read(db,reviewed.senderPin,reviewed.transferId))
         require(entry.state==FileReceiveState.COMPLETE && entry.manifest==reviewed)
+        require(indices(db,reviewed.senderPin,reviewed.transferId)==reviewed.chunkHashes.indices.toSet())
         LargeFileArchiveCodec.write(output,password,entry.manifest){index->
             db.rawQuery("SELECT bytes FROM chunks WHERE sender=? AND transfer_id=? AND part=?",
                 key(reviewed.senderPin,reviewed.transferId)+index.toString()).use{
@@ -307,7 +308,9 @@ internal class LargeFileReceiveStore(
         }
     }
     fun restoreArchive(input:InputStream,password:CharArray)=transaction{db->
+        var reviewed:LargeFileManifest?=null
         LargeFileArchiveCodec.read(input,password,{m->
+            reviewed=m
             val existing=readArchive(db,m)
             if(existing!=null)require(existing==m){"Conflicting archived file"}
             else{
@@ -328,16 +331,21 @@ internal class LargeFileReceiveStore(
                 put("bytes",protection.seal(bytes,"archive-part",m.senderPin,m.recipientPin,m.transferId,index.toString()))
             })!=-1L)
         })
+        requireArchiveCount(db,requireNotNull(reviewed))
     }
     fun writeArchivedFile(reviewed:LargeFileManifest,password:CharArray,output:OutputStream)=transaction{db->
         require(readArchive(db,reviewed)==reviewed)
+        requireArchiveCount(db,reviewed)
         LargeFileArchiveCodec.write(output,password,reviewed){index->requireNotNull(archivePart(db,reviewed,index))}
     }
-    private fun scanArchive(db:SQLiteDatabase,m:LargeFileManifest,output:OutputStream?=null){
+    private fun requireArchiveCount(db:SQLiteDatabase,m:LargeFileManifest){
         val count=db.rawQuery("SELECT count(*) FROM file_archive_parts WHERE sender=? AND recipient=? AND transfer_id=?",archiveKey(m)).use{
             check(it.moveToFirst());it.getInt(0)
         }
         require(count==m.chunkHashes.size)
+    }
+    private fun scanArchive(db:SQLiteDatabase,m:LargeFileManifest,output:OutputStream?=null){
+        requireArchiveCount(db,m)
         val whole=MessageDigest.getInstance("SHA-256")
         var size=0L
         for(index in m.chunkHashes.indices){

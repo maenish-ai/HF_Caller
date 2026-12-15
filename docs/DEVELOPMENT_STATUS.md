@@ -384,3 +384,6 @@ Parent `6c176275481dfaac5cdb0bd1865937dc57f374ae`. 48 new bilingual group resour
 
 ## Protect live pending work during historical restore
 Parent `00a8cd4963ed0c55ab7d6d56e688c3caf14a654e`. HFB5/HFB6 restored tombstones or newer mutations cannot delete/change a live pending original or pending edit; conflict fails the enclosing transaction. Legacy archive behavior preserved. Original comparison scratch wiped. Actual standalone Kotlin/JVM BackupReplayPolicy `bd8340cf77245b184fe0982e937a1dd749c6532c` passed all 96 boolean/version combinations. Android restore rollback not run. Main unchanged.
+
+## Exact archive part-set verification
+Parent `6ba0d4594608590bd55e8734e21df9aedfc747c2`. Completed live export rejects extra/missing stored indices before encryption. Historical archive reimport/re-export and plaintext export require exact part count; late mismatch rolls back import. Extra parts in one source/recipient/transfer scope cannot affect another. Actual SQLite fixture passed five assertion statements for scoped counts, extra row, rollback and recovery. Android Keystore/DB regression authored, not executed. Main unchanged.

@@ -43,6 +43,20 @@ class LargeFileArchiveStoreTest {
                 assertArrayEquals(raw,out.toByteArray())
                 assertTrue(runCatching{store.restoreArchive(ByteArrayInputStream(archive(manifest.copy(name="conflict.bin"))),secret)}.isFailure)
                 assertEquals(listOf(manifest),store.archives())
+                // Corrupt extra parts must never be silently accepted on reimport/re-export.
+                val db=store.writableDatabase
+                db.execSQL("INSERT INTO file_archive_parts(sender,recipient,transfer_id,part,bytes) VALUES(?,?,?,?,?)",
+                    arrayOf(sender,recipient,manifest.transferId,2,byteArrayOf(0)))
+                assertTrue(runCatching{store.restoreArchive(ByteArrayInputStream(bytes),secret)}.isFailure)
+                val refused=ByteArrayOutputStream()
+                assertTrue(runCatching{store.writeArchivedFile(manifest,secret,refused)}.isFailure)
+                assertEquals(0,refused.size())
+                var opened=false
+                assertTrue(runCatching{store.exportArchivedFile(manifest){opened=true;ByteArrayOutputStream()}}.isFailure)
+                assertFalse(opened)
+                db.delete("file_archive_parts","sender=? AND recipient=? AND transfer_id=? AND part=2",
+                    arrayOf(sender,recipient,manifest.transferId))
+                store.restoreArchive(ByteArrayInputStream(bytes),secret)
                 store.deleteArchive(manifest)
                 assertTrue(store.archives().isEmpty());assertEquals(0L,store.archivedPayloadBytes())
             }

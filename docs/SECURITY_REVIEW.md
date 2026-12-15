@@ -54,3 +54,5 @@ Dedicated pinned mTLS operation; selected peer and one-use OS consent bound in p
 - Backup mutable recovery phrases are wiped even if the owning coroutine scope is cancelled before dispatch; disposal clears input fields and invalidates operation ticket. Immutable strings and already-committed blocking operations cannot be retroactively erased/rolled back.
 
 - HFB5/6 import rejects conflicting tombstones/newer mutations targeting live pending local work. No silent deletion or replacement of such queue entries; old formats retain prior semantics. Android transaction regression pending.
+
+- HFLA archive restore/re-export requires exact stored part cardinality in addition to authenticated manifest and every part/whole-file digest. Existing extraneous local rows are rejected, not silently copied or ignored.
