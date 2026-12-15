@@ -79,8 +79,7 @@ class AccountApi:
             token = DeviceApi._token(authorization)
             if token is None:
                 return Response(401, {"error": "Not authorized"})
-            self.sessions.authenticate(token)
-            self.sessions.logout(token)
+            self.sessions.logout_authenticated(token)
             return Response(204)
         except (ValueError, RecursionError):
             return Response(400, {"error": "Invalid request"})
