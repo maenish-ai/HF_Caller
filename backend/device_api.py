@@ -70,7 +70,7 @@ class DeviceApi:
     def handle(self, method: str, path: str, authorization: str | None, body: bytes = b"") -> Response:
         """Only a trusted future HTTPS adapter may invoke this; never log request bodies."""
         routes = {"/v1/devices/registration/start", "/v1/devices/registration/confirm",
-                  "/v1/devices/publish", "/v1/directory/lookup"}
+                  "/v1/devices/publish", "/v1/devices/list", "/v1/devices/remove", "/v1/directory/lookup"}
         delete = re.fullmatch(r"/v1/devices/([0-9a-f]{64})", path)
         if not ((method == "POST" and path in routes) or (method == "DELETE" and delete)):
             return Response(404, {"error": "Unavailable"})
@@ -105,6 +105,13 @@ class DeviceApi:
                 pin = self.directory.confirm_registration(token, _decode(data["publicKeySpki"], 4096),
                                                           _decode(data["signature"], 256))
                 return Response(200, {"deviceId": pin, "registered": True})
+            if path == "/v1/devices/list":
+                self._fields(payload)
+                return Response(200, {"devices": self.directory.own_devices(token)})
+            if path == "/v1/devices/remove":
+                data = self._fields(payload, "deviceId")
+                self.directory.remove_device(token, data["deviceId"])
+                return Response(204)
             if path == "/v1/devices/publish":
                 data = self._fields(payload, "deviceId", "displayName", "host", "port", "publicKeySha256")
                 if not isinstance(data["displayName"], str) or not 1 <= len(data["displayName"].strip()) <= 100:

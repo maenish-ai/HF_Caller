@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import re
-import secrets
 
 from device_api import BadRequest, DeviceApi, Response, _object
 from directory import DeviceDirectory
@@ -45,11 +44,7 @@ class AdminApi:
                     ttl = data["ttlSeconds"]
                     if type(ttl) is not int or not 60 <= ttl <= 7 * 86400:
                         raise BadRequest("Invalid lifetime")
-                    invite = secrets.token_urlsafe(32)
-                    db.execute("INSERT INTO invites(token_key,issuer,expires) VALUES(?,?,?)",
-                               (self.store._digest(b"invite-v1", invite), actor_id,
-                                self.store._now() + ttl))
-                    self.store._audit(db, "invite_issued", actor_id, None)
+                    invite = self.store._issue_invite_in_tx(db, actor_id, ttl)
                     return Response(201, {"invitation": invite, "expiresInSeconds": ttl})
                 if path.endswith("/pending"):
                     DeviceApi._fields(data, "after", "limit")

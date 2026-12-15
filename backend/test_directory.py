@@ -134,3 +134,24 @@ class DirectoryTests(unittest.TestCase):
             self.store.confirm_registration(self.b, self.spki, self.verifier.sign(self.spki, challenge))
         self.verifier.verify = original
         self.assertEqual(self.register(), hashlib.sha256(self.spki).hexdigest())
+
+    def test_own_device_listing_revocation_is_owner_scoped_and_durable(self):
+        pin = self.register()
+        self.store.publish(self.b, pin, "example.test", 41693)
+        self.assertEqual(self.store.own_devices(self.a), [])
+        self.assertEqual(self.store.own_devices(self.b)[0]["deviceId"], pin)
+        self.assertTrue(self.store.own_devices(self.b)[0]["published"])
+        self.store.remove_device(self.a, pin)
+        self.assertEqual(len(self.store.own_devices(self.b)), 1)
+        self.store.remove_device(self.b, pin)
+        self.assertEqual(self.store.own_devices(self.b), [])
+        with self.assertRaises(MembershipError):
+            self.store.begin_registration(self.b, self.spki)
+        with self.assertRaises(MembershipError):
+            self.store.begin_registration(self.a, self.spki)
+
+    def test_repeated_device_challenge_has_persistent_budget(self):
+        for _ in range(self.store.REGISTRATION_HOURLY_BUDGET):
+            self.store.begin_registration(self.b, self.spki)
+        with self.assertRaises(MembershipError):
+            self.store.begin_registration(self.b, self.spki)

@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS membership_audit (
     target TEXT REFERENCES members(id),
     recorded_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS membership_audit_actor_event_time ON membership_audit(actor,event,recorded_at);
+CREATE INDEX IF NOT EXISTS invites_issuer_expiry ON invites(issuer,expires);
 """
 
 
@@ -134,16 +136,34 @@ class MembershipStore:
             self._audit(db, "bootstrap", member_id, member_id)
             return member_id
 
-    def issue_invite(self, actor_id: str, ttl_seconds: int = 3600) -> str:
+    INVITE_HOURLY_LIMIT = 20
+    INVITE_DAILY_LIMIT = 100
+    INVITE_OUTSTANDING_LIMIT = 20
+
+    def _issue_invite_in_tx(self, db, actor_id: str, ttl_seconds: int) -> str:
         if type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 7 * 86400:
             raise MembershipError("Invalid invitation lifetime")
+        self._require_actor(db, actor_id, ("admin", "moderator"))
+        now = self._now()
+        hour, day = db.execute("""SELECT COALESCE(SUM(CASE WHEN recorded_at>? THEN 1 ELSE 0 END),0),
+                                  COUNT(*) FROM membership_audit WHERE actor=? AND event='invite_issued'
+                                  AND recorded_at>?""", (now-3600, actor_id, now-86400)).fetchone()
+        outstanding = db.execute("""SELECT COUNT(*) FROM invites WHERE issuer=? AND consumed_by IS NULL
+                                    AND expires>?""", (actor_id, now)).fetchone()[0]
+        if (hour >= self.INVITE_HOURLY_LIMIT or day >= self.INVITE_DAILY_LIMIT
+                or outstanding >= self.INVITE_OUTSTANDING_LIMIT):
+            raise MembershipError("Invitation unavailable")
+        # Never reuse tokens. Expired unconsumed keys are not needed for authentication.
+        db.execute("DELETE FROM invites WHERE issuer=? AND consumed_by IS NULL AND expires<=?", (actor_id, now))
         token = secrets.token_urlsafe(32)
-        with self._tx() as db:
-            self._require_actor(db, actor_id, ("admin", "moderator"))
-            db.execute("INSERT INTO invites(token_key,issuer,expires) VALUES(?,?,?)",
-                       (self._digest(b"invite-v1", token), actor_id, self._now() + ttl_seconds))
-            self._audit(db, "invite_issued", actor_id, None)
+        db.execute("INSERT INTO invites(token_key,issuer,expires) VALUES(?,?,?)",
+                   (self._digest(b"invite-v1", token), actor_id, now + ttl_seconds))
+        self._audit(db, "invite_issued", actor_id, None)
         return token
+
+    def issue_invite(self, actor_id: str, ttl_seconds: int = 3600) -> str:
+        with self._tx() as db:
+            return self._issue_invite_in_tx(db, actor_id, ttl_seconds)
 
     def redeem_invite(self, verified_phone: str, display_name: str, token: str) -> str:
         phone_key, name = self._phone_key(verified_phone), self._name(display_name)

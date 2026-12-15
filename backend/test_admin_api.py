@@ -99,3 +99,11 @@ class AdminApiTests(unittest.TestCase):
         self.assertEqual(self.post("me", {}, token).status, 403)
         self.assertEqual(self.post("members/list", {"state":"suspended", "after":"", "limit":50}).body["members"][0]["memberId"], member)
         self.assertEqual(self.post("members/list", {"state":"all", "after":"", "limit":50}).status, 400)
+
+    def test_invitation_budget_shared_by_policy_and_api(self):
+        for _ in range(self.store.INVITE_HOURLY_LIMIT - 1):
+            self.store.issue_invite(self.admin, 60)
+        self.assertEqual(self.post("invitations", {"ttlSeconds": 60}).status, 201)
+        self.assertEqual(self.post("invitations", {"ttlSeconds": 60}).status, 403)
+        with self.assertRaises(MembershipError):
+            self.store.issue_invite(self.admin, 60)

@@ -25,6 +25,16 @@ CREATE TABLE IF NOT EXISTS devices (
     published_until INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS devices_member ON devices(member_id);
+CREATE TABLE IF NOT EXISTS revoked_device_keys (
+    fingerprint TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL REFERENCES members(id),
+    revoked_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS device_registration_events (
+    member_id TEXT NOT NULL REFERENCES members(id),
+    recorded_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS device_registration_member_time ON device_registration_events(member_id,recorded_at);
 CREATE TABLE IF NOT EXISTS device_challenges (
     fingerprint TEXT NOT NULL,
     member_id TEXT NOT NULL REFERENCES members(id),
@@ -53,6 +63,9 @@ class DeviceDirectory(SessionStore):
     LEASE = 3600
     CHALLENGE_TTL = 120
     MAX_DEVICES = 5
+    REGISTRATION_HOURLY_BUDGET = 30
+    REGISTRATION_DAILY_BUDGET = 100
+    MAX_REVOKED_KEYS_PER_MEMBER = 128
     MAX_PER_REQUEST = 10
     HOURLY_BUDGET = 30
     DAILY_BUDGET = 100
@@ -127,6 +140,14 @@ class DeviceDirectory(SessionStore):
             member = actor["member_id"]
             now = self._now()
             db.execute("DELETE FROM device_challenges WHERE expires<=?", (now,))
+            db.execute("DELETE FROM device_registration_events WHERE recorded_at<=?", (now-86400,))
+            if db.execute("SELECT 1 FROM revoked_device_keys WHERE fingerprint=?", (pin,)).fetchone():
+                raise MembershipError("Device unavailable")
+            hour, day = db.execute("""SELECT COALESCE(SUM(CASE WHEN recorded_at>? THEN 1 ELSE 0 END),0),
+                                      COUNT(*) FROM device_registration_events WHERE member_id=?""",
+                                   (now-3600, member)).fetchone()
+            if hour >= self.REGISTRATION_HOURLY_BUDGET or day >= self.REGISTRATION_DAILY_BUDGET:
+                raise MembershipError("Device unavailable")
             known = db.execute("SELECT member_id FROM devices WHERE fingerprint=?", (pin,)).fetchone()
             if known and known["member_id"] != member:
                 raise MembershipError("Device unavailable")
@@ -134,6 +155,7 @@ class DeviceDirectory(SessionStore):
                                      (member, pin)).fetchone()[0]
             if outstanding >= self.MAX_DEVICES:
                 raise MembershipError("Device unavailable")
+            db.execute("INSERT INTO device_registration_events VALUES(?,?)", (member, now))
             nonce = secrets.token_bytes(32)
             db.execute("""INSERT OR REPLACE INTO device_challenges
                           (fingerprint,member_id,session_id,nonce,expires) VALUES(?,?,?,?,?)""",
@@ -170,7 +192,7 @@ class DeviceDirectory(SessionStore):
                     self._actor(db, access_token)
                 except MembershipError:
                     valid = False
-                if valid:
+                if valid and not db.execute("SELECT 1 FROM revoked_device_keys WHERE fingerprint=?", (pin,)).fetchone():
                     known = db.execute("SELECT member_id FROM devices WHERE fingerprint=?", (pin,)).fetchone()
                     if known:
                         registered = known["member_id"] == member
@@ -208,13 +230,36 @@ class DeviceDirectory(SessionStore):
             db.execute("UPDATE devices SET host=NULL,published_until=0 WHERE fingerprint=? AND member_id=?",
                        (pin, actor["member_id"]))
 
+    def own_devices(self, access_token: str) -> list[dict]:
+        with self._tx() as db:
+            actor = self._actor(db, access_token)
+            now = self._now()
+            rows = db.execute("""SELECT fingerprint,host,published_until FROM devices
+                                 WHERE member_id=? ORDER BY fingerprint LIMIT ?""",
+                              (actor["member_id"], self.MAX_DEVICES)).fetchall()
+            return [{"deviceId": row["fingerprint"],
+                     "published": row["host"] is not None and row["published_until"] > now,
+                     "expiresInSeconds": max(0, row["published_until"]-now) if row["host"] is not None else 0}
+                    for row in rows]
+
     def remove_device(self, access_token: str, pin: str) -> None:
+        """Revoke a registered key permanently at this account service.
+        Existing independently paired direct peers must still unlink/block locally.
+        """
         self._check_pin(pin)
         with self._tx() as db:
             actor = self._actor(db, access_token)
-            db.execute("DELETE FROM device_challenges WHERE fingerprint=? AND member_id=?",
-                       (pin, actor["member_id"]))
-            db.execute("DELETE FROM devices WHERE fingerprint=? AND member_id=?", (pin, actor["member_id"]))
+            member = actor["member_id"]
+            if not db.execute("SELECT 1 FROM devices WHERE fingerprint=? AND member_id=?",
+                              (pin, member)).fetchone():
+                return
+            count = db.execute("SELECT count(*) FROM revoked_device_keys WHERE member_id=?", (member,)).fetchone()[0]
+            if count >= self.MAX_REVOKED_KEYS_PER_MEMBER:
+                raise MembershipError("Device unavailable")
+            db.execute("INSERT INTO revoked_device_keys VALUES(?,?,?)", (pin, member, self._now()))
+            db.execute("DELETE FROM device_challenges WHERE fingerprint=?", (pin,))
+            db.execute("DELETE FROM devices WHERE fingerprint=? AND member_id=?", (pin, member))
+            self._audit(db, "device_revoked", member, None)
 
     def lookup(self, access_token: str, phone_numbers: list[str]) -> list[dict]:
         if not isinstance(phone_numbers, list) or not 1 <= len(phone_numbers) <= self.MAX_PER_REQUEST:

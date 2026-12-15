@@ -175,3 +175,8 @@ POST /v1/admin/me with an empty JSON object returns only the active authenticate
 
 ## Local integration boundary
 `LocalAccountService` dispatches only defined account/device/admin routes. It requires an injected verification provider, independent secrets and a trusted client IP; it has no network listener, bootstrap endpoint or content routes. The local operator bootstrap remains outside the dispatcher. Never log request or response bodies, including tokens or invitations.
+
+## Account-owned device administration and issuance budgets
+- `POST /v1/devices/list` bearer + empty JSON object: 200 `{"devices":[{"deviceId":"<64 lowercase hex>","published":true,"expiresInSeconds":3600}]}`, at most five, own account only, no endpoint/SPKI disclosure.
+- `POST /v1/devices/remove` bearer + exact `{"deviceId":"<pin>"}`: 204 idempotent owner-scoped revocation; a removed registered pin cannot be re-registered, and its directory publication is removed. Existing separately paired direct peers are unaffected until local unlink/block; device removal does not revoke all account sessions. Recovery and operator review of permanent revocation cap remain required.
+- Invitation issuance uses one transactional policy for both local and API callers: 20/hour, 100/day, 20 active unconsumed per issuer. Registration challenge starts are limited to 30/hour and 100/day per active member; existing challenge cap applies. No distributed or edge/IP rate-limit claim. Local/mock service only.
