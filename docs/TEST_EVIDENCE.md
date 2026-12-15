@@ -120,3 +120,5 @@
 - Actual isolated SQLite 1600-row paging/index fixture: PASS 12 assertions (deleted page anchors, page sizes 8/30, three query plans and idempotent index migration). Android-specific encryption and migration regression authored only; no Android build. RetryWorkPolicy read-back SHA matched tested source.
 
 - Actual local standalone Kotlin/JVM execution: AdaptiveVideoPolicy blob `88fcf0748ef8d3aede5298764de523b945dd964a`, PASS 2130 generated assertions (hysteresis, thresholds, fast audio-only, group conservative profile); unit regression authored. No Android camera/network integration execution.
+
+- Actual local standalone Kotlin/JVM CameraConsentPolicy blob `47d2e7252a255ebdaf1e58bd31c49b7f69fdf9d7` passed 256 generated session/permission combinations. AdaptiveVideoPolicy read-back blob verified. Android permission dialog, hardware and consolidated CI not executed.

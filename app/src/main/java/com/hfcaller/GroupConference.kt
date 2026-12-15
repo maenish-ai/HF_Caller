@@ -54,10 +54,16 @@ internal class GroupConference(
     val running:Boolean get()=!stopped.get()
     fun hasLink(pin:String)=links.containsKey(pin)
     private fun permitted()=running && allowed() && VideoCallMedia.microphonePermitted(context)
-    fun toggleCamera(){if(offer.video && permitted()){
+    val hasLocalCamera:Boolean get()=VideoCallMedia.hasCamera(context)
+    @Synchronized fun disableCamera(){
         if(cameraEnabled.value){cameraEnabled.value=false;clearCameraFrames()}
-        else if(VideoCallMedia.cameraPermitted(context))cameraEnabled.value=true
-    }}
+    }
+    @Synchronized fun enableCamera(requestedSession:String?):Boolean {
+        val canEnable=CameraConsentPolicy.canEnable(requestedSession,offer.sessionId,allowed(),
+            permitted(),VideoCallMedia.cameraPermitted(context),offer.video && connected.value.isNotEmpty())
+        if(canEnable && !cameraEnabled.value){clearCameraFrames();cameraEnabled.value=true}
+        return canEnable
+    }
     fun switchCamera(){if(offer.video && permitted()){
         cameraFacing.update{if(it==CameraFacing.FRONT)CameraFacing.BACK else CameraFacing.FRONT}
         clearCameraFrames()
@@ -128,7 +134,6 @@ internal class GroupConference(
             while(permitted() && connected.value.isEmpty() && SystemClock.elapsedRealtime()<deadline)delay(100)
             if(!permitted() || connected.value.isEmpty())return
             require(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
-            require(!offer.video || VideoCallMedia.hasCamera(context))
             val rate=16_000;val encoding=AudioFormat.ENCODING_PCM_16BIT
             val inSize=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,encoding)
             val outSize=AudioTrack.getMinBufferSize(rate,AudioFormat.CHANNEL_OUT_MONO,encoding)

@@ -24,8 +24,9 @@ internal fun GroupConferencePanel(session:GroupConference,peers:List<Peer>,end:(
         Text("المكالمة تنتهي عند مغادرة التطبيق أو قفله. لا تُمرّر وسائط الأعضاء عبر أي هاتف آخر.")
         TextButton(onClick=end){Text("مغادرة المكالمة")}
         if(session.offer.video){
-            TextButton(onClick=session::toggleCamera){Text(if(camera)"إيقاف الكاميرا" else "تشغيل الكاميرا")}
-            TextButton(onClick=session::switchCamera){Text(if(facing==CameraFacing.FRONT)"الكاميرا الأمامية · تبديل" else "الكاميرا الخلفية · تبديل")}
+            ExplicitCameraControl(camera,session.hasLocalCamera,
+                session.offer.sessionId.takeIf{connected.isNotEmpty()},session::enableCamera,session::disableCamera)
+            if(session.hasLocalCamera)TextButton(onClick=session::switchCamera){Text(if(facing==CameraFacing.FRONT)"الكاميرا الأمامية · تبديل" else "الكاميرا الخلفية · تبديل")}
             if(camera)VideoQualityLabel(captureProfile)
             Text("تبدأ الكاميرا متوقفة حتى تختار تشغيلها.")
         }

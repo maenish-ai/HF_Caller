@@ -144,7 +144,8 @@ internal fun CallerHome(
         } else if (!granted) error = "اسمح بالميكروفون لإجراء المكالمات."
     }
 
-    val videoPermissions=arrayOf(Manifest.permission.CAMERA,microphone)
+    // Camera permission is requested only by the explicit in-call capture control.
+    val videoPermissions=arrayOf(microphone)
     fun videoGranted()=videoPermissions.all{context.checkSelfPermission(it)==PackageManager.PERMISSION_GRANTED}
     var pendingVideoPin by remember {mutableStateOf<String?>(null)}
     var pendingVideoRequest by remember {mutableStateOf<DirectConnection.IncomingCall?>(null)}
@@ -153,7 +154,7 @@ internal fun CallerHome(
         if(target!=null && videoGranted())scope.launch{
             val peer=withContext(Dispatchers.IO){store.peers().firstOrNull{it.pin==target}}
             if(peer!=null)connection.callVideo(peer)
-        } else error="اسمح بالكاميرا والميكروفون لمكالمة الفيديو."
+        } else error="اسمح بالميكروفون لمكالمة الفيديو. يمكنك تشغيل الكاميرا لاحقاً."
     }
     val acceptVideoPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){_ ->
         val request=pendingVideoRequest;pendingVideoRequest=null

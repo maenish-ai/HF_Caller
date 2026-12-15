@@ -1,5 +1,9 @@
 package com.hfcaller
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -22,16 +26,48 @@ internal fun VideoCallPanel(connection:DirectConnection) {
     val camera by connection.videoCameraEnabled.collectAsState()
     val captureProfile by connection.videoCaptureProfile.collectAsState()
     val facing by connection.videoCameraFacing.collectAsState()
+    val sessionId by connection.callSession.collectAsState()
     Column {
         VideoPreview(remote,"الطرف الآخر")
         VideoPreview(local,"الكاميرا المحلية")
         Row {
-            TextButton(onClick=connection::toggleVideoCamera){Text(if(camera)"إيقاف الكاميرا" else "تشغيل الكاميرا")}
-            TextButton(onClick=connection::switchVideoCamera){Text(if(facing==CameraFacing.FRONT)"الكاميرا الأمامية · تبديل" else "الكاميرا الخلفية · تبديل")}
+            ExplicitCameraControl(camera,connection.hasLocalCamera,sessionId,connection::enableVideoCamera,connection::disableVideoCamera)
+            if(connection.hasLocalCamera)TextButton(onClick=connection::switchVideoCamera){Text(if(facing==CameraFacing.FRONT)"الكاميرا الأمامية · تبديل" else "الكاميرا الخلفية · تبديل")}
         }
         if(camera)VideoQualityLabel(captureProfile)
         Text("تبدأ الكاميرا متوقفة حتى تختار تشغيلها.")
         Text("تنتهي مكالمة الفيديو عند مغادرة التطبيق أو قفله.")
+    }
+}
+
+/** Permission results are bound to the original session. Never auto-start the camera. */
+@Composable
+internal fun ExplicitCameraControl(enabled:Boolean,available:Boolean,sessionId:String?,
+                                   enable:(String?)->Boolean,disable:()->Unit) {
+    val context=LocalContext.current
+    val latestEnable by rememberUpdatedState(enable)
+    var pending by remember{mutableStateOf<String?>(null)}
+    var error by remember(sessionId){mutableStateOf("")}
+    val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+        val requested=pending;pending=null
+        if(requested!=null && granted){
+            if(!latestEnable(requested))error="انتهت صلاحية طلب تشغيل الكاميرا."
+        }else if(requested!=null)error="لم يُمنح إذن الكاميرا. يمكنك متابعة المكالمة."
+    }
+    Column{
+        TextButton(enabled=available && (enabled || sessionId!=null) && pending==null,onClick={
+            error=""
+            if(enabled)disable()
+            else if(VideoCallMedia.cameraPermitted(context)){
+                if(!enable(sessionId))error="الكاميرا غير متاحة في هذه المكالمة."
+            }else{
+                pending=sessionId
+                try{permission.launch(Manifest.permission.CAMERA)}
+                catch(_:Exception){pending=null;error="تعذّر طلب إذن الكاميرا."}
+            }
+        }){Text(if(enabled)"إيقاف الكاميرا" else "تشغيل الكاميرا")}
+        if(!available)Text("لا توجد كاميرا محلية؛ يمكنك مشاهدة فيديو الطرف الآخر.",style=MaterialTheme.typography.labelSmall)
+        if(error.isNotEmpty())Text(error,style=MaterialTheme.typography.labelSmall)
     }
 }
 

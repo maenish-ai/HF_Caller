@@ -160,7 +160,8 @@ internal class DirectConnection(
             cameraRevision.incrementAndGet();localVideo.value=null
         }
     }
-    val supportsVideo:Boolean get()=mediaContext?.let(VideoCallMedia::hasCamera)==true
+    val supportsVideo:Boolean get()=mediaContext!=null
+    val hasLocalCamera:Boolean get()=mediaContext?.let(VideoCallMedia::hasCamera)==true
 
     fun setVideoForeground(visible:Boolean) {
         synchronized(lock) {
@@ -184,12 +185,16 @@ internal class DirectConnection(
         }
     }
 
-    fun toggleVideoCamera()=synchronized(lock){
-        if(activeVideo && videoActive.value && videoForeground && !closed){
-            if(cameraEnabled.value){cameraEnabled.value=false;cameraRevision.incrementAndGet();localVideo.value=null}
-            else if(mediaContext?.let(VideoCallMedia::cameraPermitted)==true){cameraRevision.incrementAndGet();cameraEnabled.value=true}
-            else status.value="إذن الكاميرا غير متاح."
-        }
+    fun disableVideoCamera()=synchronized(lock){
+        if(cameraEnabled.value){cameraEnabled.value=false;cameraRevision.incrementAndGet();localVideo.value=null}
+    }
+
+    fun enableVideoCamera(requestedSession:String?):Boolean=synchronized(lock){
+        val permitted=CameraConsentPolicy.canEnable(requestedSession,callSession.value,videoForeground,
+            accountEnabled && !closed,mediaContext?.let(VideoCallMedia::cameraPermitted)==true,
+            activeVideo && videoActive.value && active?.isClosed==false)
+        if(permitted && !cameraEnabled.value){cameraRevision.incrementAndGet();cameraEnabled.value=true}
+        permitted
     }
 
     val updates = MutableStateFlow(0)
@@ -604,16 +609,15 @@ internal class DirectConnection(
         return current.verified
     }
 
-    private fun groupPermission(video:Boolean):Boolean {
+    private fun groupPermission():Boolean {
         val context=mediaContext?:return false
-        return context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED &&
-            (!video || VideoCallMedia.permitted(context))
+        return VideoCallMedia.microphonePermitted(context)
     }
 
     fun callGroup(offer:GroupCallOffer) {
         scope.launch {
             try{
-                require(offer.initiator==identity.pin && videoForeground && accountEnabled && groupPermission(offer.video))
+                require(offer.initiator==identity.pin && videoForeground && accountEnabled && groupPermission())
                 val session=reserveConference(offer,checkedGroup(offer),null)?:return@launch
                 runConference(session)
                 for(pin in session.members-identity.pin)scope.launch {
@@ -643,7 +647,7 @@ internal class DirectConnection(
         val authorization=MediaAuthorization{checkedGroup(offer);true}
         synchronized(lock){
             if(closed || !accountEnabled || !foreground || !videoForeground || active!=null ||
-                conference.value!=null || incomingGroup.value!==request || !groupPermission(offer.video))return null
+                conference.value!=null || incomingGroup.value!==request || !groupPermission())return null
             val session=GroupConference(offer,roster.roster.title,members,identity.pin,context,scope,
                 {videoForeground && accountEnabled && !closed && authorization.permitted() && VideoCallMedia.microphonePermitted(context)},
                 {muted.value})
@@ -747,7 +751,7 @@ internal class DirectConnection(
 
     private fun dial(peer:Peer,video:Boolean) {
         val context=mediaContext
-        if(video && (context==null || !videoForeground || !VideoCallMedia.permitted(context)))return
+        if(video && (context==null || !videoForeground || !VideoCallMedia.microphonePermitted(context)))return
         scope.launch {
             val attempt=CallAttempt(peer.pin,true,if(video)CallKind.VIDEO else CallKind.AUDIO)
             try {
@@ -788,7 +792,7 @@ internal class DirectConnection(
         callActive.value=true
         if(video) {
             val context=requireNotNull(mediaContext)
-            require(videoForeground && VideoCallMedia.permitted(context))
+            require(videoForeground && VideoCallMedia.microphonePermitted(context))
             cameraFacing.value=VideoCameraSource.defaultFacing(context)
             cameraEnabled.value=false;videoActive.value=true
             status.value="مكالمة فيديو نشطة"
@@ -819,7 +823,7 @@ internal class DirectConnection(
                 val answer=runBlocking{withTimeoutOrNull(RING_TIMEOUT.toLong()){request.answer.await()}}
                 incoming.compareAndSet(request,null)
                 val permitted=answer==true && foreground && accountEnabled && store.canCommunicate(peer.pin) &&
-                    (!video || (videoForeground && mediaContext?.let(VideoCallMedia::permitted)==true))
+                    (!video || (videoForeground && mediaContext?.let(VideoCallMedia::microphonePermitted)==true))
                 attempt.outcome=if(answer==null)CallOutcome.MISSED else CallOutcome.NOT_ACCEPTED
                 output.writeByte(if(permitted)ACCEPTED else REJECTED);output.flush()
                 if(permitted) {

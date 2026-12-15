@@ -24,7 +24,6 @@ internal object VideoCallMedia {
     fun hasCamera(context:Context)=context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
     fun cameraPermitted(context:Context)=hasCamera(context) && context.checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED
     fun microphonePermitted(context:Context)=context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
-    fun permitted(context:Context)=cameraPermitted(context) && microphonePermitted(context)
 
     /** A frame may be decoded only after dimensions are checked, not merely its encoded length. */
     fun boundedImage(image:VideoImage):Boolean {
@@ -38,7 +37,7 @@ internal object VideoCallMedia {
     fun run(context:Context,socket:SSLSocket,scope:CoroutineScope,allowed:()->Boolean,
             muted:()->Boolean,cameraEnabled:()->Boolean,cameraFacing:()->CameraFacing,cameraRevision:()->Long,disableCamera:()->Unit,
             local:(VideoImage?)->Unit,remote:(VideoImage?)->Unit,audioArrived:()->Unit,profileChanged:(VideoCaptureProfile)->Unit) {
-        require(permitted(context) && allowed())
+        require(microphonePermitted(context) && allowed())
         val rate=16_000;val encoding=AudioFormat.ENCODING_PCM_16BIT
         val inSize=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,encoding)
         val outSize=AudioTrack.getMinBufferSize(rate,AudioFormat.CHANNEL_OUT_MONO,encoding)
