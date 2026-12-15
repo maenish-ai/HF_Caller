@@ -393,3 +393,6 @@ Parent `e93940818543e92ee80a447cb341fa39dc18e267`. Wipe discarded/finished draft
 
 ## Fixed Drive appData archive targets and strict upload location
 Parent `936e29153068ec44190e670856486faa96686f09`. Existing chat category filenames preserved; add separate fixed group and completed-file archive targets and size caps. Drive list requires exact target name and distinct validated file IDs; resumable Location accepted only for the expected HTTPS Google API upload path, without credentials/fragments or unexpected ports. Actual standalone JVM policy `d4a497ea9a2f4a8985decac9aa13847b9cb9c96c` passed 72 assertions. No live Drive/OAuth requests or Android build; group/file UI integration pending. Main unchanged.
+
+## Exact bounded Drive download stream
+Parent `47c6fee38f3b49cc2ba510731171b598ebc92417`. Restore reads through a fail-latched input bound by target maximum and declared Content-Length when available; verifies real EOF and rejects short, extra, stalled or invalid-progress reads. Request identity content encoding; all current transactional restore parsers verify EOF before committing. Actual standalone JVM `826d434a697b8703f95f6f507769557148dc9ef9` passed 390 assertions. No actual HTTP/OAuth/Android test. Main unchanged.

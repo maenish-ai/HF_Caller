@@ -47,7 +47,10 @@ internal class DriveBackup(private val accessToken: String) {
             check(connection.responseCode == 200)
             val length = connection.contentLengthLong
             if(length!=-1L)target.checkLength(length)
-            connection.inputStream.use(consume)
+            DriveDownloadInput(connection.inputStream,target.maximum,length).use{input->
+                consume(input)
+                check(input.verifiedEnd){"Backup parser did not verify complete download"}
+            }
         }
     }
 
@@ -84,6 +87,7 @@ internal class DriveBackup(private val accessToken: String) {
             connection.connectTimeout = 12_000
             connection.readTimeout = 25_000
             connection.setRequestProperty("Authorization", "Bearer $accessToken")
+            connection.setRequestProperty("Accept-Encoding","identity")
             return operation(connection)
         } finally {
             connection.disconnect()

@@ -60,3 +60,5 @@ Dedicated pinned mTLS operation; selected peer and one-use OS consent bound in p
 - Voice note draft and explicit send copy have separate mutable buffer lifetimes; discarded draft and send scratch are overwritten where controlled, stale released audio callbacks ignored. No promise of full JVM/provider memory erasure.
 
 - Drive archive object names and limits are fixed, not supplied by users; appData scope only. Validate returned object names/IDs and resumable upload origin/path. No token logged or new external scope requested.
+
+- Drive ciphertext downloads use a per-target maximum even without Content-Length, verify declared length/EOF before transactional import completion, and reject non-progressing or out-of-contract input. No proof of external provider availability.
