@@ -34,6 +34,7 @@ internal class VerifiedGroupRoster internal constructor(
     val roster: GroupRoster
         get() = snapshot.copy(ownerSpki = snapshot.ownerSpki.copyOf(), memberPins = snapshot.memberPins.toList())
     internal fun samePayload(other: VerifiedGroupRoster): Boolean = MessageDigest.isEqual(digest, other.digest)
+    internal fun rosterDigest(): ByteArray = digest.copyOf()
 }
 
 /** Owner-signed membership metadata. No group shared keys or content transport in this batch. */
