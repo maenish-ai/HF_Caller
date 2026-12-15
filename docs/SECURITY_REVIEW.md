@@ -38,3 +38,5 @@ Dedicated pinned mTLS operation; selected peer and one-use OS consent bound in p
 - Backup UI uses process-local one-use operation tickets, rejects stale/duplicate picker and OAuth callbacks, rechecks password before crypto, binds category and direction, and clears secret fields on cancellation. No saved-state password or access token. Android activity-result/OAuth lifecycle acceptance still pending.
 
 - Screen viewer observes atomic lease-bound frame snapshot; stale publishers cannot affect new accepted share. Large-file raw export verifies reviewed complete bytes before opening destination; no atomic provider replacement guarantee. Picker callback requires process-local outstanding selection. Android validation still pending.
+
+- Recheck exact pending original and current authorization immediately before writes, require canonical inbound UUID and linked identity inside original receive transaction; large-file commands recheck after negotiation and before durable receive. Bytes already in flight cannot be revoked; existing direct TLS unchanged.

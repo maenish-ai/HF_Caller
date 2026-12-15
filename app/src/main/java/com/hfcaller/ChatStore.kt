@@ -728,7 +728,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     }
 
     /** Exact retries and retained deletion witnesses ACK normally without another notification. */
-    fun receiveInserted(pin: String, id: String, kind: Int, bytes: ByteArray): Boolean {
+    fun receiveInserted(pin: String, id: String, kind: Int, bytes: ByteArray, requireLinked:Boolean=false): Boolean {
         require(pin.matches(Regex("[0-9a-f]{64}")))
         require(UUID.fromString(id).toString()==id)
         requireValidPayload(kind, bytes)
@@ -745,7 +745,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         }
         db.beginTransaction()
         try {
-            require(!preferences(pin).blocked)
+            require(if(requireLinked)canCommunicate(pin)else !preferences(pin).blocked)
             val tombstone=deleted(db,pin,false,id)
             if(tombstone!=null) {
                 require(tombstone.first==kind && MessageDigest.isEqual(tombstone.second,digest(bytes)))
@@ -910,6 +910,18 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             arrayOf(pin)
         )
     }
+
+    /** Resolve the original (not an edited display body) immediately before a wire write.
+     * Missing, blocked, unpaired, acknowledged and historical rows cannot be sent. */
+    fun pendingOriginal(pin:String,id:String,kind:Int):ByteArray? =
+        readableDatabase.rawQuery("""SELECT m.kind,m.bytes FROM messages m JOIN peers p ON p.pin=m.peer
+            LEFT JOIN conversation_state s ON s.peer=m.peer
+            WHERE m.peer=? AND m.id=? AND m.kind=? AND m.outgoing=1 AND m.delivered=0
+            AND coalesce(s.blocked,0)=0 AND NOT EXISTS(SELECT 1 FROM historical_messages h
+            WHERE h.peer=m.peer AND h.id=m.id AND h.outgoing=m.outgoing)""",
+            arrayOf(pin,id,kind.toString())).use{
+                if(it.moveToFirst())clearMessage(pin,true,id,it.getInt(0),it.getBlob(1))else null
+            }
 
     /** Version 3 keeps original replay digests and edits, and distinguishes restored historical identities.
      * A different device imports history without reactivating old peer trust or pending transmissions.

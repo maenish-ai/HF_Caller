@@ -42,9 +42,11 @@ internal object LargeFileWire {
 
     /** Caller must supply the actual authenticated recipient certificate pin. */
     fun offer(input: DataInputStream, output: DataOutputStream, sender: LargeFileSendStore,
-              recipient: String, id: String): FileReceiveState {
+              recipient: String, id: String,allowed:()->Boolean={true}): FileReceiveState {
         negotiate(input)
+        require(allowed())
         val frame = sender.offer(recipient, id)
+        require(allowed())
         output.writeByte(OFFER)
         writeFrame(output, frame, LargeFileCodec.MAX_MANIFEST)
         output.flush()
@@ -65,10 +67,12 @@ internal object LargeFileWire {
 
     /** Send at most one outstanding chunk; no transmission before receiver acceptance. */
     fun chunk(input: DataInputStream, output: DataOutputStream, sender: LargeFileSendStore,
-              recipient: String, id: String): Boolean {
+              recipient: String, id: String,allowed:()->Boolean={true}): Boolean {
         negotiate(input)
+        require(allowed())
         validId(id)
         val (index,frame) = sender.nextChunk(recipient,id) ?: return false
+        require(allowed())
         output.writeByte(CHUNK)
         output.writeUTF(id)
         writeFrame(output,frame,LargeFileCodec.MAX_FRAME)
@@ -81,12 +85,14 @@ internal object LargeFileWire {
 
     /** Completion is distinct from acknowledging the last part. */
     fun finish(input: DataInputStream, output: DataOutputStream, sender: LargeFileSendStore,
-               recipient: String, id: String) {
+               recipient: String, id: String,allowed:()->Boolean={true}) {
         negotiate(input)
+        require(allowed())
         val progress = requireNotNull(sender.progress(recipient,id))
         require(progress.state in listOf(FileSendState.CHUNKS_ACKED,FileSendState.COMPLETE))
         val manifest = sender.offer(recipient,id)
         val expected = digest(manifest)
+        require(allowed())
         output.writeByte(FINISH)
         output.writeUTF(id)
         output.write(expected)
@@ -96,10 +102,12 @@ internal object LargeFileWire {
     }
 
     fun cancel(input: DataInputStream, output: DataOutputStream, sender: LargeFileSendStore,
-               recipient: String, id: String) {
+               recipient: String, id: String,allowed:()->Boolean={true}) {
         negotiate(input)
+        require(allowed())
         validId(id)
         val expected = sender.cancellationDigest(recipient,id)
+        require(allowed())
         output.writeByte(CANCEL)
         output.writeUTF(id)
         output.write(expected)
@@ -110,11 +118,12 @@ internal object LargeFileWire {
 
     /** authenticatedSender comes from the certificate, never from a request field. */
     fun receive(input: DataInputStream, output: DataOutputStream, receiver: LargeFileReceiveStore,
-                authenticatedSender: String,newOffer:()->Unit={}) {
+                authenticatedSender: String,allowed:()->Boolean={true},newOffer:()->Unit={}) {
         output.writeByte(READY); output.writeByte(VERSION); output.flush()
         when (input.readUnsignedByte()) {
             OFFER -> {
                 val frame = readFrame(input,LargeFileCodec.MAX_MANIFEST)
+                require(allowed())
                 val result=receiver.offerDetailed(frame,authenticatedSender)
                 if(result.created)newOffer()
                 output.writeByte(when (result.state) {
@@ -129,6 +138,7 @@ internal object LargeFileWire {
                 val id = input.readUTF()
                 validId(id)
                 val frame = readFrame(input,LargeFileCodec.MAX_FRAME)
+                require(allowed())
                 receiver.receive(authenticatedSender,id,frame)
                 ack(output,digest(frame))
             }
@@ -138,6 +148,7 @@ internal object LargeFileWire {
                 val expected = ByteArray(32).apply(input::readFully)
                 val progress = requireNotNull(receiver.progress(authenticatedSender,id))
                 require(MessageDigest.isEqual(expected,LargeFileCodec.manifestDigest(progress.manifest)))
+                require(allowed())
                 receiver.finish(authenticatedSender,id)
                 ack(output,expected)
             }
@@ -145,6 +156,7 @@ internal object LargeFileWire {
                 val id = input.readUTF()
                 validId(id)
                 val expected = ByteArray(32).apply(input::readFully)
+                require(allowed())
                 receiver.cancelFromSender(authenticatedSender,id,expected)
                 ack(output,expected)
             }

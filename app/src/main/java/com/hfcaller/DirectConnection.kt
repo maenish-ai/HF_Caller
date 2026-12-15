@@ -82,7 +82,7 @@ internal class DirectConnection(
     fun isAccountTrafficAllowed(): Boolean {
         val grant=accountGrant
         if(grant===expiredGrant || !grant.enabled)return false
-        if(grant.permits(System.currentTimeMillis(),SystemClock.elapsedRealtime()))return true
+        if(grant.permits(System.currentTimeMillis(),SystemClock.elapsedRealtime()))return grant===accountGrant && grant!==expiredGrant
         synchronized(lock) {
             if(accountGrant===grant)expiredGrant=grant
         }
@@ -342,7 +342,7 @@ internal class DirectConnection(
                     val sent=withPeer(peer){socket->
                         val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
                         output.writeInt(MAGIC);output.writeByte(MessageSignalCodec.OPERATION);output.flush()
-                        MessageSignalCodec.send(input,output,{store.pendingSignals(pin,identity.pin).firstOrNull()}){
+                        MessageSignalCodec.send(input,output,{if(accountEnabled && store.canCommunicate(pin))store.pendingSignals(pin,identity.pin).firstOrNull()else null}){
                             store.acknowledgeSignal(pin,identity.pin,it);refresh()
                         }
                     }
@@ -366,7 +366,7 @@ internal class DirectConnection(
                     val sent=withPeer(peer){socket->
                         val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
                         output.writeInt(MAGIC);output.writeByte(MessageMutationCodec.OPERATION);output.flush()
-                        MessageMutationCodec.send(input,output,{store.pendingMutations(pin,identity.pin).firstOrNull()}){id,hash->
+                        MessageMutationCodec.send(input,output,{if(accountEnabled && store.canCommunicate(pin))store.pendingMutations(pin,identity.pin).firstOrNull()else null}){id,hash->
                             store.acknowledgeMutation(pin,id,hash);refresh()
                         }
                     }
@@ -422,13 +422,20 @@ internal class DirectConnection(
                         output.flush()
                         for (message in pending) {
                             require(accountEnabled && store.canCommunicate(current.pin))
-                            output.writeUTF(message.id)
-                            output.writeByte(message.kind)
-                            output.writeInt(message.bytes.size)
-                            output.write(message.bytes)
-                            output.flush()
-                            check(input.readUnsignedByte() == ACCEPTED)
-                            store.acknowledge(message)
+                            // The count is fixed for HFC1 compatibility. Abort if a queued
+                            // original disappeared instead of transmitting a stale snapshot.
+                            val original=store.pendingOriginal(current.pin,message.id,message.kind)
+                                ?:throw IOException("Queued original no longer eligible")
+                            try{
+                                require(accountEnabled && store.canCommunicate(current.pin))
+                                output.writeUTF(message.id)
+                                output.writeByte(message.kind)
+                                output.writeInt(original.size)
+                                output.write(original)
+                                output.flush()
+                                check(input.readUnsignedByte() == ACCEPTED)
+                                store.acknowledge(message)
+                            }finally{original.fill(0)}
                             sendSignals(peer.pin)
                             retryStates.remove(peer.pin)
                             refresh()
@@ -533,15 +540,15 @@ internal class DirectConnection(
     /** Explicit transfer action. Each operation reconnects with the currently paired identity. */
     fun sendLargeFile(recipient: String,id: String) {
         val runtime = files ?: return
-        if (closed || !runtime.start(recipient,id)) return
+        if (closed || !accountEnabled || !store.canCommunicate(recipient) || !runtime.start(recipient,id)) return
         scope.launch {
             try {
                 fun <T> exchange(action: (DataInputStream,DataOutputStream)->T): T {
-                    check(!closed && !runtime.paused(recipient,id))
+                    check(!closed && accountEnabled && !runtime.paused(recipient,id))
                     val peer = store.peers().firstOrNull { it.pin==recipient } ?: error("Peer unlinked")
                     var result: T? = null
                     withPeer(peer) { socket ->
-                        require(store.canCommunicate(recipient))
+                        require(accountEnabled && store.canCommunicate(recipient))
                         check(!runtime.paused(recipient,id))
                         val input=DataInputStream(socket.inputStream)
                         val output=DataOutputStream(socket.outputStream)
@@ -551,7 +558,8 @@ internal class DirectConnection(
                     @Suppress("UNCHECKED_CAST")
                     return result as T
                 }
-                val offered=exchange { i,o -> LargeFileWire.offer(i,o,runtime.send,recipient,id) }
+                fun allowed()=accountEnabled && !closed && !runtime.paused(recipient,id) && store.canCommunicate(recipient)
+                val offered=exchange { i,o -> LargeFileWire.offer(i,o,runtime.send,recipient,id,::allowed) }
                 if (offered==FileReceiveState.OFFERED) {
                     status.value="بانتظار قبول الملف عند المستلم."
                     return@launch
@@ -564,11 +572,11 @@ internal class DirectConnection(
                 for (part in 0 until LargeFileCodec.MAX_CHUNKS) {
                     if (runtime.paused(recipient,id) || closed) return@launch
                     if (runtime.send.progress(recipient,id)?.state==FileSendState.CHUNKS_ACKED) break
-                    if (!exchange { i,o -> LargeFileWire.chunk(i,o,runtime.send,recipient,id) }) break
+                    if (!exchange { i,o -> LargeFileWire.chunk(i,o,runtime.send,recipient,id,::allowed) }) break
                     refresh()
                 }
-                if (!closed && !runtime.paused(recipient,id)) {
-                    exchange { i,o -> LargeFileWire.finish(i,o,runtime.send,recipient,id) }
+                if (allowed() && runtime.send.progress(recipient,id)?.state==FileSendState.CHUNKS_ACKED) {
+                    exchange { i,o -> LargeFileWire.finish(i,o,runtime.send,recipient,id,::allowed) }
                     status.value="اكتمل نقل الملف."
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -593,7 +601,7 @@ internal class DirectConnection(
                     val input=DataInputStream(socket.inputStream)
                     val output=DataOutputStream(socket.outputStream)
                     output.writeInt(MAGIC); output.writeByte(LargeFileWire.OPERATION); output.flush()
-                    LargeFileWire.cancel(input,output,runtime.send,recipient,id)
+                    LargeFileWire.cancel(input,output,runtime.send,recipient,id){accountEnabled && !closed && store.canCommunicate(recipient)}
                 }
                 status.value="تم تأكيد إلغاء النقل عند المستلم."
             } catch(cancelled:CancellationException){throw cancelled}
@@ -944,6 +952,7 @@ internal class DirectConnection(
             socket.soTimeout = 10_000
             socket.connect(InetSocketAddress(peer.host, port), 5_000)
             socket.startHandshake()
+            require(accountEnabled && !closed && store.canCommunicate(peer.pin))
             return socket
         } catch (failure: Exception) {
             socket.close()
@@ -979,14 +988,14 @@ internal class DirectConnection(
                 var notified=false
                 repeat(count) {
                     require(accountEnabled && store.canCommunicate(pin))
-                    val id = UUID.fromString(input.readUTF()).toString()
+                    val id = input.readUTF().also{require(UUID.fromString(it).toString()==it)}
                     val kind = input.readUnsignedByte()
                     val size = input.readInt()
                     require(if (operation == TRANSFER_FILES) kind == FILE else kind == TEXT || kind == IMAGE)
                     require(validPayloadSize(kind, size))
                     val bytes = ByteArray(size).apply { input.readFully(this) }
                     require(accountEnabled && store.canCommunicate(pin))
-                    val inserted=store.receiveInserted(pin,id,kind,bytes)
+                    val inserted=try{store.receiveInserted(pin,id,kind,bytes,requireLinked=true)}finally{bytes.fill(0)}
                     if(inserted && !notified && accountEnabled){
                         receivedMessages.tryEmit(peer);notified=true
                     }
@@ -1005,7 +1014,7 @@ internal class DirectConnection(
             }
             MessageSignalCodec.OPERATION -> {
                 MessageSignalCodec.receive(input,output){frame->
-                    require(accountEnabled);store.receiveSignal(pin,identity.pin,frame)
+                    require(accountEnabled && store.canCommunicate(pin));store.receiveSignal(pin,identity.pin,frame)
                 }
                 refresh()
             }
@@ -1039,7 +1048,7 @@ internal class DirectConnection(
             LargeFileWire.OPERATION -> {
                 val runtime=files ?: return
                 require(store.canCommunicate(pin))
-                LargeFileWire.receive(input,output,runtime.receive,pin){
+                LargeFileWire.receive(input,output,runtime.receive,pin,allowed={accountEnabled && !closed && store.canCommunicate(pin)}){
                     if(accountEnabled)receivedMessages.tryEmit(peer)
                 }
                 refresh()
