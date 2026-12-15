@@ -111,6 +111,13 @@ internal class LargeFileReceiveStore(
         FileReceiveProgress(entry.manifest, entry.state, indices(db, sender, id))
     }
 
+    fun list(sender: String): List<FileReceiveProgress> = transaction { db ->
+        require(sender.matches(Regex("[0-9a-f]{64}")) && sender != localPin)
+        val ids=db.rawQuery("SELECT transfer_id FROM transfers WHERE sender=? ORDER BY rowid DESC",
+            arrayOf(sender)).use { cursor -> buildList { while(cursor.moveToNext()) add(cursor.getString(0)) } }
+        ids.map { requireNotNull(progress(sender,it)) }
+    }
+
     /** Explicit user acceptance binds the exact displayed offer, not just an arbitrary transfer ID. */
     fun accept(reviewed: LargeFileManifest) = transaction { db ->
         val entry = requireNotNull(read(db, reviewed.senderPin, reviewed.transferId))

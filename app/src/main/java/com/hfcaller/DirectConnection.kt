@@ -34,13 +34,17 @@ import javax.net.ssl.SSLSocket
 internal class DirectConnection(
     private val identity: PeerIdentity,
     private val store: ChatStore,
-    private val port: Int = CALLER_PORT
+    private val port: Int = CALLER_PORT,
+    private val groups: GroupStore? = null,
+    private val files: LargeFileRuntime? = null
 ) : Closeable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sockets = ConcurrentHashMap.newKeySet<SSLSocket>()
     private val sending = ConcurrentHashMap.newKeySet<String>()
     private val retryStates = ConcurrentHashMap<String, DeliveryRetryState>()
     private val connectionSlots = Semaphore(8)
+    private val groupSending = ConcurrentHashMap.newKeySet<String>()
+    private val groupSlots = Semaphore(2)
     private val lock = Any()
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var closed = false
@@ -168,6 +172,100 @@ internal class DirectConnection(
         }
     }
 
+    /** Explicit retry/send action; at most one batch per group and two concurrent batches. */
+    fun sendGroup(id: String) {
+        val groupStore = groups ?: return
+        if (closed || !groupSending.add(id)) return
+        if (!groupSlots.tryAcquire()) { groupSending.remove(id); return }
+        scope.launch {
+            try {
+                val group = groupStore.get(id) ?: return@launch
+                for (recipient in group.verified.roster.memberPins.filter { it != identity.pin }) {
+                    if (closed) break
+                    try {
+                        // Bound one action; no unbounded loop or cross-peer fallback.
+                        for (attempt in 0 until 25) {
+                            if (closed) break
+                            val current = store.peers().firstOrNull { it.pin == recipient } ?: break
+                            if (groupStore.pendingText(id,recipient).isEmpty()) break
+                            withPeer(current) { socket ->
+                                val input = DataInputStream(socket.inputStream)
+                                val output = DataOutputStream(socket.outputStream)
+                                output.writeInt(MAGIC)
+                                output.writeByte(GroupWire.OPERATION)
+                                output.flush()
+                                GroupWire.send(input,output,id, {
+                                    // Recheck current pairing and roster after negotiation.
+                                    if (store.peers().none { it.pin == recipient }) null
+                                    else groupStore.pendingText(id,recipient).firstOrNull()
+                                }) { pending,digest ->
+                                    groupStore.acknowledgeText(id,pending.messageId,pending.revision,digest,recipient)
+                                    refresh()
+                                }
+                            }
+                        }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { if (!closed) status.value = "بقيت بعض رسائل المجموعة معلّقة." }
+                }
+            } finally {
+                groupSending.remove(id)
+                groupSlots.release()
+                refresh()
+            }
+        }
+    }
+
+    /** Explicit transfer action. Each operation reconnects with the currently paired identity. */
+    fun sendLargeFile(recipient: String,id: String) {
+        val runtime = files ?: return
+        if (closed || !runtime.start(recipient,id)) return
+        scope.launch {
+            try {
+                fun <T> exchange(action: (DataInputStream,DataOutputStream)->T): T {
+                    check(!closed && !runtime.paused(recipient,id))
+                    val peer = store.peers().firstOrNull { it.pin==recipient } ?: error("Peer unlinked")
+                    var result: T? = null
+                    withPeer(peer) { socket ->
+                        require(store.peers().any { it.pin==recipient })
+                        check(!runtime.paused(recipient,id))
+                        val input=DataInputStream(socket.inputStream)
+                        val output=DataOutputStream(socket.outputStream)
+                        output.writeInt(MAGIC); output.writeByte(LargeFileWire.OPERATION); output.flush()
+                        result=action(input,output)
+                    }
+                    @Suppress("UNCHECKED_CAST")
+                    return result as T
+                }
+                val offered=exchange { i,o -> LargeFileWire.offer(i,o,runtime.send,recipient,id) }
+                if (offered==FileReceiveState.OFFERED) {
+                    status.value="بانتظار قبول الملف عند المستلم."
+                    return@launch
+                }
+                if (offered==FileReceiveState.CANCELLED) {
+                    status.value="ألغى المستلم الملف."
+                    return@launch
+                }
+                if (runtime.send.progress(recipient,id)?.state==FileSendState.COMPLETE) return@launch
+                for (part in 0 until LargeFileCodec.MAX_CHUNKS) {
+                    if (runtime.paused(recipient,id) || closed) return@launch
+                    if (runtime.send.progress(recipient,id)?.state==FileSendState.CHUNKS_ACKED) break
+                    if (!exchange { i,o -> LargeFileWire.chunk(i,o,runtime.send,recipient,id) }) break
+                    refresh()
+                }
+                if (!closed && !runtime.paused(recipient,id)) {
+                    exchange { i,o -> LargeFileWire.finish(i,o,runtime.send,recipient,id) }
+                    status.value="اكتمل نقل الملف."
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                if (!closed && !runtime.paused(recipient,id)) status.value="نقل الملف معلّق. أعد المحاولة لاستئنافه."
+            } finally {
+                runtime.stop(recipient,id)
+                refresh()
+            }
+        }
+    }
+
     fun call(peer: Peer) {
         scope.launch {
             try {
@@ -264,6 +362,20 @@ internal class DirectConnection(
                     refresh()
                 }
                 receivedMessages.tryEmit(peer)
+            }
+            GroupWire.OPERATION -> {
+                val groupStore = groups ?: return
+                GroupWire.receive(input,output) { id,frame ->
+                    require(store.peers().any { it.pin == pin })
+                    groupStore.receiveText(id,frame,pin)
+                }
+                refresh()
+            }
+            LargeFileWire.OPERATION -> {
+                val runtime=files ?: return
+                require(store.peers().any { it.pin==pin })
+                LargeFileWire.receive(input,output,runtime.receive,pin)
+                refresh()
             }
             CALL -> {
                 if (!claim(socket)) {

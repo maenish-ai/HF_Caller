@@ -7,6 +7,8 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
 import java.security.MessageDigest
 
+internal data class GroupHistoryText(val sender: String, val id: String, val body: String, val time: Long,
+                                     val delivered: Int, val recipients: Int)
 internal data class PendingGroupText(val messageId: String, val revision: Long, val frame: ByteArray)
 
 internal enum class GroupLocalState { PENDING, ACTIVE, REMOVED, DECLINED }
@@ -82,6 +84,49 @@ internal class GroupStore(
     fun get(id: String): StoredGroup? {
         require(validId(id))
         return read(readableDatabase, id)
+    }
+
+    fun groups(): List<StoredGroup> = transaction { db ->
+        val ids = db.rawQuery("SELECT id FROM groups ORDER BY id", null).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+        ids.map { requireNotNull(read(db, it)) }
+    }
+
+    /** Only an explicitly selected locally owned current roster may be shared. */
+    /** Local owner change must be based on the exact roster the user reviewed. */
+    fun changeOwned(reviewed: VerifiedGroupRoster, envelope: ByteArray): RosterResult = transaction { db ->
+        val before = reviewed.roster
+        val current = active(db, before.groupId)
+        require(before.ownerPin == localPin && current.verified.samePayload(reviewed))
+        val next = GroupRosterCodec.verify(envelope,localPin).roster
+        require(next.groupId == before.groupId && next.revision == before.revision + 1)
+        require(next.memberPins.all(::trusted))
+        updateOwned(envelope)
+    }
+
+    fun ownedInvitation(id: String): ByteArray = transaction { db ->
+        val current = active(db,id)
+        require(current.verified.roster.ownerPin == localPin)
+        db.rawQuery("SELECT envelope FROM groups WHERE id=?",arrayOf(id)).use {
+            require(it.moveToFirst()); it.getBlob(0)
+        }
+    }
+
+    fun history(id: String): List<GroupHistoryText> = transaction { db ->
+        require(validId(id))
+        requireNotNull(read(db,id))
+        db.rawQuery("""SELECT t.sender,t.message_id,t.body,t.created,
+            (SELECT coalesce(sum(d.delivered),0) FROM group_delivery d
+                WHERE d.group_id=t.group_id AND d.message_id=t.message_id AND t.sender=?),
+            (SELECT count(*) FROM group_delivery d
+                WHERE d.group_id=t.group_id AND d.message_id=t.message_id AND t.sender=?)
+            FROM group_text t WHERE t.group_id=? ORDER BY t.created DESC,t.message_id DESC LIMIT 50""", arrayOf(localPin,localPin,id)).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(GroupHistoryText(cursor.getString(0),cursor.getString(1),
+                    cursor.getString(2),cursor.getLong(3),cursor.getInt(4),cursor.getInt(5)))
+            }.asReversed()
+        }
     }
 
     private fun <T> transaction(block: (SQLiteDatabase) -> T): T {
@@ -297,6 +342,7 @@ internal class GroupStore(
             val current = active(db, id)
             require(permits(current, authenticatedSenderPin, current.verified.roster.revision))
             val packet = GroupPacketCodec.decode(input, current.verified, authenticatedSenderPin, localPin)
+            require(packet.groupId == id)
             insertText(db, packet, current.verified.rosterDigest())
         }
     }
