@@ -72,18 +72,22 @@ internal fun CallerHome(
     var showingCode by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf("") }
     val selected = peers.firstOrNull { it.number == selectedNumber }
+    var imagePeer by rememberSaveable { mutableStateOf<String?>(null) }
     val importImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        val peer = selected
-        if (uri != null && peer != null) scope.launch {
+        val target = imagePeer
+        imagePeer = null
+        if (uri != null && target != null) scope.launch {
             try {
-                withContext(Dispatchers.IO) {
+                val peer = withContext(Dispatchers.IO) {
                     val bytes = loadImage(context.contentResolver, uri)
-                    store.queue(peer, DirectConnection.IMAGE, bytes)
+                    store.queueForLinkedPin(target, DirectConnection.IMAGE, bytes)
                 }
                 connection.refresh()
                 connection.send(peer)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
-                error = "تعذّر قراءة الصورة أو تصغيرها."
+                error = "تعذّر قراءة الصورة أو حفظها للجهة المختارة."
             }
         }
     }
@@ -94,10 +98,8 @@ internal fun CallerHome(
         if (uri != null && target != null) scope.launch {
             try {
                 val peer = withContext(Dispatchers.IO) {
-                    val linked = store.peers().firstOrNull { it.pin == target }
-                        ?: error("Peer no longer linked")
-                    store.queue(linked, DirectConnection.FILE, loadAttachment(context.contentResolver, uri))
-                    linked
+                    val envelope = loadAttachment(context.contentResolver, uri)
+                    store.queueForLinkedPin(target, DirectConnection.FILE, envelope)
                 }
                 connection.refresh()
                 connection.send(peer)
@@ -109,13 +111,23 @@ internal fun CallerHome(
         }
     }
     val microphone = Manifest.permission.RECORD_AUDIO
+    // Do not accept a later incoming request merely because a previous permission dialog returned.
+    var pendingIncoming by remember { mutableStateOf<DirectConnection.IncomingCall?>(null) }
+    var pendingOutgoingPin by rememberSaveable { mutableStateOf<String?>(null) }
     val acceptPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        incoming?.answer?.complete(granted)
+        val request = pendingIncoming
+        pendingIncoming = null
+        if (request != null && connection.incoming.value === request) request.answer.complete(granted)
         if (!granted) error = "اسمح بالميكروفون لإجراء المكالمات."
     }
     val callPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) selected?.let(connection::call)
-        else error = "اسمح بالميكروفون لإجراء المكالمات."
+        val target = pendingOutgoingPin
+        pendingOutgoingPin = null
+        if (granted && target != null) scope.launch {
+            val peer = withContext(Dispatchers.IO) { store.peers().firstOrNull { it.pin == target } }
+            if (peer != null) connection.call(peer)
+            else error = "لم تعد الجهة المختارة مرتبطة."
+        } else if (!granted) error = "اسمح بالميكروفون لإجراء المكالمات."
     }
 
     LaunchedEffect(updates) {
@@ -155,22 +167,35 @@ internal fun CallerHome(
             store = store,
             back = { selectedNumber = null },
             updateAddress = { pairingNumber = selected.number },
-            addImage = { importImage.launch("image/*") },
-            addFile = { filePeer = selected.pin; importFile.launch("*/*") },
+            addImage = {
+                if (imagePeer == null) {
+                    imagePeer = selected.pin
+                    try { importImage.launch("image/*") }
+                    catch (_: Exception) { imagePeer = null; error = "تعذّر فتح اختيار الصور." }
+                }
+            },
+            addFile = {
+                if (filePeer == null) {
+                    filePeer = selected.pin
+                    try { importFile.launch("*/*") }
+                    catch (_: Exception) { filePeer = null; error = "تعذّر فتح اختيار الملفات." }
+                }
+            },
             voiceAllowed = !callActive && incoming == null,
             sendVoice = { envelope ->
                 val peer = withContext(Dispatchers.IO) {
-                    val linked = store.peers().firstOrNull { it.pin == selected.pin }
-                        ?: error("Peer no longer linked")
-                    store.queue(linked, DirectConnection.FILE, envelope)
-                    linked
+                    store.queueForLinkedPin(selected.pin, DirectConnection.FILE, envelope)
                 }
                 connection.refresh()
                 connection.send(peer)
             },
             call = {
                 if (context.checkSelfPermission(microphone) == PackageManager.PERMISSION_GRANTED) connection.call(selected)
-                else callPermission.launch(microphone)
+                else if (pendingOutgoingPin == null) {
+                    pendingOutgoingPin = selected.pin
+                    try { callPermission.launch(microphone) }
+                    catch (_: Exception) { pendingOutgoingPin = null; error = "تعذّر طلب إذن الميكروفون." }
+                }
             },
             loadDraft = {
                 draftMutex.withLock { withContext(Dispatchers.IO) { store.draft(selected.pin) } }
@@ -285,7 +310,11 @@ internal fun CallerHome(
             confirmButton = {
                 Button(onClick = {
                     if (context.checkSelfPermission(microphone) == PackageManager.PERMISSION_GRANTED) request.answer.complete(true)
-                    else acceptPermission.launch(microphone)
+                    else if (pendingIncoming == null) {
+                        pendingIncoming = request
+                        try { acceptPermission.launch(microphone) }
+                        catch (_: Exception) { pendingIncoming = null; request.answer.complete(false) }
+                    }
                 }) { Text("قبول") }
             },
             dismissButton = { TextButton(onClick = { request.answer.complete(false) }) { Text("رفض") } }
