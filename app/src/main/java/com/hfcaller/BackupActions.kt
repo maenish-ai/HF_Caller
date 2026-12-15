@@ -36,7 +36,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
 @Composable
-internal fun BackupActions(store: ChatStore, refresh: () -> Unit) {
+internal fun BackupActions(store: ChatStore, localPin:String,refresh: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var visible by remember { mutableStateOf(false) }
@@ -81,10 +81,12 @@ internal fun BackupActions(store: ChatStore, refresh: () -> Unit) {
         val category = mode
         runBackup { secret ->
             val driveBackup = DriveBackup(token)
-            if (restore) driveBackup.restore(category) { BackupCodec.read(it, secret, store::restoreBackup) }
+            if (restore) driveBackup.restore(category) { BackupCodec.readVersioned(it,secret){version,data->
+                if(version==3)store.restoreBackupV3(data,localPin)else store.restoreBackup(data)
+            } }
             else {
                 val output = ByteArrayOutputStream()
-                BackupCodec.write(output, secret, formatVersion = if (category == 3) 2 else 1) { store.writeBackup(it, category) }
+                BackupCodec.write(output, secret, formatVersion = 3) { store.writeBackupV3(it,category,localPin) }
                 driveBackup.upload(category, output.toByteArray())
             }
         }
@@ -128,7 +130,7 @@ internal fun BackupActions(store: ChatStore, refresh: () -> Unit) {
             val category = mode
             runBackup { secret ->
                 requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
-                    BackupCodec.write(output, secret, formatVersion = if (category == 3) 2 else 1) { store.writeBackup(it, category) }
+                    BackupCodec.write(output, secret, formatVersion = 3) { store.writeBackupV3(it,category,localPin) }
                 }
             }
         }
@@ -137,7 +139,9 @@ internal fun BackupActions(store: ChatStore, refresh: () -> Unit) {
         if (uri == null) busy = false
         else runBackup { secret ->
             requireNotNull(context.contentResolver.openInputStream(uri)).use {
-                BackupCodec.read(it, secret, store::restoreBackup)
+                BackupCodec.readVersioned(it,secret){version,data->
+                if(version==3)store.restoreBackupV3(data,localPin)else store.restoreBackup(data)
+            }
             }
         }
     }
@@ -157,7 +161,7 @@ internal fun BackupActions(store: ChatStore, refresh: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (restoring) "في Drive اختر الحساب ونوع النسخة نفسها."
-                        else "احفظ عبارة الاسترداد. تحتاجها لفتح النسخة على هاتف آخر."
+                        else "احفظ عبارة الاسترداد. نسخة v3 تحفظ سجل المحادثات وتعديلات النص والحذف. على هاتف آخر تُستعاد كسجل فقط، ويلزم الربط مجدداً."
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(1 to "رسائل", 2 to "صور", 3 to "الكل والملفات").forEach { (value, title) ->

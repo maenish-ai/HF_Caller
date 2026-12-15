@@ -19,7 +19,8 @@ internal data class Message(
     val delivered: Boolean,
     val time: Long,
     val edited: Boolean = false,
-    val mutationPending: Boolean = false
+    val mutationPending: Boolean = false,
+    val historical:Boolean=false
 )
 
 internal data class ChatPreferences(val pinned: Boolean = false, val archived: Boolean = false,
@@ -29,7 +30,7 @@ internal data class MessageCursor(val id: String, val outgoing: Boolean, val tim
     constructor(message: Message) : this(message.id, message.outgoing, message.time)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 7) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 8) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE peers (number TEXT PRIMARY KEY, pin TEXT UNIQUE NOT NULL, invitation TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE messages (
@@ -43,6 +44,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         createMessageMutations(db)
         createCallHistory(db)
         createMessageSignals(db)
+        createHistoricalMessages(db)
     }
 
     private fun createDrafts(db: SQLiteDatabase) {
@@ -116,6 +118,21 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         if (previous < 5) createMessageMutations(db)
         if (previous < 6) createCallHistory(db)
         if (previous < 7) createMessageSignals(db)
+        if (previous < 8) createHistoricalMessages(db)
+    }
+
+    private fun createHistoricalMessages(db:SQLiteDatabase){
+        db.execSQL("""CREATE TABLE IF NOT EXISTS historical_messages(
+            peer TEXT NOT NULL,outgoing INTEGER NOT NULL,id TEXT NOT NULL,
+            PRIMARY KEY(peer,outgoing,id))""")
+    }
+    private fun isHistorical(db:SQLiteDatabase,pin:String,outgoing:Boolean,id:String):Boolean =
+        db.rawQuery("SELECT 1 FROM historical_messages WHERE peer=? AND outgoing=? AND id=?",
+            arrayOf(pin,if(outgoing)"1" else "0",id)).use{it.moveToFirst()}
+    private fun historical(db:SQLiteDatabase,pin:String,outgoing:Boolean,id:String){
+        db.insertWithOnConflict("historical_messages",null,ContentValues().apply{
+            put("peer",pin);put("outgoing",if(outgoing)1 else 0);put("id",id)
+        },SQLiteDatabase.CONFLICT_IGNORE)
     }
 
     private fun createMessageSignals(db:SQLiteDatabase){
@@ -167,7 +184,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         val pin=message.peer
         val db=writableDatabase;db.beginTransaction()
         try{
-            require(canCommunicate(pin)&&hasOriginal(db,pin,message.id,message.outgoing))
+            require(canCommunicate(pin)&&hasOriginal(db,pin,message.id,message.outgoing) &&
+                !isHistorical(db,pin,message.outgoing,message.id))
             if(kind==MessageSignalCodec.READ)require(readReceiptsEnabled(pin)&&!message.outgoing)
             val author=if(message.outgoing)localPin else pin
             val old=db.rawQuery("SELECT revision,value FROM message_signals WHERE peer=? AND id=? AND author=? AND actor=? AND kind=?",
@@ -190,7 +208,9 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             require(canCommunicate(pin))
             val outgoing=signal.author==localPin
             // A receipt for a locally deleted original can be acknowledged without restoring it.
-            if(hasOriginal(db,pin,signal.id,outgoing))saveSignal(db,pin,pin,signal,false)
+            if(hasOriginal(db,pin,signal.id,outgoing)){
+                if(!isHistorical(db,pin,outgoing,signal.id))saveSignal(db,pin,pin,signal,false)
+            }
             else require(deleted(db,pin,outgoing,signal.id)!=null)
             db.setTransactionSuccessful()
         }finally{db.endTransaction()}
@@ -323,11 +343,11 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
 
     /** Only a delivered original authored locally may be changed remotely. */
     fun queueMutation(message:Message,localPin:String,action:Int,text:String="") {
-        require(message.outgoing && message.delivered && canCommunicate(message.peer))
+        require(message.outgoing && message.delivered && !message.historical && canCommunicate(message.peer))
         val db=writableDatabase
         db.beginTransaction()
         try {
-            require(canCommunicate(message.peer))
+            require(canCommunicate(message.peer) && !isHistorical(db,message.peer,true,message.id))
             val original=db.rawQuery("SELECT kind,bytes,delivered FROM messages WHERE peer=? AND outgoing=1 AND id=?",
                 arrayOf(message.peer,message.id)).use {
                 require(it.moveToFirst() && it.getInt(2)!=0)
@@ -353,7 +373,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         val db=writableDatabase
         db.beginTransaction()
         try {
-            require(canCommunicate(pin))
+            require(canCommunicate(pin) && !isHistorical(db,pin,false,packet.id))
             val old=mutation(db,pin,false,packet.id)
             if(old?.revision==packet.revision) {
                 require(MessageDigest.isEqual(old.frame,digest(frame)))
@@ -435,6 +455,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             })!=-1L)
             check(db.delete("messages","peer=? AND outgoing=? AND id=?",args)==1)
             db.delete("pinned_messages","peer=? AND outgoing=? AND id=?",args)
+            db.delete("historical_messages","peer=? AND outgoing=? AND id=?",args)
             // Leave only metadata keyed by the deleted original's direction; pending frames cannot be sent.
             // Do not retain reactions/replies containing content after deleting the message.
             db.delete("message_signals","peer=? AND id=? AND "+(if(message.outgoing)"author!=?" else "author=?"),
@@ -664,7 +685,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     }
 
     fun pendingPeerPins(): Set<String> = readableDatabase.rawQuery(
-        "SELECT DISTINCT peer FROM messages WHERE outgoing = 1 AND delivered = 0", null
+        "SELECT DISTINCT peer FROM messages WHERE outgoing = 1 AND delivered = 0 AND NOT EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=messages.peer AND h.id=messages.id AND h.outgoing=messages.outgoing)", null
     ).use { cursor ->
         buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
     }
@@ -677,9 +698,164 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             null -> ""
         }
         return query(
-            "WHERE peer = ? AND outgoing = 1 AND delivered = 0 $kind ORDER BY time, rowid LIMIT 25",
+            "WHERE peer = ? AND outgoing = 1 AND delivered = 0 $kind AND NOT EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=messages.peer AND h.id=messages.id AND h.outgoing=messages.outgoing) ORDER BY time, rowid LIMIT 25",
             arrayOf(pin)
         )
+    }
+
+    /** Version 3 keeps original replay digests and edits, and distinguishes restored historical identities.
+     * A different device imports history without reactivating old peer trust or pending transmissions.
+     */
+    fun writeBackupV3(output:java.io.DataOutputStream,mode:Int,localPin:String){
+        require(mode in 1..3 && validPin(localPin))
+        val db=readableDatabase;db.beginTransaction()
+        try{
+            output.writeUTF(localPin);output.writeByte(mode)
+            // Keep deletion witnesses first, even for category exports.
+            db.rawQuery("SELECT peer,outgoing,id,kind,digest FROM deleted_messages",null).use{c->
+                while(c.moveToNext()){
+                    output.writeByte(3);output.writeUTF(c.getString(0));output.writeBoolean(c.getInt(1)!=0)
+                    output.writeUTF(c.getString(2));output.writeByte(c.getInt(3));output.write(c.getBlob(4))
+                }
+            }
+            peers().forEach{output.writeByte(1);output.writeUTF(it.invitation())}
+            db.rawQuery("""SELECT id,peer,kind,bytes,outgoing,delivered,time FROM messages
+                WHERE kind=? OR CAST(? AS INTEGER)=3 ORDER BY time,rowid""",arrayOf(mode.toString(),mode.toString())).use{c->
+                while(c.moveToNext()){
+                    val id=c.getString(0);val pin=c.getString(1);val outgoing=c.getInt(4)!=0
+                    output.writeByte(2);output.writeUTF(id);output.writeUTF(pin);output.writeByte(c.getInt(2))
+                    output.writeBoolean(outgoing);output.writeBoolean(c.getInt(5)!=0);output.writeLong(c.getLong(6))
+                    val bytes=c.getBlob(3);output.writeInt(bytes.size);output.write(bytes)
+                    output.writeBoolean(isHistorical(db,pin,outgoing,id))
+                }
+            }
+            db.rawQuery("""SELECT m.peer,m.outgoing,m.id,m.revision,m.action,m.body,m.base_digest,m.frame_digest,m.pending
+                FROM message_mutations m WHERE EXISTS(SELECT 1 FROM messages t WHERE t.peer=m.peer AND t.id=m.id
+                    AND t.outgoing=m.outgoing AND (t.kind=? OR CAST(? AS INTEGER)=3))
+                OR EXISTS(SELECT 1 FROM deleted_messages t WHERE t.peer=m.peer AND t.id=m.id AND t.outgoing=m.outgoing
+                    AND m.outgoing=1 AND m.pending=1)""",
+                arrayOf(mode.toString(),mode.toString())).use{c->
+                while(c.moveToNext()){
+                    output.writeByte(4);output.writeUTF(c.getString(0));output.writeBoolean(c.getInt(1)!=0)
+                    output.writeUTF(c.getString(2));output.writeLong(c.getLong(3));output.writeByte(c.getInt(4))
+                    val body=c.getBlob(5);output.writeInt(body.size);output.write(body)
+                    output.write(c.getBlob(6));output.write(c.getBlob(7));output.writeBoolean(c.getInt(8)!=0)
+                }
+            }
+            output.writeByte(0);db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+
+    fun restoreBackupV3(input:java.io.DataInputStream,localPin:String){
+        require(validPin(localPin))
+        val source=input.readUTF();require(validPin(source))
+        val sameIdentity=source==localPin
+        val mode=input.readUnsignedByte();require(mode in 1..3)
+        val db=writableDatabase;db.beginTransaction()
+        try{
+            var records=0
+            var lastType=0
+            while(true){
+                val type=input.readUnsignedByte()
+                if(type==0)break
+                require(++records<=100000)
+                // Witnesses, paired addresses, history, then edits. Reject out-of-order records.
+                val order=when(type){3->1;1->2;2->3;4->4;else->error("Unknown backup record")}
+                require(order>=lastType);lastType=order
+                when(type){
+                    3->{
+                        val pin=input.readUTF();require(validPin(pin))
+                        val outgoing=input.readBoolean()
+                        val id=input.readUTF();require(UUID.fromString(id).toString()==id)
+                        val kind=input.readUnsignedByte();require(kind in 1..3)
+                        val hash=ByteArray(32).apply(input::readFully)
+                        val old=deleted(db,pin,outgoing,id)
+                        if(old!=null)require(old.first==kind && MessageDigest.isEqual(old.second,hash))
+                        else {
+                            val original=query("WHERE peer=? AND outgoing=? AND id=?",
+                                arrayOf(pin,if(outgoing)"1" else "0",id)).singleOrNull()
+                            if(original!=null){
+                                // An authenticated archive cannot delete an unrelated live message on a different identity.
+                                require(sameIdentity || original.historical)
+                                val originalBytes=db.rawQuery("SELECT bytes FROM messages WHERE peer=? AND outgoing=? AND id=?",
+                                    arrayOf(pin,if(outgoing)"1" else "0",id)).use{check(it.moveToFirst());it.getBlob(0)}
+                                require(original.kind==kind&&MessageDigest.isEqual(digest(originalBytes),hash))
+                                deleteLocal(original)
+                            }else{
+                                require(db.rawQuery("SELECT count(*) FROM deleted_messages",null).use{check(it.moveToFirst());it.getInt(0)}<10000)
+                                check(db.insertOrThrow("deleted_messages",null,ContentValues().apply{
+                                    put("peer",pin);put("outgoing",if(outgoing)1 else 0);put("id",id);put("kind",kind);put("digest",hash)
+                                })!=-1L)
+                            }
+                        }
+                    }
+                    1->{
+                        val peer=Peer.parse(input.readUTF())
+                        if(sameIdentity && peers().none{it.number==peer.number || it.pin==peer.pin})pair(peer)
+                    }
+                    2->{
+                        val id=input.readUTF();require(UUID.fromString(id).toString()==id)
+                        val pin=input.readUTF();require(validPin(pin))
+                        val kind=input.readUnsignedByte();require(mode==3||kind==mode)
+                        val outgoing=input.readBoolean();val delivered=input.readBoolean();val time=input.readLong()
+                        val size=input.readInt();require(validPayloadSize(kind,size))
+                        val bytes=ByteArray(size).apply(input::readFully);requireValidPayload(kind,bytes)
+                        val archived=input.readBoolean()||!sameIdentity
+                        val tomb=deleted(db,pin,outgoing,id)
+                        if(tomb!=null){require(tomb.first==kind&&MessageDigest.isEqual(tomb.second,digest(bytes)))}
+                        else if(!hasOriginal(db,pin,id,outgoing)){
+                            insert(Message(id,pin,kind,bytes,outgoing,delivered,time),strict=true)
+                            if(archived)historical(db,pin,outgoing,id)
+                        }else {
+                            val existing=db.rawQuery("SELECT kind,bytes FROM messages WHERE peer=? AND id=? AND outgoing=?",
+                                arrayOf(pin,id,if(outgoing)"1" else "0")).use{check(it.moveToFirst());it.getInt(0) to it.getBlob(1)}
+                            require(existing.first==kind&&existing.second.contentEquals(bytes))
+                        }
+                    }
+                    4->{
+                        val pin=input.readUTF();require(validPin(pin))
+                        val outgoing=input.readBoolean();val id=input.readUTF();require(UUID.fromString(id).toString()==id)
+                        val revision=input.readLong();require(revision in 1L..Long.MAX_VALUE-1)
+                        val action=input.readUnsignedByte();require(action in listOf(MessageMutation.EDIT,MessageMutation.DELETE))
+                        val size=input.readInt();require(size in 0..MAX_TEXT)
+                        val body=ByteArray(size).apply(input::readFully)
+                        val base=ByteArray(32).apply(input::readFully);val frame=ByteArray(32).apply(input::readFully)
+                        val pending=input.readBoolean()
+                        val exists=hasOriginal(db,pin,id,outgoing)
+                        val tomb=deleted(db,pin,outgoing,id)
+                        require(exists||tomb!=null)
+                        if(exists){
+                            require(sameIdentity||isHistorical(db,pin,outgoing,id))
+                            val original=db.rawQuery("SELECT kind,bytes FROM messages WHERE peer=? AND id=? AND outgoing=?",
+                                arrayOf(pin,id,if(outgoing)"1" else "0")).use{check(it.moveToFirst());it.getInt(0) to it.getBlob(1)}
+                            require(action==MessageMutation.EDIT && original.first==DirectConnection.TEXT &&
+                                MessageDigest.isEqual(base,digest(original.second)) && body.isNotEmpty())
+                        }else require(MessageDigest.isEqual(base,requireNotNull(tomb).second))
+                        val packet=MessageMutation(id,revision,action,base,body)
+                        if(exists&&isHistorical(db,pin,outgoing,id)){
+                            require(action==MessageMutation.EDIT)
+                            val text=body.toString(Charsets.UTF_8)
+                            require(text.isNotBlank()&&text.toByteArray(Charsets.UTF_8).contentEquals(body))
+                        }else if(exists||action==MessageMutation.DELETE){
+                            val canonical=MessageMutationCodec.encode(packet,if(outgoing)source else pin,if(outgoing)pin else source)
+                            require(MessageDigest.isEqual(frame,digest(canonical)))
+                        }else require(action==MessageMutation.EDIT&&body.isEmpty())
+                        val old=mutation(db,pin,outgoing,id)
+                        if(old==null||revision>old.revision){
+                            if(old?.pending==true)error("Existing local mutation pending")
+                            if(old==null)require(db.rawQuery("SELECT count(*) FROM message_mutations",null).use{check(it.moveToFirst());it.getInt(0)}<10000)
+                            // Preserve only pending controls generated by this exact device, not a migrated identity.
+                            check(db.insertWithOnConflict("message_mutations",null,ContentValues().apply{
+                                put("peer",pin);put("outgoing",if(outgoing)1 else 0);put("id",id)
+                                put("revision",revision);put("action",action);put("body",body);put("base_digest",base);put("frame_digest",frame)
+                                put("pending",if(sameIdentity&&outgoing&&pending&&!isHistorical(db,pin,outgoing,id))1 else 0)
+                            },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
+                        }else if(old.revision==revision)require(MessageDigest.isEqual(old.frame,frame))
+                    }
+                }
+            }
+            require(input.read()==-1);db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
     }
 
     fun writeBackup(output: java.io.DataOutputStream, mode: Int) {
@@ -771,7 +947,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 add(Message(id,pin,cursor.getInt(2),
                     change?.takeIf { it.action==MessageMutation.EDIT }?.body ?: cursor.getBlob(3),
                     outgoing,cursor.getInt(5)!=0,cursor.getLong(6),
-                    change?.action==MessageMutation.EDIT,change?.pending==true))
+                    change?.action==MessageMutation.EDIT,change?.pending==true,isHistorical(readableDatabase,pin,outgoing,id)))
             }
         }
     }

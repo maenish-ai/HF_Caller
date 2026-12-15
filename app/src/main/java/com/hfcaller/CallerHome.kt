@@ -300,7 +300,7 @@ internal fun CallerHome(
             TextButton(onClick = { showingCode = true }) { Text("رمز هاتفي") }
             TextButton(onClick = { pairingNumber = "" }) { Text("ربط هاتف") }
         }
-        BackupActions(store, connection::refresh)
+        BackupActions(store,pin,connection::refresh)
         contacts(peers, { selectedNumber = it.number }, { pairingNumber = it })
     } else {
         TextButton(onClick={filePanelPin=selected.pin}) { Text("الملفات الكبيرة") }
@@ -609,7 +609,7 @@ private fun ChatScreen(
         Text(if(receiptOptIn)"إيقاف إيصالات القراءة" else "تفعيل إيصالات القراءة")
     }
     if(receiptOptIn && writable)TextButton(onClick={
-        val visible=messages.filter{!it.outgoing}
+        val visible=messages.filter{!it.outgoing&&!it.historical}
         changeSignal{visible.forEach{store.queueSignal(it,localPin,MessageSignalCodec.READ)};store.markRead(peer.pin)}
     }){Text("إرسال إيصال قراءة للرسائل المعروضة")}
     pinned?.let{message->
@@ -677,7 +677,8 @@ private fun ChatScreen(
                     if (image != null) Image(image.asImageBitmap(), "صورة", Modifier.heightIn(max = 180.dp))
                     else Text("تعذّر عرض الصورة.")
                 }
-                if (message.outgoing) Text(if (message.delivered) "تم التسليم" else "بانتظار التسليم", style = MaterialTheme.typography.labelSmall)
+                if(message.historical)Text("سجل مستعاد من هاتف آخر",style=MaterialTheme.typography.labelSmall)
+                else if (message.outgoing) Text(if (message.delivered) "تم التسليم" else "بانتظار التسليم", style = MaterialTheme.typography.labelSmall)
                 val signals=signalRows[message.outgoing to message.id].orEmpty()
                 val reactions=signals.filter{it.second.kind==MessageSignalCodec.REACTION && it.second.value.isNotEmpty()}
                 if(reactions.isNotEmpty())Text(reactions.joinToString(" "){it.second.value})
@@ -731,7 +732,7 @@ private fun ChatScreen(
         AlertDialog(onDismissRequest={selectedAction=null},title={Text("خيارات الرسالة")},text={
             Column {
                 TextButton(onClick={selectedAction=null;changeSignal{store.pinMessage(message)}}){Text("تثبيت الرسالة محلياً")}
-                if(writable){
+                if(writable && !message.historical){
                     Row{
                         MessageSignalCodec.reactions.drop(1).take(3).forEach{emoji->
                             TextButton(onClick={selectedAction=null;changeSignal{
@@ -744,7 +745,7 @@ private fun ChatScreen(
                     }}){Text("إزالة تفاعلي")}
                 }
                 if(writable)TextButton(onClick={replyTo=message;selectedAction=null}){Text("رد على الرسالة")}
-                if(message.outgoing && message.delivered && !message.mutationPending && writable) {
+                if(message.outgoing && message.delivered && !message.historical && !message.mutationPending && writable) {
                     if(message.kind==DirectConnection.TEXT)TextButton(onClick={
                         editingMessage=message;editText=message.bytes.toString(Charsets.UTF_8);selectedAction=null
                     }){Text("تعديل الرسالة")}
