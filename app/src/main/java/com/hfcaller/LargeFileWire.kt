@@ -22,7 +22,7 @@ internal object LargeFileWire {
     private fun readFrame(input: DataInputStream, max: Int): ByteArray {
         val size = input.readInt()
         require(size in 1..max)
-        return ByteArray(size).apply(input::readFully)
+        return ExactTransferInput.read(input,size,max)
     }
     private fun writeFrame(output: DataOutputStream, frame: ByteArray, max: Int) {
         require(frame.size in 1..max)
@@ -34,7 +34,7 @@ internal object LargeFileWire {
     }
     private fun readAck(input: DataInputStream, expected: ByteArray) {
         require(input.readUnsignedByte() == ACK)
-        require(MessageDigest.isEqual(expected, ByteArray(32).apply(input::readFully)))
+        require(MessageDigest.isEqual(expected, ExactTransferInput.read(input,32,32)))
     }
     private fun ack(output: DataOutputStream, hash: ByteArray) {
         output.writeByte(ACK); output.write(hash); output.flush()
@@ -58,7 +58,7 @@ internal object LargeFileWire {
             else -> error("Invalid offer response")
         }
         val expected = digest(frame)
-        require(MessageDigest.isEqual(expected, ByteArray(32).apply(input::readFully)))
+        require(MessageDigest.isEqual(expected, ExactTransferInput.read(input,32,32)))
         if (state == FileReceiveState.ACCEPTED || state == FileReceiveState.COMPLETE) {
             sender.remoteAccepted(recipient,id,expected)
         }
@@ -145,7 +145,7 @@ internal object LargeFileWire {
             FINISH -> {
                 val id = input.readUTF()
                 validId(id)
-                val expected = ByteArray(32).apply(input::readFully)
+                val expected = ExactTransferInput.read(input,32,32)
                 val progress = requireNotNull(receiver.progress(authenticatedSender,id))
                 require(MessageDigest.isEqual(expected,LargeFileCodec.manifestDigest(progress.manifest)))
                 require(allowed())
@@ -155,7 +155,7 @@ internal object LargeFileWire {
             CANCEL -> {
                 val id = input.readUTF()
                 validId(id)
-                val expected = ByteArray(32).apply(input::readFully)
+                val expected = ExactTransferInput.read(input,32,32)
                 require(allowed())
                 receiver.cancelFromSender(authenticatedSender,id,expected)
                 ack(output,expected)
