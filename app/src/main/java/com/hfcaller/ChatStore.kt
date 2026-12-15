@@ -34,7 +34,7 @@ internal data class MessageCursor(val id: String, val outgoing: Boolean, val tim
     constructor(message: Message) : this(message.id, message.outgoing, message.time,message.storageRowId)
 }
 
-internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 11) {
+internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLiteOpenHelper(context, name, null, 12) {
     private val protection=LocalRecordCipher("chat:"+name)
     override fun onConfigure(db:SQLiteDatabase){
         super.onConfigure(db)
@@ -97,6 +97,7 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         createHistoricalMessages(db)
         createRetention(db)
         createQueryIndexes(db)
+        createSharedExpiry(db)
     }
 
     // Partial indexes cover queue and content-kind scans without storing decrypted content.
@@ -181,6 +182,20 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         if (previous < 9) createRetention(db)
         if (previous < 10) migrateEncryptedContent(db)
         if (previous < 11) createQueryIndexes(db)
+        if (previous < 12) createSharedExpiry(db)
+    }
+
+    private fun createSharedExpiry(db:SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS shared_expiry_opt_in(peer TEXT PRIMARY KEY NOT NULL)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS shared_expiry_receipts(
+            peer TEXT NOT NULL,outgoing INTEGER NOT NULL,id TEXT NOT NULL,days INTEGER NOT NULL CHECK(days IN (1,7,30)),
+            PRIMARY KEY(peer,outgoing,id))""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS shared_expiry_unlink AFTER DELETE ON peers
+            BEGIN DELETE FROM shared_expiry_opt_in WHERE peer=OLD.pin; END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS shared_expiry_block AFTER UPDATE OF blocked ON conversation_state
+            WHEN NEW.blocked=1 BEGIN DELETE FROM shared_expiry_opt_in WHERE peer=NEW.peer; END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS shared_expiry_remove_receipt AFTER DELETE ON messages
+            BEGIN DELETE FROM shared_expiry_receipts WHERE peer=OLD.peer AND outgoing=OLD.outgoing AND id=OLD.id; END""")
     }
 
     private fun createRetention(db:SQLiteDatabase){
