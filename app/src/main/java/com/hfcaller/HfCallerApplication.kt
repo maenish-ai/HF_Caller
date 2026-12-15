@@ -19,10 +19,10 @@ class HfCallerApplication : Application() {
         super.onCreate()
         identity = PeerIdentity()
         store = ChatStore(applicationContext)
-        groups = GroupStore(applicationContext, identity.pin, { pin -> store.peers().any { it.pin == pin } })
+        groups = GroupStore(applicationContext, identity.pin, { pin -> store.canCommunicate(pin) })
         files = LargeFileRuntime(
-            LargeFileSendStore(applicationContext,identity.pin,{ pin -> store.peers().any { it.pin==pin } }),
-            LargeFileReceiveStore(applicationContext,identity.pin,{ pin -> store.peers().any { it.pin==pin } })
+            LargeFileSendStore(applicationContext,identity.pin,{ pin -> store.canCommunicate(pin) }),
+            LargeFileReceiveStore(applicationContext,identity.pin,{ pin -> store.canCommunicate(pin) })
         )
         connection = DirectConnection(identity, store, groups = groups, files = files).also { it.start() }
     }

@@ -29,7 +29,7 @@ Treat the current README and working implementation as the product contract. Do 
 ## Engineering workflow
 
 1. Inspect the latest main state, recent commits, CI results, and existing tests before editing. Continue from current work; do not restart from scratch.
-2. Work on a focused codex/* branch. Keep changes small and reviewable. Do not force-push or rewrite history.
+2. Work exclusively on codex/hf-caller-master-development. Keep internal commits reviewable. Do not force-push or rewrite history.
 3. Preserve backward compatibility unless a deliberate migration is part of the change.
 4. For Kotlin/Gradle changes, run:
    ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
@@ -37,15 +37,18 @@ Treat the current README and working implementation as the product contract. Do 
    ./gradlew :app:connectedDebugAndroidTest
 6. For device-dependent features, explicitly report what still requires two physical phones. At minimum, validate pairing, rejection of an untrusted identity, text and image transfer, voice calls, retry after a network interruption, local backup/restore, and Google Drive backup/restore.
 7. Inspect the diff for security, privacy, data-loss, and compatibility regressions before committing. Report actual test results; never claim that an emulator or physical-device test ran if it did not.
-8. Push tested work to the working branch and open or update a pull request to main. Merge only after required checks pass and the change is safe.
+8. Commit and push all implementation to the canonical development branch. No intermediate PR or partial merge to main. Once the entire approved implementation is complete, run the required consolidated pre-merge checks, integrate once into main, then run comprehensive post-merge tests and fix verified failures.
 9. Keep preview builds clearly marked as drafts. Do not publish a stable release, sign a production APK, or change release visibility without explicit owner approval.
 
 ## Completion report
 
-For each completed batch, report:
+Maintain the following internally in the repository for each checkpoint. Report only consolidated delivery or a genuine owner-action blocker, rather than requesting Resume or reporting every small batch:
 - what changed and why;
 - the updated cross-session checkpoint in `docs/DEVELOPMENT_STATUS.md`;
 - files/areas affected;
 - tests actually run and their outcomes;
 - commit and pull-request links;
 - remaining physical-device checks or known limitations.
+
+## Owner delivery override (2026-12-15)
+GOAL.md's owner delivery override governs this workstream. Do not merge individual feature PRs or run comprehensive CI per minor change. Consolidate remaining implementation on the canonical development branch, preserve previous tests, perform required safety checks before the one final integration, and verify main afterwards. External approval and physical acceptance gates are unchanged. Never claim autonomous continuation if no scheduler is actually available.

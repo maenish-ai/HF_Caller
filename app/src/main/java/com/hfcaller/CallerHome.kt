@@ -74,6 +74,7 @@ internal fun CallerHome(
     var pairingNumber by rememberSaveable { mutableStateOf<String?>(null) }
     var showingCode by rememberSaveable { mutableStateOf(false) }
     var showingGroups by rememberSaveable { mutableStateOf(false) }
+    var showingConversations by rememberSaveable { mutableStateOf(false) }
     var filePanelPin by rememberSaveable { mutableStateOf<String?>(null) }
     var error by rememberSaveable { mutableStateOf("") }
     val selected = peers.firstOrNull { it.number == selectedNumber }
@@ -145,9 +146,11 @@ internal fun CallerHome(
         }
     }
 
-    BackHandler(filePanelPin != null || showingGroups || selected != null) {
+    BackHandler(filePanelPin != null || showingGroups || showingConversations || selected != null) {
         if(filePanelPin!=null) filePanelPin=null
-        else if(showingGroups) showingGroups=false else selectedNumber=null
+        else if(showingGroups) showingGroups=false
+        else if(selected!=null) selectedNumber=null
+        else showingConversations=false
     }
     if (listenerAvailable == false) Text("تعذّر استقبال الاتصالات على هذا الهاتف.")
     if (connectionStatus.isNotBlank()) Text(connectionStatus)
@@ -171,7 +174,10 @@ internal fun CallerHome(
         }
     } else if (showingGroups) {
         GroupPanel(identity,groups,peers,updates,connection,share) { showingGroups = false }
+    } else if (selected == null && showingConversations) {
+        ConversationListPanel(peers,store,updates,{ selectedNumber=it.number }) { showingConversations=false }
     } else if (selected == null) {
+        TextButton(onClick={showingConversations=true}) { Text("المحادثات") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { showingGroups = true }) { Text("المجموعات") }
             TextButton(onClick = { showingCode = true }) { Text("رمز هاتفي") }
@@ -185,6 +191,13 @@ internal fun CallerHome(
             peer = selected,
             updates = updates,
             store = store,
+            peers = peers,
+            refresh = connection::refresh,
+            forward = { message,target ->
+                val peer=withContext(Dispatchers.IO){store.forwardLocal(message,target)}
+                connection.refresh()
+                connection.send(peer)
+            },
             back = { selectedNumber = null },
             updateAddress = { pairingNumber = selected.number },
             addImage = {
@@ -344,7 +357,8 @@ internal fun CallerHome(
 
 @Composable
 private fun ChatScreen(
-    peer: Peer, updates: Int, store: ChatStore, back: () -> Unit,
+    peer: Peer, updates: Int, store: ChatStore, peers: List<Peer>,
+    refresh: () -> Unit, forward: suspend (Message,String)->Unit, back: () -> Unit,
     updateAddress: () -> Unit, addImage: () -> Unit, addFile: () -> Unit,
     voiceAllowed: Boolean, sendVoice: suspend (ByteArray) -> Unit, call: () -> Unit,
     loadDraft: suspend () -> String, saveDraft: (String) -> Unit,
@@ -375,6 +389,14 @@ private fun ChatScreen(
             }
         }
     }
+    var localPreferences by remember(peer.pin) { mutableStateOf<ChatPreferences?>(null) }
+    var selectedAction by remember(peer.pin) { mutableStateOf<Message?>(null) }
+    var forwardMessage by remember(peer.pin) { mutableStateOf<Message?>(null) }
+    var actionError by remember(peer.pin) { mutableStateOf("") }
+    LaunchedEffect(peer.pin,updates) {
+        localPreferences=withContext(Dispatchers.IO) { store.preferences(peer.pin) }
+    }
+    val writable=localPreferences?.blocked==false
     var messages by remember(peer.pin) { mutableStateOf(emptyList<Message>()) }
     var draft by remember(peer.pin) { mutableStateOf("") }
     var draftLoaded by remember(peer.pin) { mutableStateOf(false) }
@@ -421,11 +443,13 @@ private fun ChatScreen(
     }
     Row {
         TextButton(onClick = back) { Text("رجوع") }
-        TextButton(onClick = call) { Text("اتصال صوتي") }
+        TextButton(enabled=writable,onClick = call) { Text("اتصال صوتي") }
         TextButton(onClick = updateAddress) { Text("تحديث الربط") }
     }
     Text(peer.name, style = MaterialTheme.typography.titleLarge)
     MessageMuteControl(peer.pin, store)
+    ConversationControls(peer.pin,localPreferences,store,refresh)
+    if(actionError.isNotBlank()) Text(actionError,color=MaterialTheme.colorScheme.error)
     TextButton(onClick = {
         searchVisible = !searchVisible
         searchTerm = ""
@@ -479,10 +503,11 @@ private fun ChatScreen(
                     else Text("تعذّر عرض الصورة.")
                 }
                 if (message.outgoing) Text(if (message.delivered) "تم التسليم" else "بانتظار التسليم", style = MaterialTheme.typography.labelSmall)
+                TextButton(onClick={selectedAction=message}) { Text("خيارات") }
             }
         }
     }
-    if (voiceAllowed && playingVoice == null) {
+    if (voiceAllowed && writable && playingVoice == null) {
         androidx.compose.runtime.key(peer.pin) {
             VoiceNotePanel(sendVoice)
         }
@@ -495,11 +520,11 @@ private fun ChatScreen(
             draft = next
             saveDraft(next)
         }, modifier = Modifier.fillMaxWidth(),
-        enabled = draftLoaded && !sending,
+        enabled = draftLoaded && !sending && writable,
         label = { Text("اكتب رسالة") }, maxLines = 3
     )
     Row {
-        Button(enabled = draftLoaded && draft.isNotBlank() && !sending, onClick = {
+        Button(enabled = draftLoaded && draft.isNotBlank() && !sending && writable, onClick = {
             val body = draft
             sending = true
             scope.launch {
@@ -510,9 +535,48 @@ private fun ChatScreen(
                 }
             }
         }) { Text("إرسال") }
-        TextButton(onClick = addImage) { Text("إرسال صورة") }
-        TextButton(onClick = addFile) { Text("ملف") }
+        TextButton(enabled=writable,onClick = addImage) { Text("إرسال صورة") }
+        TextButton(enabled=writable,onClick = addFile) { Text("ملف") }
         TextButton(onClick = { confirmUnlink = true }) { Text("إلغاء الربط") }
+    }
+    selectedAction?.let { message ->
+        AlertDialog(onDismissRequest={selectedAction=null},title={Text("خيارات الرسالة")},text={
+            Column {
+                if(message.kind==DirectConnection.TEXT && writable) TextButton(onClick={
+                    val original=message.bytes.toString(Charsets.UTF_8).take(240)
+                    draft=("رد على: "+original+"\n"+draft).take(4000)
+                    saveDraft(draft);selectedAction=null
+                }) {Text("رد باقتباس نصي")}
+                TextButton(onClick={forwardMessage=message;selectedAction=null}) {Text("إعادة توجيه")}
+                TextButton(onClick={
+                    selectedAction=null
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO){store.deleteLocal(message)}
+                            pages=emptyList();refresh()
+                        } catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+                        catch(_:Exception){actionError="تعذّر حذف الرسالة محلياً."}
+                    }
+                }) {Text("حذف لديّ فقط")}
+                Text("الحذف المحلي لا يمحو نسخة الطرف الآخر أو النسخ الاحتياطية القديمة.")
+            }
+        },confirmButton={TextButton(onClick={selectedAction=null}){Text("إغلاق")}})
+    }
+    forwardMessage?.let { message ->
+        AlertDialog(onDismissRequest={forwardMessage=null},title={Text("اختر مستلم إعادة التوجيه")},text={
+            LazyColumn(Modifier.heightIn(max=280.dp)) {
+                items(peers,key={it.pin}) { target ->
+                    TextButton(onClick={
+                        forwardMessage=null
+                        scope.launch {
+                            try { forward(message,target.pin) }
+                            catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+                            catch(_:Exception){actionError="تعذّر إعادة التوجيه للجهة المختارة."}
+                        }
+                    }){Text(target.name)}
+                }
+            }
+        },confirmButton={TextButton(onClick={forwardMessage=null}){Text("إلغاء")}})
     }
     if (confirmUnlink) AlertDialog(
         onDismissRequest = { confirmUnlink = false },
