@@ -327,6 +327,78 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         }
     }
 
+    fun pendingAutoExpiryPins():Set<String> = readableDatabase.rawQuery("""SELECT DISTINCT q.peer
+        FROM auto_expiry_queue q JOIN auto_expiry_mode mode ON mode.peer=q.peer
+        JOIN messages m ON m.peer=q.peer AND m.id=q.id AND m.outgoing=1
+        JOIN peers p ON p.pin=q.peer LEFT JOIN conversation_state s ON s.peer=q.peer
+        WHERE q.state='WAITING' AND m.delivered=1 AND coalesce(s.blocked,0)=0
+        AND NOT EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=m.peer AND h.id=m.id AND h.outgoing=1)""",null)
+        .use{c->buildSet{while(c.moveToNext())add(c.getString(0))}}
+
+    private fun updateAutoExpiry(db:SQLiteDatabase,pin:String,id:String,from:AutoExpiryState,to:AutoExpiryState):Boolean =
+        db.update("auto_expiry_queue",ContentValues().apply{put("state",to.name)},
+            "peer=? AND id=? AND state=?",arrayOf(pin,id,from.name))==1
+
+    /** Consume one durable attempt before touching the network. No automatic replay after ambiguity. */
+    fun claimAutoExpiry(pin:String):SharedExpiryRequest? {
+        val db=writableDatabase;db.beginTransaction()
+        try {
+            if(!canCommunicate(pin) || autoExpiryDays(pin)==0){db.setTransactionSuccessful();return null}
+            repeat(AutoExpiryPolicy.MAX_PER_SCAN){
+                val row=db.rawQuery("""SELECT q.id,q.days FROM auto_expiry_queue q
+                    JOIN messages m ON m.peer=q.peer AND m.id=q.id AND m.outgoing=1
+                    WHERE q.peer=? AND q.state='WAITING' AND m.delivered=1
+                    AND NOT EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=m.peer AND h.id=m.id AND h.outgoing=1)
+                    ORDER BY m.time,m.rowid LIMIT 1""",arrayOf(pin)).use{c->
+                    if(c.moveToFirst())c.getString(0) to c.getInt(1) else null
+                }
+                if(row==null){db.setTransactionSuccessful();return null}
+                val (id,days)=row
+                val args=expiryArgs(pin,true,id)
+                val previous=sharedDays(db,args)
+                val existing=existingExpiry(db,args)
+                val request=originalExpiryRequest(db,pin,true,id,days)
+                if(previous!=null || request==null){
+                    val next=if(previous==days && existing!=null && existing.expires>0)
+                        AutoExpiryState.CONFIRMED else AutoExpiryState.CANCELLED
+                    check(updateAutoExpiry(db,pin,id,AutoExpiryState.WAITING,next))
+                }else{
+                    check(updateAutoExpiry(db,pin,id,AutoExpiryState.WAITING,AutoExpiryState.ATTEMPTING))
+                    db.setTransactionSuccessful()
+                    return request
+                }
+            }
+            db.setTransactionSuccessful()
+            return null
+        }finally{db.endTransaction()}
+    }
+
+    fun autoExpiryAllowed(pin:String,request:SharedExpiryRequest):Boolean {
+        if(!canCommunicate(pin) || autoExpiryDays(pin)==0)return false
+        return readableDatabase.rawQuery("""SELECT 1 FROM auto_expiry_queue q JOIN messages m
+            ON m.peer=q.peer AND m.id=q.id AND m.outgoing=1
+            WHERE q.peer=? AND q.id=? AND q.days=? AND q.state='ATTEMPTING' AND m.delivered=1
+            AND NOT EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=m.peer AND h.id=m.id AND h.outgoing=1)""",
+            arrayOf(pin,request.id,request.days.toString())).use{it.moveToFirst()}
+    }
+
+    /** Commit a positive receipt and local expiry together; a revoked claim cannot rearm a timer. */
+    fun finishAutoExpiry(pin:String,request:SharedExpiryRequest,accepted:Boolean?):AutoExpiryState {
+        val db=writableDatabase;db.beginTransaction()
+        try {
+            val state=when{
+                !autoExpiryAllowed(pin,request)->AutoExpiryState.UNCONFIRMED
+                accepted==null->AutoExpiryState.UNCONFIRMED
+                !accepted->AutoExpiryState.DECLINED
+                applySharedExpiry(pin,true,request)->AutoExpiryState.CONFIRMED
+                else->AutoExpiryState.UNCONFIRMED
+            }
+            updateAutoExpiry(db,pin,request.id,AutoExpiryState.ATTEMPTING,state)
+            db.setTransactionSuccessful()
+            return state
+        }finally{db.endTransaction()}
+    }
+
     /** Explicit author action on an already delivered live original. No durable outbound command. */
     fun prepareSharedExpiry(message:Message,days:Int):SharedExpiryRequest {
         require(message.outgoing && message.delivered && !message.historical)
