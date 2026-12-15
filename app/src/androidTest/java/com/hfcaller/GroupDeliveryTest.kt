@@ -42,6 +42,7 @@ class GroupDeliveryTest {
                 store.createOwned(sign(1))
                 message = store.queueText(id, "مرحبا")
                 assertEquals(0 to 2, store.deliveryCounts(id, message))
+                assertEquals(setOf(id),store.pendingGroupIds())
                 val a = store.pendingText(id, first).single()
                 val b = store.pendingText(id, second).single()
                 assertTrue(runCatching { store.acknowledgeText(id, message, 1, digest(a.frame), second) }.isFailure)
@@ -56,6 +57,7 @@ class GroupDeliveryTest {
                 val old = store.pendingText(id, second).single()
                 store.updateOwned(sign(2, listOf(pin, second)))
                 assertTrue(store.pendingText(id, second).isEmpty())
+                assertTrue(store.pendingGroupIds().isEmpty())
                 assertTrue(runCatching { store.pendingText(id, first) }.isFailure)
                 assertTrue(runCatching { store.acknowledgeText(id, message, 1, digest(old.frame), second) }.isFailure)
                 val fresh = store.queueText(id, "new")
@@ -92,6 +94,7 @@ class GroupDeliveryTest {
             GroupStore(context, pin, { it == first }, name).use { store ->
                 store.createOwned(sign(1))
                 assertTrue(runCatching { store.queueText(id, "cannot reach every member") }.isFailure)
+                store.writableDatabase.execSQL("UPDATE groups SET envelope=?",arrayOf(store.ownedInvitation(id)))
                 store.writableDatabase.execSQL("DROP TABLE group_delivery")
                 store.writableDatabase.execSQL("DROP TABLE group_text")
                 store.writableDatabase.version = 1

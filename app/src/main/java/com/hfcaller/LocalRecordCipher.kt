@@ -16,6 +16,7 @@ internal class LocalRecordCipher(namespace:String) {
     internal val alias="hfcaller-record-v1-"+MessageDigest.getInstance("SHA-256")
         .digest(namespace.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)}
     private val domain=namespace
+    private var observedKey=false
     private fun aad(parts:Array<out String>):ByteArray=ByteArrayOutputStream().also{out->
         DataOutputStream(out).use{
             it.writeUTF("HF_Caller local record v1")
@@ -25,14 +26,17 @@ internal class LocalRecordCipher(namespace:String) {
     private fun key(create:Boolean):SecretKey=synchronized(keyLock){
         val store=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
         val existing=store.getKey(alias,null)
-        if(existing!=null)return@synchronized existing as SecretKey
-        check(create){"Local storage key unavailable"}
+        if(existing!=null){
+            observedKey=true
+            return@synchronized existing as SecretKey
+        }
+        check(create && !observedKey){"Local storage key unavailable"}
         val generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore")
         generator.init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setRandomizedEncryptionRequired(true).build())
-        generator.generateKey()
+        generator.generateKey().also{observedKey=true}
     }
     fun requireExistingKey(){key(false)}
     fun seal(plain:ByteArray,vararg parts:String):ByteArray {

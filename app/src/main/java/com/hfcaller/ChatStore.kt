@@ -715,6 +715,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         require(pin.matches(Regex("[0-9a-f]{64}")))
         require(UUID.fromString(id).toString()==id)
         requireValidPayload(kind, bytes)
+        // Open/migrate/check existing key before a write may create a key for an empty store.
+        val db = writableDatabase
         val values = ContentValues().apply {
             put("id", id)
             put("peer", pin)
@@ -724,7 +726,6 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             put("delivered", true)
             put("time", System.currentTimeMillis())
         }
-        val db = writableDatabase
         db.beginTransaction()
         try {
             require(!preferences(pin).blocked)

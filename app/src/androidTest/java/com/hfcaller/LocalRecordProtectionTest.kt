@@ -50,5 +50,24 @@ class LocalRecordProtectionTest {
             }
         }finally{context.deleteDatabase(name);delete(cipher.alias)}
     }
+    @Test fun keyLossDoesNotSilentlyRegenerateKeyForExistingDatabase(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="key-loss-"+UUID.randomUUID()
+        val key=LocalRecordCipher("chat:"+name)
+        val pin="b".repeat(64)
+        try{
+            ChatStore(context,name).use{store->
+                store.receive(pin,UUID.randomUUID().toString(),DirectConnection.TEXT,"secret".toByteArray())
+            }
+            delete(key.alias)
+            ChatStore(context,name).use{store->
+                assertTrue(runCatching{
+                    store.receive(pin,UUID.randomUUID().toString(),DirectConnection.TEXT,"new".toByteArray())
+                }.isFailure)
+            }
+            val keys=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
+            assertFalse(keys.containsAlias(key.alias))
+        }finally{context.deleteDatabase(name);delete(key.alias)}
+    }
     private fun delete(alias:String){KeyStore.getInstance("AndroidKeyStore").apply{load(null);deleteEntry(alias)}}
 }

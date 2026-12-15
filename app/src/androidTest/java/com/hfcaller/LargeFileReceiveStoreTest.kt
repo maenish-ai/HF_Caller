@@ -32,7 +32,8 @@ class LargeFileReceiveStoreTest {
         val offer = LargeFileCodec.encodeManifest(m)
         try {
             LargeFileReceiveStore(context, local, { it == sender }, name).use { store ->
-                assertEquals(FileReceiveState.OFFERED, store.offer(offer, sender))
+                assertEquals(FileOfferResult(FileReceiveState.OFFERED,true),store.offerDetailed(offer,sender))
+                assertEquals(FileOfferResult(FileReceiveState.OFFERED,false),store.offerDetailed(offer,sender))
                 assertTrue(runCatching { store.receive(sender, id, frame(m, 1)) }.isFailure)
                 assertTrue(runCatching { store.accept(m.copy(name = "changed.bin")) }.isFailure)
                 store.accept(m)
