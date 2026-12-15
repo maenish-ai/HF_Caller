@@ -101,6 +101,36 @@ class DeliveryRetryTest {
         }
     }
 
+    @Test fun metadataQueuePreservesOrderAndAcknowledgementScope() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "metadata-queue-" + UUID.randomUUID()
+        val a = Peer("A", "+12025550101", "127.0.0.1", "a".repeat(64))
+        val b = Peer("B", "+12025550102", "127.0.0.1", "b".repeat(64))
+        try {
+            ChatStore(context,name).use { store ->
+                store.pair(a)
+                store.pair(b)
+                store.queue(a, DirectConnection.TEXT, "first".toByteArray())
+                store.queue(a, DirectConnection.IMAGE, byteArrayOf(1,2,3))
+                store.queue(a, DirectConnection.FILE, AttachmentCodec.encode("file.bin",null,byteArrayOf(4)))
+                store.queue(b, DirectConnection.TEXT, "other".toByteArray())
+                val originals = store.pending(a.pin, attachmentOnly=false)
+                val refs = store.pendingRefs(a.pin, attachmentOnly=false)
+                assertEquals(originals.map { PendingMessageRef(it.id,it.kind) },refs)
+                assertEquals(refs.take(1),store.pendingRefs(a.pin,false,1))
+                assertEquals(1,store.pendingRefs(a.pin,true).size)
+                val first = refs.first()
+                assertArrayEquals(originals.first().bytes,store.pendingOriginal(a.pin,first.id,first.kind))
+                store.acknowledge(b.pin,first.id)
+                assertEquals(refs,store.pendingRefs(a.pin,false))
+                store.acknowledge(a.pin,first.id)
+                assertEquals(refs.drop(1),store.pendingRefs(a.pin,false))
+                assertEquals(1,store.pendingRefs(b.pin,false).size)
+                assertTrue(store.pendingOriginal(a.pin,first.id,first.kind)==null)
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
     private fun eventually(condition: () -> Boolean) {
         repeat(200) {
             if (condition()) return
