@@ -932,6 +932,50 @@ internal class GroupStore(
             arrayOf(id, messageId)).use { check(it.moveToFirst()); it.getInt(1) to it.getInt(0) }
     }
 
+    private data class ExpiringGroupText(
+        val groupId:String,val sender:String,val messageId:String,val revision:Long,
+        val encryptedBody:ByteArray,val expiresAt:Long
+    )
+
+    /** Local-only bounded expiry. Unacknowledged outgoing group texts are never removed. */
+    fun expireDue(now:Long=System.currentTimeMillis()):Int = transaction{db->
+        require(now>=0)
+        val tombstones=db.rawQuery("SELECT count(*) FROM group_text_deleted",null).use{
+            check(it.moveToFirst());it.getInt(0)
+        }
+        val limit=GroupRetentionPolicy.batchLimit(tombstones)
+        if(limit==0)return@transaction 0
+        val due=db.rawQuery("""SELECT t.group_id,t.sender,t.message_id,t.revision,t.body,e.expires
+            FROM group_text t JOIN group_text_expiry e
+              ON e.group_id=t.group_id AND e.sender=t.sender AND e.message_id=t.message_id
+            WHERE e.expires>0 AND e.expires<=? AND NOT EXISTS(
+                SELECT 1 FROM group_delivery d WHERE d.group_id=t.group_id
+                    AND d.message_id=t.message_id AND d.delivered=0)
+            ORDER BY e.expires,t.created,t.message_id LIMIT $limit""",arrayOf(now.toString())).use{c->
+            buildList{
+                while(c.moveToNext())add(ExpiringGroupText(c.getString(0),c.getString(1),c.getString(2),
+                    c.getLong(3),c.getBlob(4),c.getLong(5)))
+            }
+        }
+        var removed=0
+        for(row in due){
+            if(!GroupRetentionPolicy.canDelete(row.expiresAt,now,false,false))continue
+            val clear=protection.open(row.encryptedBody,"text",row.groupId,row.sender,row.messageId)
+            try{
+                val digest=MessageDigest.getInstance("SHA-256").digest(clear)
+                check(db.insertOrThrow("group_text_deleted",null,ContentValues().apply{
+                    put("group_id",row.groupId);put("sender",row.sender);put("message_id",row.messageId)
+                    put("revision",row.revision);put("digest",digest);put("deleted",now)
+                })!=-1L)
+            }finally{clear.fill(0)}
+            check(db.delete("group_text","group_id=? AND sender=? AND message_id=?",
+                arrayOf(row.groupId,row.sender,row.messageId))==1)
+            // The AFTER DELETE trigger removes expiry metadata and per-recipient delivery rows.
+            removed++
+        }
+        removed
+    }
+
     companion object {
         const val MAX_TEXT_ROWS = 2048
         const val MAX_TEXT_PER_GROUP = 256
