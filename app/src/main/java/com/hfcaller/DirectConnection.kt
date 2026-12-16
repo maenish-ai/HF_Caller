@@ -286,7 +286,8 @@ internal class DirectConnection(
             try {
                 // Local retention must not depend on access to the network.
                 val expired=runCatching{store.expireDue()}.getOrDefault(0)
-                if(expired>0)refresh()
+                val expiredGroup=runCatching{groups?.expireDue()?:0}.getOrDefault(0)
+                if(expired>0 || expiredGroup>0)refresh()
                 if(closed || !accountEnabled)return@launch
                 val peers=store.peers().associateBy{it.pin}
                 val linkedPins=peers.keys
