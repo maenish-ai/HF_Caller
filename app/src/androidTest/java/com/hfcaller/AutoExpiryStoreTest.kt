@@ -124,4 +124,20 @@ class AutoExpiryStoreTest {
             }
         }finally{context.deleteDatabase(name)}
     }
+    @Test fun anOlderUndeliveredMessageDoesNotBlockALaterDeliveredCandidate(){
+        val name="auto-expiry-order-"+UUID.randomUUID()
+        try{
+            ChatStore(context,name).use{store->
+                store.pair(b);store.setAutoExpiryDays(b.pin,7)
+                val earlier=store.queue(b,DirectConnection.TEXT,"earlier pending".toByteArray())
+                val later=store.queue(b,DirectConnection.TEXT,"later delivered".toByteArray())
+                store.acknowledge(later)
+                val request=requireNotNull(store.claimAutoExpiry(b.pin))
+                assertEquals(later.id,request.id)
+                assertEquals(AutoExpiryState.WAITING,store.autoExpiryStatus(b.pin,earlier.id)?.state)
+                assertEquals(AutoExpiryState.UNCONFIRMED,store.autoExpiryStatus(b.pin,later.id)?.state)
+            }
+        }finally{context.deleteDatabase(name)}
+    }
+
 }
