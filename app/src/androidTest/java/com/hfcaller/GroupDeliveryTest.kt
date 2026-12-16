@@ -214,6 +214,7 @@ class GroupDeliveryTest {
                 store.setExpiryDays(id,1)
                 message=store.queueText(id,"deliver to everyone")
                 assertEquals(GroupTextExpiryStatus(1,0),store.textExpiry(id,pin,message))
+                assertTrue(store.history(id).single().expiryPending)
                 assertEquals(0,store.expireDue(Long.MAX_VALUE))
                 val a=store.pendingText(id,first).single()
                 val b=store.pendingText(id,second).single()
@@ -223,6 +224,7 @@ class GroupDeliveryTest {
                 store.acknowledgeText(id,message,1,digest(b.frame),second)
                 deadline=store.textExpiry(id,pin,message)!!.expiresAt
                 assertTrue(deadline>0)
+                assertFalse(store.history(id).single().expiryPending)
                 assertEquals(1,store.expiryDays(id))
             }
             GroupStore(context,pin,{it==first || it==second},name).use{store->
@@ -252,6 +254,8 @@ class GroupDeliveryTest {
                 val expiry=store.textExpiry(id,pin,messageId)!!
                 assertEquals(1,expiry.days)
                 assertTrue(expiry.expiresAt>0)
+                assertEquals(1,store.history(id).single().expiryDays)
+                assertFalse(store.history(id).single().expiryPending)
                 assertEquals(1,store.expireDue(expiry.expiresAt))
                 assertTrue(store.history(id).isEmpty())
                 assertFalse(store.receiveText(id,frame,pin))
