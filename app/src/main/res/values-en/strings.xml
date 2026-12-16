@@ -413,7 +413,7 @@
     <string name="auto_expiry_unconfirmed">Expiry (%1$d days): unconfirmed; check manually</string>
     <string name="group_retention_title">Local group message retention</string>
     <string name="group_retention_label">Automatic local deletion: %1$s</string>
-    <string name="group_retention_note">The timer starts when an incoming message is received, and for an outgoing message only after every group member has acknowledged delivery. Undelivered messages are kept. This setting applies to this phone only; it does not delete members' copies or existing archives and backups.</string>
+    <string name="group_retention_note">The timer starts when an incoming message is received, and for an outgoing message only after every group member has acknowledged delivery. Undelivered messages are kept. This setting applies only to new messages on this phone. Turning it off does not cancel deadlines already captured; it does not delete members' copies or existing archives and backups.</string>
     <string name="group_retention_off">Off</string>
     <string name="group_retention_days">%1$d days</string>
     <string name="group_retention_waiting">Local deletion in %1$d days: waiting for delivery to every member</string>
