@@ -261,6 +261,12 @@ class GroupDeliveryTest {
                 assertFalse(store.history(id).single().expiryPending)
                 assertEquals(1,store.expireDue(deadline))
                 assertTrue(store.history(id).isEmpty())
+                val witness=store.readableDatabase.rawQuery(
+                    "SELECT digest FROM group_text_deleted WHERE group_id=? AND sender=? AND message_id=?",
+                    arrayOf(id,pin,messageId)).use{assertTrue(it.moveToFirst());it.getBlob(0)}
+                assertTrue(witness.size>32)
+                assertFalse(MessageDigest.isEqual(witness,MessageDigest.getInstance("SHA-256")
+                    .digest(packet.text.toByteArray(Charsets.UTF_8))))
             }
             GroupStore(context,first,{it==pin || it==second},name).use{store->
                 assertFalse(store.receiveText(id,frame,pin))
