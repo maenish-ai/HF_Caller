@@ -183,6 +183,9 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                         Text(m.body)
                         if(m.sender==identity.pin) Text(context.getString(R.string.group_delivered,m.delivered,m.recipients),
                             style=MaterialTheme.typography.labelSmall)
+                        if(m.expiryDays>0)Text(context.getString(
+                            if(m.expiryPending)R.string.group_retention_waiting else R.string.group_retention_scheduled,
+                            m.expiryDays),style=MaterialTheme.typography.labelSmall)
                     }
                 }
             }
