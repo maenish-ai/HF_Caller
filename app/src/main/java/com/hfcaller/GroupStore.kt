@@ -89,7 +89,7 @@ internal class GroupStore(
         db.execSQL("CREATE INDEX IF NOT EXISTS group_text_expiry_due ON group_text_expiry(expires,group_id) WHERE expires>0")
         db.execSQL("""CREATE TABLE IF NOT EXISTS group_text_deleted(
             group_id TEXT NOT NULL,sender TEXT NOT NULL,message_id TEXT NOT NULL,
-            revision INTEGER NOT NULL,digest BLOB NOT NULL CHECK(length(digest)=32),deleted INTEGER NOT NULL,
+            revision INTEGER NOT NULL,digest BLOB NOT NULL,deleted INTEGER NOT NULL,
             PRIMARY KEY(group_id,sender,message_id))""")
         db.execSQL("CREATE INDEX IF NOT EXISTS group_text_deleted_chronology ON group_text_deleted(deleted)")
         db.execSQL("""CREATE TRIGGER IF NOT EXISTS group_text_expiry_cleanup AFTER DELETE ON group_text BEGIN
@@ -766,9 +766,14 @@ internal class GroupStore(
                 if(it.moveToFirst())it.getLong(0) to it.getBlob(1) else null
             }
             if(deleted!=null){
-                require(deleted.first==packet.revision && MessageDigest.isEqual(deleted.second,contentDigest)) {
-                    "Expired group message ID was reused with different content"
-                }
+                require(deleted.first==packet.revision) { "Expired group message ID was reused at another revision" }
+                val witness=protection.open(deleted.second,"expired-text",packet.groupId,packet.senderPin,
+                    packet.messageId,packet.revision.toString())
+                try{
+                    require(MessageDigest.isEqual(witness,contentDigest)) {
+                        "Expired group message ID was reused with different content"
+                    }
+                }finally{witness.fill(0)}
                 return false
             }
             val existing = db.rawQuery(
@@ -967,10 +972,14 @@ internal class GroupStore(
             val clear=protection.open(row.encryptedBody,"text",row.groupId,row.sender,row.messageId)
             try{
                 val digest=MessageDigest.getInstance("SHA-256").digest(clear)
-                check(db.insertOrThrow("group_text_deleted",null,ContentValues().apply{
-                    put("group_id",row.groupId);put("sender",row.sender);put("message_id",row.messageId)
-                    put("revision",row.revision);put("digest",digest);put("deleted",now)
-                })!=-1L)
+                try{
+                    val protectedDigest=protection.seal(digest,"expired-text",row.groupId,row.sender,
+                        row.messageId,row.revision.toString())
+                    check(db.insertOrThrow("group_text_deleted",null,ContentValues().apply{
+                        put("group_id",row.groupId);put("sender",row.sender);put("message_id",row.messageId)
+                        put("revision",row.revision);put("digest",protectedDigest);put("deleted",now)
+                    })!=-1L)
+                }finally{digest.fill(0)}
             }finally{clear.fill(0)}
             check(db.delete("group_text","group_id=? AND sender=? AND message_id=?",
                 arrayOf(row.groupId,row.sender,row.messageId))==1)
