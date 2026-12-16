@@ -15,6 +15,10 @@ class GroupRetentionPolicyTest {
         }
         assertTrue(runCatching { GroupRetentionPolicy.deadline(2, 1) }.isFailure)
         assertTrue(runCatching { GroupRetentionPolicy.deadline(1, -1) }.isFailure)
+        assertTrue(runCatching { GroupRetentionPolicy.initialDeadline(2, 1, true) }.isFailure)
+        assertTrue(runCatching { GroupRetentionPolicy.initialDeadline(1, -1, true) }.isFailure)
+        assertTrue(runCatching { GroupRetentionPolicy.startOutgoing(2, 1, false) }.isFailure)
+        assertTrue(runCatching { GroupRetentionPolicy.startOutgoing(1, -1, false) }.isFailure)
     }
 
     @Test fun outgoingDeadlineWaitsForEveryRecipientAndIncomingStartsLocally() {
