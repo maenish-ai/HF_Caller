@@ -388,13 +388,14 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     fun finishAutoExpiry(pin:String,request:SharedExpiryRequest,accepted:Boolean?):AutoExpiryState {
         val db=writableDatabase;db.beginTransaction()
         try {
-            val state=when{
-                !autoExpiryAllowed(pin,request)->AutoExpiryState.UNCONFIRMED
-                accepted==null->AutoExpiryState.UNCONFIRMED
-                !accepted->AutoExpiryState.DECLINED
-                applySharedExpiry(pin,true,request)->AutoExpiryState.CONFIRMED
-                else->AutoExpiryState.UNCONFIRMED
+            val allowed=autoExpiryAllowed(pin,request)
+            val committed=when {
+                !allowed || accepted==null -> null
+                !accepted -> false
+                applySharedExpiry(pin,true,request) -> true
+                else -> null
             }
+            val state=AutoExpiryPolicy.outcome(AutoExpiryState.ATTEMPTING,committed,allowed)
             updateAutoExpiry(db,pin,request.id,AutoExpiryState.ATTEMPTING,state)
             db.setTransactionSuccessful()
             return state
