@@ -17,11 +17,15 @@ internal object GroupRetentionPolicy {
     }
 
     /** Outgoing timers start only after every original recipient has acknowledged delivery. */
-    fun initialDeadline(days: Int, now: Long, outgoing: Boolean): Long =
-        if (outgoing) 0L else deadline(days, now)
+    fun initialDeadline(days: Int, now: Long, outgoing: Boolean): Long {
+        require(days in durations && now >= 0)
+        return if (outgoing) 0L else deadline(days, now)
+    }
 
-    fun startOutgoing(days: Int, now: Long, allRecipientsDelivered: Boolean): Long? =
-        if (allRecipientsDelivered) deadline(days, now) else null
+    fun startOutgoing(days: Int, now: Long, allRecipientsDelivered: Boolean): Long? {
+        require(days in durations && now >= 0)
+        return if (allRecipientsDelivered) deadline(days, now) else null
+    }
 
     fun canDelete(expiresAt: Long, now: Long, pendingDelivery: Boolean): Boolean =
         now >= 0 && expiresAt > 0 && expiresAt <= now && !pendingDelivery
