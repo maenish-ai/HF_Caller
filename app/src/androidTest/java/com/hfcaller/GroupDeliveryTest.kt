@@ -228,6 +228,7 @@ class GroupDeliveryTest {
                 assertEquals(1,store.expiryDays(id))
             }
             GroupStore(context,pin,{it==first || it==second},name).use{store->
+                assertEquals(1,store.expiryDays(id))
                 assertEquals(deadline,store.textExpiry(id,pin,message)!!.expiresAt)
                 assertEquals(0,store.expireDue(deadline-1))
                 assertEquals(1,store.expireDue(deadline))
