@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 private data class GroupPanelSnapshot(val groups:List<StoredGroup>,val history:List<GroupHistoryText>,
-                                      val muted:Boolean,val recovery:GroupRecoveryOffer?)
+                                      val muted:Boolean,val recovery:GroupRecoveryOffer?,val expiryDays:Int)
 
 /** Explicit manual group creation/invitation. No implicit enrollment or cloud distribution. */
 @Composable
@@ -29,6 +29,8 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
     var selected by remember { mutableStateOf<String?>(null) }
     var history by remember(selected) { mutableStateOf(emptyList<GroupHistoryText>()) }
     var muted by remember(selected) { mutableStateOf(false) }
+    var expiryDays by remember(selected) { mutableStateOf(0) }
+    var retentionDialog by remember(selected) { mutableStateOf(false) }
     var candidate by remember(selected){mutableStateOf<GroupRecoveryOffer?>(null)}
     var recoveryReview by remember(selected){mutableStateOf<GroupRecoveryOffer?>(null)}
     var status by remember { mutableStateOf("") }
@@ -61,11 +63,12 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
             val id=selected
             val result = withContext(Dispatchers.IO) {
                 GroupPanelSnapshot(store.groups(),id?.let(store::history)?:emptyList(),
-                    id?.let(store::isMuted)?:false,id?.let(store::recoveryCandidate))
+                    id?.let(store::isMuted)?:false,id?.let(store::recoveryCandidate),id?.let(store::expiryDays)?:0)
             }
             localGroups = result.groups
             history = result.history
             muted = result.muted
+            expiryDays=result.expiryDays
             candidate=result.recovery
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { status = context.getString(R.string.groups_load_error) }
@@ -134,6 +137,26 @@ internal fun GroupPanel(identity: PeerIdentity, store: GroupStore, peers: List<P
                     muted = next
                 }
             }) { Text(if(muted) context.getString(R.string.group_unmute) else context.getString(R.string.group_mute)) }
+            TextButton(enabled=!busy,onClick={retentionDialog=true}) {
+                val duration=if(expiryDays==0)context.getString(R.string.group_retention_off)
+                    else context.getString(R.string.group_retention_days,expiryDays)
+                Text(context.getString(R.string.group_retention_label,duration))
+            }
+            if(retentionDialog)AlertDialog(onDismissRequest={if(!busy)retentionDialog=false},
+                title={Text(context.getString(R.string.group_retention_title))},
+                text={Column{
+                    Text(context.getString(R.string.group_retention_note))
+                    listOf(0,1,7,30).forEach{days->
+                        TextButton(enabled=!busy,onClick={
+                            retentionDialog=false
+                            action{withContext(Dispatchers.IO){store.setExpiryDays(roster.groupId,days)}}
+                        }){
+                            Text(if(days==0)context.getString(R.string.group_retention_off)
+                                else context.getString(R.string.group_retention_days,days))
+                        }
+                    }
+                }},
+                confirmButton={TextButton(enabled=!busy,onClick={retentionDialog=false}){Text(context.getString(R.string.ui_back))}})
             if(roster.memberPins.size in 2..GroupCallProtocol.MAX_PARTICIPANTS){
                 Row {
                     TextButton(onClick={call(current.verified,false)}){Text(context.getString(R.string.group_audio_call))}
