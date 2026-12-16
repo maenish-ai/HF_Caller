@@ -113,6 +113,10 @@ class AutoExpiryStoreTest {
             }
             ChatStore(context,name).use{store->
                 assertEquals(13,store.readableDatabase.version)
+                listOf("auto_expiry_waiting","auto_expiry_peer_waiting","messages_auto_expiry_due").forEach{index->
+                    assertTrue(store.readableDatabase.rawQuery(
+                        "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",arrayOf(index)).use{it.moveToFirst()})
+                }
                 val message=store.pending(b.pin).single()
                 assertEquals("preserved",message.bytes.toString(Charsets.UTF_8))
                 assertEquals(0,store.autoExpiryDays(b.pin))
