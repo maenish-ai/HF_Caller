@@ -346,16 +346,22 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
         val db=writableDatabase;db.beginTransaction()
         try {
             if(!canCommunicate(pin) || autoExpiryDays(pin)==0){db.setTransactionSuccessful();return null}
+            data class Candidate(val id:String,val days:Int,val state:AutoExpiryState,
+                                 val delivered:Boolean,val historical:Boolean)
             repeat(AutoExpiryPolicy.MAX_PER_SCAN){
-                val row=db.rawQuery("""SELECT q.id,q.days FROM auto_expiry_queue q
-                    JOIN messages m ON m.peer=q.peer AND m.id=q.id AND m.outgoing=1
-                    WHERE q.peer=? AND q.state='WAITING' AND m.delivered=1
-                    AND NOT EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=m.peer AND h.id=m.id AND h.outgoing=1)
-                    ORDER BY m.time,m.rowid LIMIT 1""",arrayOf(pin)).use{c->
-                    if(c.moveToFirst())c.getString(0) to c.getInt(1) else null
+                val row=db.rawQuery("""SELECT q.id,q.days,q.state,m.delivered,
+                    EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=m.peer AND h.id=m.id AND h.outgoing=1)
+                    FROM auto_expiry_queue q JOIN messages m ON m.peer=q.peer AND m.id=q.id AND m.outgoing=1
+                    WHERE q.peer=? AND q.state='WAITING' ORDER BY m.time,m.rowid LIMIT 1""",arrayOf(pin)).use{c->
+                    if(c.moveToFirst())Candidate(c.getString(0),c.getInt(1),AutoExpiryState.valueOf(c.getString(2)),
+                        c.getInt(3)!=0,c.getInt(4)!=0) else null
                 }
                 if(row==null){db.setTransactionSuccessful();return null}
                 val (id,days)=row
+                if(!AutoExpiryPolicy.claimable(row.state,row.delivered,row.historical,canCommunicate(pin),autoExpiryDays(pin))){
+                    check(updateAutoExpiry(db,pin,id,AutoExpiryState.WAITING,AutoExpiryState.CANCELLED))
+                    return@repeat
+                }
                 val args=expiryArgs(pin,true,id)
                 val previous=sharedDays(db,args)
                 val existing=existingExpiry(db,args)
