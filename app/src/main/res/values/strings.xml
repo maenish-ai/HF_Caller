@@ -413,4 +413,9 @@
     <string name="auto_expiry_declined">انتهاء الصلاحية (%1$d يوم): لم يوافق المستلم على الطلب</string>
     <string name="auto_expiry_cancelled">انتهاء الصلاحية (%1$d يوم): أُلغي الطلب المنتظر</string>
     <string name="auto_expiry_unconfirmed">انتهاء الصلاحية (%1$d يوم): النتيجة غير مؤكدة، تحقق يدوياً</string>
+    <string name="group_retention_title">مدة الاحتفاظ المحلي برسائل المجموعة</string>
+    <string name="group_retention_label">الحذف المحلي التلقائي: %1$s</string>
+    <string name="group_retention_note">يبدأ العداد للرسائل الواردة عند استلامها، وللرسائل الصادرة بعد تسليمها لكل الأعضاء. تبقى الرسائل غير المسلّمة محفوظة. هذا الإعداد يخص هذا الهاتف فقط؛ لا يحذف نسخ الأعضاء أو الأرشيفات والنسخ الاحتياطية السابقة.</string>
+    <string name="group_retention_off">متوقف</string>
+    <string name="group_retention_days">%1$d يوم</string>
 </resources>
