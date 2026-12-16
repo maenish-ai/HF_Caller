@@ -31,9 +31,9 @@ internal data class StoredGroup(
 )
 
 /**
- * Local durable membership policy. Callers must obtain authenticatedOwnerPin from
- * the existing pinned TLS session or an explicitly selected paired owner.
- * No network or UI is connected yet. Group data is not part of HFB1/HFB2 backups.
+ * Local durable membership, text-delivery and retention store. This class performs no network I/O;
+ * callers use the separate UI and pinned-TLS transport components. Group data is not part of
+ * HFB1/HFB2 chat backups; selected history uses a separate encrypted group archive.
  */
 internal class GroupStore(
     context: Context,
