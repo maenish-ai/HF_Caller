@@ -360,6 +360,10 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 }
                 if(row==null){db.setTransactionSuccessful();return null}
                 val (id,days)=row
+                if(!row.delivered){
+                    db.setTransactionSuccessful()
+                    return null
+                }
                 if(!AutoExpiryPolicy.claimable(row.state,row.delivered,row.historical,canCommunicate(pin),autoExpiryDays(pin))){
                     check(updateAutoExpiry(db,pin,id,AutoExpiryState.WAITING,AutoExpiryState.CANCELLED))
                     return@repeat
