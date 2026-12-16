@@ -203,4 +203,112 @@ class GroupDeliveryTest {
             }
         } finally { context.deleteDatabase(name) }
     }
+
+    @Test fun outgoingGroupRetentionStartsOnlyAfterEveryRecipientAckAndSurvivesReopen() {
+        val name="group-expiry-outgoing-"+UUID.randomUUID()
+        var message=""
+        var deadline=0L
+        try {
+            GroupStore(context,pin,{it==first || it==second},name).use{store->
+                store.createOwned(sign(1))
+                store.setExpiryDays(id,1)
+                message=store.queueText(id,"deliver to everyone")
+                assertEquals(GroupTextExpiryStatus(1,0),store.textExpiry(id,pin,message))
+                assertEquals(0,store.expireDue(Long.MAX_VALUE))
+                val a=store.pendingText(id,first).single()
+                val b=store.pendingText(id,second).single()
+                store.acknowledgeText(id,message,1,digest(a.frame),first)
+                assertEquals(0L,store.textExpiry(id,pin,message)!!.expiresAt)
+                assertEquals(0,store.expireDue(Long.MAX_VALUE))
+                store.acknowledgeText(id,message,1,digest(b.frame),second)
+                deadline=store.textExpiry(id,pin,message)!!.expiresAt
+                assertTrue(deadline>0)
+                assertEquals(1,store.expiryDays(id))
+            }
+            GroupStore(context,pin,{it==first || it==second},name).use{store->
+                assertEquals(deadline,store.textExpiry(id,pin,message)!!.expiresAt)
+                assertEquals(0,store.expireDue(deadline-1))
+                assertEquals(1,store.expireDue(deadline))
+                assertTrue(store.history(id).isEmpty())
+                assertNull(store.textExpiry(id,pin,message))
+                assertEquals(0 to 0,store.deliveryCounts(id,message))
+            }
+        }finally{context.deleteDatabase(name)}
+    }
+
+    @Test fun incomingGroupExpiryIsLocalAndTombstonePreventsReplayOrIdReuse() {
+        val name="group-expiry-incoming-"+UUID.randomUUID()
+        try {
+            val envelope=sign(1)
+            val verified=GroupRosterCodec.verify(envelope,pin)
+            val messageId=UUID.randomUUID().toString()
+            val packet=GroupTextPacket(id,1,pin,first,messageId,"expire locally")
+            val frame=GroupPacketCodec.encode(packet,verified,pin)
+            GroupStore(context,first,{it==pin || it==second},name).use{store->
+                store.offer(envelope,pin)
+                store.accept(store.get(id)!!.verified)
+                store.setExpiryDays(id,1)
+                assertTrue(store.receiveText(id,frame,pin))
+                val expiry=store.textExpiry(id,pin,messageId)!!
+                assertEquals(1,expiry.days)
+                assertTrue(expiry.expiresAt>0)
+                assertEquals(1,store.expireDue(expiry.expiresAt))
+                assertTrue(store.history(id).isEmpty())
+                assertFalse(store.receiveText(id,frame,pin))
+                val reused=GroupPacketCodec.encode(packet.copy(text="different content"),verified,pin)
+                assertTrue(runCatching{store.receiveText(id,reused,pin)}.isFailure)
+                assertTrue(store.history(id).isEmpty())
+            }
+        }finally{context.deleteDatabase(name)}
+    }
+
+    @Test fun disablingGroupRetentionOnlyAffectsFutureMessages() {
+        val name="group-expiry-disable-"+UUID.randomUUID()
+        try {
+            val envelope=sign(1)
+            val verified=GroupRosterCodec.verify(envelope,pin)
+            fun frame(text:String)=GroupPacketCodec.encode(
+                GroupTextPacket(id,1,pin,first,UUID.randomUUID().toString(),text),verified,pin)
+            GroupStore(context,first,{it==pin || it==second},name).use{store->
+                store.offer(envelope,pin);store.accept(store.get(id)!!.verified)
+                store.setExpiryDays(id,7)
+                val retained=frame("captured before off")
+                val retainedId=GroupPacketCodec.decode(retained,verified,pin,first).messageId
+                store.receiveText(id,retained,pin)
+                store.setExpiryDays(id,0)
+                val permanent=frame("sent after off")
+                val permanentId=GroupPacketCodec.decode(permanent,verified,pin,first).messageId
+                store.receiveText(id,permanent,pin)
+                assertEquals(0,store.expiryDays(id))
+                assertNotNull(store.textExpiry(id,pin,retainedId))
+                assertNull(store.textExpiry(id,pin,permanentId))
+                val deadline=store.textExpiry(id,pin,retainedId)!!.expiresAt
+                assertEquals(1,store.expireDue(deadline))
+                assertEquals(listOf("sent after off"),store.history(id).map{it.body})
+            }
+        }finally{context.deleteDatabase(name)}
+    }
+
+    @Test fun fullReplayWitnessStoreFailsSafeAndRetainsDueMessages() {
+        val name="group-expiry-cap-"+UUID.randomUUID()
+        try {
+            val envelope=sign(1)
+            val verified=GroupRosterCodec.verify(envelope,pin)
+            val packet=GroupTextPacket(id,1,pin,first,UUID.randomUUID().toString(),"keep until witness capacity exists")
+            val frame=GroupPacketCodec.encode(packet,verified,pin)
+            GroupStore(context,first,{it==pin || it==second},name).use{store->
+                store.offer(envelope,pin);store.accept(store.get(id)!!.verified)
+                store.setExpiryDays(id,1);store.receiveText(id,frame,pin)
+                val deadline=store.textExpiry(id,pin,packet.messageId)!!.expiresAt
+                val db=store.writableDatabase
+                for(index in 0 until GroupRetentionPolicy.MAX_EXPIRED_ROWS){
+                    db.execSQL("INSERT INTO group_text_deleted(group_id,sender,message_id,revision,digest,deleted) VALUES(?,?,?,?,?,?)",
+                        arrayOf(UUID.randomUUID().toString(),first,UUID.randomUUID().toString(),1,ByteArray(32),1))
+                }
+                assertEquals(0,store.expireDue(deadline))
+                assertEquals("keep until witness capacity exists",store.history(id).single().body)
+            }
+        }finally{context.deleteDatabase(name)}
+    }
+
 }
