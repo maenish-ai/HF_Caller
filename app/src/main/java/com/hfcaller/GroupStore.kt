@@ -755,33 +755,53 @@ internal class GroupStore(
 
     private fun insertText(db: SQLiteDatabase, packet: GroupTextPacket, digest: ByteArray): Boolean {
         val args = arrayOf(packet.groupId, packet.senderPin, packet.messageId)
-        val existing = db.rawQuery(
-            "SELECT revision,digest,body FROM group_text WHERE group_id=? AND sender=? AND message_id=?", args
-        ).use {
-            if (!it.moveToFirst()) false else {
-                require(it.getLong(0) == packet.revision &&
-                    MessageDigest.isEqual(it.getBlob(1), digest) && text(packet.groupId,packet.senderPin,packet.messageId,it.getBlob(2)) == packet.text)
-                true
+        val bodyBytes=packet.text.toByteArray(Charsets.UTF_8)
+        try {
+            val contentDigest=MessageDigest.getInstance("SHA-256").digest(bodyBytes)
+            val deleted=db.rawQuery("SELECT revision,digest FROM group_text_deleted WHERE group_id=? AND sender=? AND message_id=?",args).use{
+                if(it.moveToFirst())it.getLong(0) to it.getBlob(1) else null
             }
-        }
-        if (existing) return false
-        val total = db.rawQuery("SELECT count(*) FROM group_text", null).use {
-            check(it.moveToFirst()); it.getInt(0)
-        }
-        val count = db.rawQuery("SELECT count(*) FROM group_text WHERE group_id=?", arrayOf(packet.groupId)).use {
-            check(it.moveToFirst()); it.getInt(0)
-        }
-        require(total < MAX_TEXT_ROWS && count < MAX_TEXT_PER_GROUP) { "Group history limit reached" }
-        check(db.insertOrThrow("group_text", null, ContentValues().apply {
-            put("group_id", packet.groupId)
-            put("sender", packet.senderPin)
-            put("message_id", packet.messageId)
-            put("revision", packet.revision)
-            put("digest", digest)
-            put("body", protection.seal(packet.text.toByteArray(Charsets.UTF_8),"text",packet.groupId,packet.senderPin,packet.messageId))
-            put("created", System.currentTimeMillis())
-        }) != -1L)
-        return true
+            if(deleted!=null){
+                require(deleted.first==packet.revision && MessageDigest.isEqual(deleted.second,contentDigest)) {
+                    "Expired group message ID was reused with different content"
+                }
+                return false
+            }
+            val existing = db.rawQuery(
+                "SELECT revision,digest,body FROM group_text WHERE group_id=? AND sender=? AND message_id=?", args
+            ).use {
+                if (!it.moveToFirst()) false else {
+                    require(it.getLong(0) == packet.revision &&
+                        MessageDigest.isEqual(it.getBlob(1), digest) && text(packet.groupId,packet.senderPin,packet.messageId,it.getBlob(2)) == packet.text)
+                    true
+                }
+            }
+            if (existing) return false
+            val total = db.rawQuery("SELECT count(*) FROM group_text", null).use {
+                check(it.moveToFirst()); it.getInt(0)
+            }
+            val count = db.rawQuery("SELECT count(*) FROM group_text WHERE group_id=?", arrayOf(packet.groupId)).use {
+                check(it.moveToFirst()); it.getInt(0)
+            }
+            require(total < MAX_TEXT_ROWS && count < MAX_TEXT_PER_GROUP) { "Group history limit reached" }
+            val created=System.currentTimeMillis()
+            check(db.insertOrThrow("group_text", null, ContentValues().apply {
+                put("group_id", packet.groupId)
+                put("sender", packet.senderPin)
+                put("message_id", packet.messageId)
+                put("revision", packet.revision)
+                put("digest", digest)
+                put("body", protection.seal(bodyBytes,"text",packet.groupId,packet.senderPin,packet.messageId))
+                put("created", created)
+            }) != -1L)
+            val days=expiryDays(db,packet.groupId)
+            if(days>0)check(db.insertOrThrow("group_text_expiry",null,ContentValues().apply{
+                put("group_id",packet.groupId);put("sender",packet.senderPin);put("message_id",packet.messageId)
+                put("days",days)
+                put("expires",GroupRetentionPolicy.initialDeadline(days,created,packet.senderPin==localPin))
+            })!=-1L)
+            return true
+        } finally { bodyBytes.fill(0) }
     }
 
     /** Store one local text and its full recipient set atomically. No implicit forwarding. */
