@@ -188,9 +188,9 @@ internal class GroupStore(
         createRecoveryTable(db)
         createArchiveTables(db)
         createCallHistory(db)
+        if(previous==1)createDeliveryTables(db)
         createGroupRetention(db)
         if(previous>=3)return // Existing ciphertext must not be encrypted a second time.
-        if(previous==1)createDeliveryTables(db)
         var last=Long.MIN_VALUE
         while(true){
             val row=db.rawQuery("SELECT rowid,id,owner,envelope FROM groups WHERE rowid>? ORDER BY rowid LIMIT 1",
