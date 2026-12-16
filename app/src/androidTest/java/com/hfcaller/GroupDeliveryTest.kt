@@ -246,6 +246,7 @@ class GroupDeliveryTest {
             val messageId=UUID.randomUUID().toString()
             val packet=GroupTextPacket(id,1,pin,first,messageId,"expire locally")
             val frame=GroupPacketCodec.encode(packet,verified,pin)
+            var deadline=0L
             GroupStore(context,first,{it==pin || it==second},name).use{store->
                 store.offer(envelope,pin)
                 store.accept(store.get(id)!!.verified)
@@ -254,10 +255,13 @@ class GroupDeliveryTest {
                 val expiry=store.textExpiry(id,pin,messageId)!!
                 assertEquals(1,expiry.days)
                 assertTrue(expiry.expiresAt>0)
+                deadline=expiry.expiresAt
                 assertEquals(1,store.history(id).single().expiryDays)
                 assertFalse(store.history(id).single().expiryPending)
-                assertEquals(1,store.expireDue(expiry.expiresAt))
+                assertEquals(1,store.expireDue(deadline))
                 assertTrue(store.history(id).isEmpty())
+            }
+            GroupStore(context,first,{it==pin || it==second},name).use{store->
                 assertFalse(store.receiveText(id,frame,pin))
                 val reused=GroupPacketCodec.encode(packet.copy(text="different content"),verified,pin)
                 assertTrue(runCatching{store.receiveText(id,reused,pin)}.isFailure)
