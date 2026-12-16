@@ -889,6 +889,20 @@ internal class GroupStore(
         require(MessageDigest.isEqual(frameDigest, MessageDigest.getInstance("SHA-256").digest(frame)))
         check(db.update("group_delivery", ContentValues().apply { put("delivered", 1) },
             "group_id=? AND message_id=? AND recipient=?", arrayOf(id, messageId, authenticatedRecipientPin)) == 1)
+        val pending=db.rawQuery("""SELECT 1 FROM group_delivery
+            WHERE group_id=? AND message_id=? AND delivered=0 LIMIT 1""",arrayOf(id,messageId)).use{it.moveToFirst()}
+        if(!pending){
+            val expiry=db.rawQuery("""SELECT days,expires FROM group_text_expiry
+                WHERE group_id=? AND sender=? AND message_id=?""",arrayOf(id,localPin,messageId)).use{c->
+                if(c.moveToFirst())c.getInt(0) to c.getLong(1) else null
+            }
+            if(expiry!=null && expiry.second==0L){
+                val deadline=requireNotNull(GroupRetentionPolicy.startOutgoing(expiry.first,System.currentTimeMillis(),true))
+                check(db.update("group_text_expiry",ContentValues().apply{put("expires",deadline)},
+                    "group_id=? AND sender=? AND message_id=? AND expires=0",
+                    arrayOf(id,localPin,messageId))==1)
+            }
+        }
     }
 
     /** No network from the store. Only current active rosters with at least one pending recipient. */
