@@ -286,8 +286,12 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
     }
 
     fun autoExpiryStatus(pin:String,id:String):AutoExpiryStatus? =
-        readableDatabase.rawQuery("SELECT days,state FROM auto_expiry_queue WHERE peer=? AND id=?",arrayOf(pin,id))
-            .use{if(it.moveToFirst())AutoExpiryStatus(it.getInt(0),AutoExpiryPolicy.displayed(AutoExpiryState.valueOf(it.getString(1))))else null}
+        readableDatabase.rawQuery("""SELECT q.days,q.state FROM auto_expiry_queue q
+            JOIN messages m ON m.peer=q.peer AND m.id=q.id AND m.outgoing=1
+            WHERE q.peer=? AND q.id=? AND NOT EXISTS(
+                SELECT 1 FROM historical_messages h WHERE h.peer=m.peer AND h.id=m.id AND h.outgoing=1)""",
+            arrayOf(pin,id)).use{if(it.moveToFirst())AutoExpiryStatus(it.getInt(0),
+                AutoExpiryPolicy.displayed(AutoExpiryState.valueOf(it.getString(1))))else null}
 
     fun sharedExpiryEnabled(pin:String):Boolean {
         require(validPin(pin))
