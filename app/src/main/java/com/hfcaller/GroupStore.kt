@@ -39,7 +39,7 @@ internal class GroupStore(
     private val localPin: String,
     private val isPaired: (String) -> Boolean,
     name: String = "hfcaller_groups.db"
-) : SQLiteOpenHelper(context, name, null, 9) {
+) : SQLiteOpenHelper(context, name, null, 10) {
     private val protection=LocalRecordCipher("groups:"+name+":"+localPin)
     override fun onConfigure(db:SQLiteDatabase){
         super.onConfigure(db)
@@ -50,7 +50,8 @@ internal class GroupStore(
         val exists=db.rawQuery("""SELECT EXISTS(SELECT 1 FROM groups) OR EXISTS(SELECT 1 FROM group_text)
             OR EXISTS(SELECT 1 FROM group_roster_outbox) OR EXISTS(SELECT 1 FROM group_roster_recovery)
             OR EXISTS(SELECT 1 FROM group_archives) OR EXISTS(SELECT 1 FROM group_archive_text)
-            OR EXISTS(SELECT 1 FROM group_archive_calls)""",null)
+            OR EXISTS(SELECT 1 FROM group_archive_calls) OR EXISTS(SELECT 1 FROM group_text_expiry)
+            OR EXISTS(SELECT 1 FROM group_text_deleted)""",null)
             .use{check(it.moveToFirst());it.getInt(0)!=0}
         if(exists)protection.requireExistingKey()
     }
@@ -75,6 +76,25 @@ internal class GroupStore(
         createRecoveryTable(db)
         createArchiveTables(db)
         createCallHistory(db)
+        createGroupRetention(db)
+    }
+
+    private fun createGroupRetention(db:SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS group_expiry_mode(group_id TEXT PRIMARY KEY NOT NULL,days INTEGER NOT NULL CHECK(days IN (1,7,30)))")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS group_text_expiry(
+            group_id TEXT NOT NULL,sender TEXT NOT NULL,message_id TEXT NOT NULL,
+            days INTEGER NOT NULL CHECK(days IN (1,7,30)),expires INTEGER NOT NULL CHECK(expires>=0),
+            PRIMARY KEY(group_id,sender,message_id))""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS group_text_expiry_due ON group_text_expiry(expires,group_id) WHERE expires>0")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS group_text_deleted(
+            group_id TEXT NOT NULL,sender TEXT NOT NULL,message_id TEXT NOT NULL,
+            revision INTEGER NOT NULL,digest BLOB NOT NULL CHECK(length(digest)=32),deleted INTEGER NOT NULL,
+            PRIMARY KEY(group_id,sender,message_id))""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS group_text_deleted_chronology ON group_text_deleted(deleted)")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS group_text_expiry_cleanup AFTER DELETE ON group_text BEGIN
+            DELETE FROM group_text_expiry WHERE group_id=OLD.group_id AND sender=OLD.sender AND message_id=OLD.message_id;
+            DELETE FROM group_delivery WHERE group_id=OLD.group_id AND message_id=OLD.message_id;
+        END""")
     }
 
     private fun createCallHistory(db:SQLiteDatabase){
@@ -161,12 +181,13 @@ internal class GroupStore(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, previous: Int, current: Int) {
-        require(previous in 1..8 && current==9)
+        require(previous in 1..9 && current==10)
         createMuteTable(db)
         createRosterOutbox(db)
         createRecoveryTable(db)
         createArchiveTables(db)
         createCallHistory(db)
+        createGroupRetention(db)
         if(previous>=3)return // Existing ciphertext must not be encrypted a second time.
         if(previous==1)createDeliveryTables(db)
         var last=Long.MIN_VALUE
