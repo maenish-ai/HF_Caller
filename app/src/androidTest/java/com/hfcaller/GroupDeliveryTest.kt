@@ -331,7 +331,7 @@ class GroupDeliveryTest {
                 store.setExpiryDays(id,7)
                 val next=store.queueText(id,"new after migration")
                 assertEquals(GroupTextExpiryStatus(7,0),store.textExpiry(id,pin,next))
-                assertEquals(1,store.history(id).size+0) // Existing and newly queued rows remain visible.
+                assertEquals(2,store.history(id).size) // Existing and newly queued rows remain visible.
             }
         }finally{context.deleteDatabase(name)}
     }
