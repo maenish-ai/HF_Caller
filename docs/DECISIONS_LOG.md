@@ -86,3 +86,7 @@ Per-message author request requires exact original hash and negotiated direct pi
 
 ## ADR — Automatic outgoing expiry requests
 Schema v13 captures the author-selected duration at original enqueue, only for future direct messages. A delivered live message can be claimed once for optional HFC1 op14 negotiation. A recipient's opt-in remains mandatory. Never make ordinary message delivery conditional on optional expiry; display unconfirmed/declined rather than imply guaranteed deletion. Durable ATTEMPTING prevents replay after ambiguous failure or process death; only explicit per-message retry may reconcile. Mode off/block/unlink cancels waiting and invalidates in-flight claims. Local retention-off clears local timers and disables future automatic requests. No backup of opt-ins or outbound control queue; no group semantics or synchronized clock guarantee.
+
+
+## ADR — Delivered-only automatic expiry candidate selection
+A waiting expiry request is not cancelled merely because its original has not yet been delivered. Candidate selection filters to delivered outgoing originals before ordering, so an older pending message cannot block a later delivered candidate. Historical originals remain excluded; a claimed attempt is terminal on ambiguity and never silently replayed. The status UI joins the original message row so deleted/orphaned content does not surface stale state.
