@@ -12,7 +12,7 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 
 internal data class GroupHistoryText(val sender: String, val id: String, val body: String, val time: Long,
-                                     val delivered: Int, val recipients: Int)
+                                     val delivered: Int, val recipients: Int,val expiryDays:Int=0,val expiryPending:Boolean=false)
 internal data class GroupTextExpiryStatus(val days:Int,val expiresAt:Long)
 internal data class GroupCallRecord(val groupId:String,val sessionId:String,val initiator:String,val outgoing:Boolean,
     val kind:CallKind,val outcome:CallOutcome,val startedAt:Long,val durationMs:Long)
@@ -321,11 +321,15 @@ internal class GroupStore(
             (SELECT coalesce(sum(d.delivered),0) FROM group_delivery d
                 WHERE d.group_id=t.group_id AND d.message_id=t.message_id AND t.sender=?),
             (SELECT count(*) FROM group_delivery d
-                WHERE d.group_id=t.group_id AND d.message_id=t.message_id AND t.sender=?)
-            FROM group_text t WHERE t.group_id=? ORDER BY t.created DESC,t.message_id DESC LIMIT 50""", arrayOf(localPin,localPin,id)).use { cursor ->
+                WHERE d.group_id=t.group_id AND d.message_id=t.message_id AND t.sender=?),
+            coalesce(e.days,0),coalesce(e.expires,0)
+            FROM group_text t LEFT JOIN group_text_expiry e
+                ON e.group_id=t.group_id AND e.sender=t.sender AND e.message_id=t.message_id
+            WHERE t.group_id=? ORDER BY t.created DESC,t.message_id DESC LIMIT 50""", arrayOf(localPin,localPin,id)).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(GroupHistoryText(cursor.getString(0),cursor.getString(1),
-                    text(id,cursor.getString(0),cursor.getString(1),cursor.getBlob(2)),cursor.getLong(3),cursor.getInt(4),cursor.getInt(5)))
+                    text(id,cursor.getString(0),cursor.getString(1),cursor.getBlob(2)),cursor.getLong(3),cursor.getInt(4),cursor.getInt(5),
+                    cursor.getInt(6),cursor.getInt(6)>0 && cursor.getLong(7)==0L))
             }.asReversed()
         }
     }
