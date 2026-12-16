@@ -448,10 +448,10 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 
 
 ## Local group message retention — 2026-12-16
-- Source checkpoint before documentation updates: `128d8f9357e5bbf83eb2a1a8b70e8b6793b6064c`; 30 commits since the preceding checkpoint `3e4183d8cb0896f2bad4924dec0b79b634efea63`.
+- Feature source checkpoint: `8d7ebe57392decef3bd519f20dd273cdb862cad0`; 41 commits since the preceding checkpoint `3e4183d8cb0896f2bad4924dec0b79b634efea63`, including code, tests and documentation. At that source checkpoint the branch was 292 commits ahead of main.
 - GroupStore schema v10 adds per-group future-message mode, per-message expiry metadata and bounded replay tombstones whose body digests are encrypted with the device-bound LocalRecordCipher. Incoming deadlines start on local receipt; outgoing deadlines start only after all recipient ACKs. Pending messages are never expired. Disabling the mode affects future messages only. Tombstone capacity is 10,000; each maintenance scan deletes at most 25; full capacity stops deletion safely.
 - Added GroupPanel Arabic/English controls and per-message pending/scheduled labels. DirectConnection invokes group expiry from the existing app/foreground-receiver maintenance cycle. No group wire operation, HFB format or remote-copy behavior changed.
 - Local standalone Kotlin policy harness: 532 assertions passed. Reduced SQLite schema/history/ACK/expiry/cleanup fixture: 14 assertions passed, including ciphertext-sized encrypted replay-witness storage. All seven new locale keys exist in both locales; no duplicate resource names or placeholder mismatches.
 - Added Android instrumentation regressions for ACK gating, incoming/outgoing expiry, database reopen, replay/tampering, future-only mode, full witness cap and v9-to-v10 migration. Authored only; not executed. No full Gradle build, lint, emulator or physical acceptance. No Android SDK configured in the current local environment.
-- Current main remains `f04cb41e634381790a56974f804dcbd19e431db1`; development branch was 281 commits ahead and zero behind at this checkpoint. No merge or deployment.
+- Current main remains `f04cb41e634381790a56974f804dcbd19e431db1`; development branch was 292 commits ahead and zero behind at this source checkpoint. No merge or deployment.
 - Next: run the consolidated exact-head Android/backend checks when an Android build environment is available, then continue remaining GOAL items (group/file archive integration, security review, and outstanding device/network acceptance).
