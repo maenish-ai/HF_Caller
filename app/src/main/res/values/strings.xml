@@ -418,4 +418,6 @@
     <string name="group_retention_note">يبدأ العداد للرسائل الواردة عند استلامها، وللرسائل الصادرة بعد تسليمها لكل الأعضاء. تبقى الرسائل غير المسلّمة محفوظة. هذا الإعداد يخص هذا الهاتف فقط؛ لا يحذف نسخ الأعضاء أو الأرشيفات والنسخ الاحتياطية السابقة.</string>
     <string name="group_retention_off">متوقف</string>
     <string name="group_retention_days">%1$d يوم</string>
+    <string name="group_retention_waiting">الحذف المحلي بعد %1$d يوم: بانتظار تسليم الرسالة لكل الأعضاء</string>
+    <string name="group_retention_scheduled">الحذف المحلي مجدول بعد %1$d يوم على هذا الهاتف</string>
 </resources>
