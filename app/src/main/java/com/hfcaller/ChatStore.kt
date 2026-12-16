@@ -358,7 +358,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
                 val row=db.rawQuery("""SELECT q.id,q.days,q.state,m.delivered,
                     EXISTS(SELECT 1 FROM historical_messages h WHERE h.peer=m.peer AND h.id=m.id AND h.outgoing=1)
                     FROM auto_expiry_queue q JOIN messages m ON m.peer=q.peer AND m.id=q.id AND m.outgoing=1
-                    WHERE q.peer=? AND q.state='WAITING' ORDER BY m.time,m.rowid LIMIT 1""",arrayOf(pin)).use{c->
+                    WHERE q.peer=? AND q.state='WAITING' AND m.delivered=1
+                    ORDER BY m.time,m.rowid LIMIT 1""",arrayOf(pin)).use{c->
                     if(c.moveToFirst())Candidate(c.getString(0),c.getInt(1),AutoExpiryState.valueOf(c.getString(2)),
                         c.getInt(3)!=0,c.getInt(4)!=0) else null
                 }
