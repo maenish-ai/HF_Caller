@@ -13,6 +13,7 @@ import java.io.DataOutputStream
 
 internal data class GroupHistoryText(val sender: String, val id: String, val body: String, val time: Long,
                                      val delivered: Int, val recipients: Int)
+internal data class GroupTextExpiryStatus(val days:Int,val expiresAt:Long)
 internal data class GroupCallRecord(val groupId:String,val sessionId:String,val initiator:String,val outgoing:Boolean,
     val kind:CallKind,val outcome:CallOutcome,val startedAt:Long,val durationMs:Long)
 internal data class GroupReceiveResult(val inserted: Boolean, val shouldNotify: Boolean)
@@ -260,6 +261,37 @@ internal class GroupStore(
             check(muted(db, id))
         } else db.delete("group_mute", "group_id=?", arrayOf(id))
         Unit
+    }
+
+    private fun expiryDays(db:SQLiteDatabase,id:String):Int =
+        db.rawQuery("SELECT days FROM group_expiry_mode WHERE group_id=?",arrayOf(id)).use{
+            if(it.moveToFirst())it.getInt(0) else 0
+        }
+
+    /** Zero disables the preference for future messages; already captured deadlines remain. */
+    fun expiryDays(id:String):Int = transaction{db->
+        require(validId(id));requireNotNull(read(db,id));expiryDays(db,id)
+    }
+
+    fun setExpiryDays(id:String,days:Int)=transaction{db->
+        require(validId(id) && GroupRetentionPolicy.validDays(days))
+        val current=active(db,id)
+        if(days==0)db.delete("group_expiry_mode","group_id=?",arrayOf(id))
+        else check(db.insertWithOnConflict("group_expiry_mode",null,ContentValues().apply{
+            put("group_id",id);put("days",days)
+        },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
+        // The mode is captured only by future inserts; pending and scheduled messages are unchanged.
+        check(current.verified.roster.groupId==id)
+        Unit
+    }
+
+    fun textExpiry(id:String,sender:String,messageId:String):GroupTextExpiryStatus? = transaction{db->
+        require(validId(id) && validPinForCall(sender) && validId(messageId))
+        db.rawQuery("""SELECT e.days,e.expires FROM group_text_expiry e
+            JOIN group_text t ON t.group_id=e.group_id AND t.sender=e.sender AND t.message_id=e.message_id
+            WHERE e.group_id=? AND e.sender=? AND e.message_id=?""",arrayOf(id,sender,messageId)).use{
+            if(it.moveToFirst())GroupTextExpiryStatus(it.getInt(0),it.getLong(1)) else null
+        }
     }
 
     /** Only an explicitly selected locally owned current roster may be shared. */
