@@ -62,3 +62,6 @@ Dedicated pinned mTLS operation; selected peer and one-use OS consent bound in p
 - Drive archive object names and limits are fixed, not supplied by users; appData scope only. Validate returned object names/IDs and resumable upload origin/path. No token logged or new external scope requested.
 
 - Drive ciphertext downloads use a per-target maximum even without Content-Length, verify declared length/EOF before transactional import completion, and reject non-progressing or out-of-contract input. No proof of external provider availability.
+
+
+- Group local retention uses per-message metadata and no new wire operation or cryptographic primitive. Outgoing messages remain until all original recipient ACKs; incoming deadlines are local. Expiry and tombstone insertion occur in one SQLite transaction; a 10,000-entry replay-witness cap stops deletion instead of evicting witnesses, and each maintenance pass deletes at most 25 rows. Tombstones bind group/sender/message ID/revision/body digest, so exact expired replay is ignored and conflicting ID reuse is rejected. Tombstones and settings are not exported in group archives; archive copies and other members' copies are explicitly outside the local-deletion guarantee. Android transaction/migration and physical tests remain pending.
