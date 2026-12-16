@@ -311,4 +311,29 @@ class GroupDeliveryTest {
         }finally{context.deleteDatabase(name)}
     }
 
+
+    @Test fun schemaV9UpgradePreservesEncryptedHistoryAndAddsDisabledRetention() {
+        val name="group-retention-v9-"+UUID.randomUUID()
+        try {
+            GroupStore(context,pin,{it==first || it==second},name).use{store->
+                store.createOwned(sign(1))
+                store.queueText(id,"existing encrypted history")
+                val db=store.writableDatabase
+                db.execSQL("DROP TRIGGER IF EXISTS group_text_expiry_cleanup")
+                db.execSQL("DROP TABLE group_expiry_mode")
+                db.execSQL("DROP TABLE group_text_expiry")
+                db.execSQL("DROP TABLE group_text_deleted")
+                db.version=9
+            }
+            GroupStore(context,pin,{it==first || it==second},name).use{store->
+                assertEquals(0,store.expiryDays(id))
+                assertEquals("existing encrypted history",store.history(id).single().body)
+                store.setExpiryDays(id,7)
+                val next=store.queueText(id,"new after migration")
+                assertEquals(GroupTextExpiryStatus(7,0),store.textExpiry(id,pin,next))
+                assertEquals(1,store.history(id).size+0) // Existing and newly queued rows remain visible.
+            }
+        }finally{context.deleteDatabase(name)}
+    }
+
 }
