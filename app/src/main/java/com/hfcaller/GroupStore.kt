@@ -968,7 +968,7 @@ internal class GroupStore(
         }
         var removed=0
         for(row in due){
-            if(!GroupRetentionPolicy.canDelete(row.expiresAt,now,false,false))continue
+            if(!GroupRetentionPolicy.canDelete(row.expiresAt,now,false))continue
             val clear=protection.open(row.encryptedBody,"text",row.groupId,row.sender,row.messageId)
             try{
                 val digest=MessageDigest.getInstance("SHA-256").digest(clear)
