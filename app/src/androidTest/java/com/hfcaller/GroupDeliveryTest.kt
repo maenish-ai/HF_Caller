@@ -356,4 +356,26 @@ class GroupDeliveryTest {
         }finally{context.deleteDatabase(name)}
     }
 
+
+    @Test fun groupExpiryWorkerDeletesAtMostTwentyFiveRowsPerPass() {
+        val name="group-expiry-batch-"+UUID.randomUUID()
+        try {
+            val envelope=sign(1)
+            val verified=GroupRosterCodec.verify(envelope,pin)
+            GroupStore(context,first,{it==pin || it==second},name).use{store->
+                store.offer(envelope,pin);store.accept(store.get(id)!!.verified);store.setExpiryDays(id,1)
+                repeat(26){index->
+                    val packet=GroupTextPacket(id,1,pin,first,UUID.randomUUID().toString(),"batch-$index")
+                    store.receiveText(id,GroupPacketCodec.encode(packet,verified,pin),pin)
+                }
+                assertEquals(25,store.expireDue(Long.MAX_VALUE))
+                assertEquals(1,store.history(id).size)
+                assertEquals(1,store.expireDue(Long.MAX_VALUE))
+                assertTrue(store.history(id).isEmpty())
+                assertEquals(26,store.readableDatabase.rawQuery(
+                    "SELECT count(*) FROM group_text_deleted WHERE group_id=?",arrayOf(id)).use{assertTrue(it.moveToFirst());it.getInt(0)})
+            }
+        }finally{context.deleteDatabase(name)}
+    }
+
 }
