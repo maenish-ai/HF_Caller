@@ -83,7 +83,17 @@ class AutoExpiryStoreTest {
                 store.setBlocked(b.pin,true)
                 assertEquals(0,store.autoExpiryDays(b.pin))
                 store.setBlocked(b.pin,false);store.setAutoExpiryDays(b.pin,7)
+                val blocked=store.queue(b,DirectConnection.TEXT,"blocked pending".toByteArray())
+                store.setBlocked(b.pin,true)
+                assertEquals(AutoExpiryState.CANCELLED,store.autoExpiryStatus(b.pin,blocked.id)?.state)
+                assertEquals(0,store.autoExpiryDays(b.pin))
+                store.setBlocked(b.pin,false);store.setAutoExpiryDays(b.pin,7)
+                val removed=store.queue(b,DirectConnection.TEXT,"locally removed".toByteArray())
+                store.deleteLocal(removed)
+                assertNull(store.autoExpiryStatus(b.pin,removed.id))
+                val unlinked=store.queue(b,DirectConnection.TEXT,"unlinked pending".toByteArray())
                 store.unlink(b.number)
+                assertEquals(AutoExpiryState.CANCELLED,store.autoExpiryStatus(b.pin,unlinked.id)?.state)
                 assertEquals(0,store.autoExpiryDays(b.pin))
             }
         }finally{context.deleteDatabase(name)}
