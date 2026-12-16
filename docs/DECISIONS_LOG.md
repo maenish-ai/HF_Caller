@@ -90,3 +90,7 @@ Schema v13 captures the author-selected duration at original enqueue, only for f
 
 ## ADR — Delivered-only automatic expiry candidate selection
 A waiting expiry request is not cancelled merely because its original has not yet been delivered. Candidate selection filters to delivered outgoing originals before ordering, so an older pending message cannot block a later delivered candidate. Historical originals remain excluded; a claimed attempt is terminal on ambiguity and never silently replayed. The status UI joins the original message row so deleted/orphaned content does not surface stale state.
+
+
+## ADR — Local group message retention (schema v10)
+Each device may independently retain future group texts for 1/7/30 days or leave retention off. Incoming deadlines start at local receipt; outgoing deadlines start only after every original recipient has durably acknowledged delivery. Disabling the setting changes future messages only. The bounded expiry worker deletes at most 25 due rows per maintenance pass and writes a durable body-digest/revision tombstone before deletion; up to 10,000 witnesses are retained, and a full witness table stops expiry rather than silently weakening replay protection. This is best-effort local deletion while the app/receiver maintenance cycle runs, not a synchronized timer, remote erase or archive/backup deletion. No wire or HFB format change.
