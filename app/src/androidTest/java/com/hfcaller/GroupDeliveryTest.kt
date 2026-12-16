@@ -275,6 +275,7 @@ class GroupDeliveryTest {
                 GroupTextPacket(id,1,pin,first,UUID.randomUUID().toString(),text),verified,pin)
             GroupStore(context,first,{it==pin || it==second},name).use{store->
                 store.offer(envelope,pin);store.accept(store.get(id)!!.verified)
+                assertTrue(runCatching{store.setExpiryDays(id,2)}.isFailure)
                 store.setExpiryDays(id,7)
                 val retained=frame("captured before off")
                 val retainedId=GroupPacketCodec.decode(retained,verified,pin,first).messageId
@@ -305,10 +306,14 @@ class GroupDeliveryTest {
                 store.setExpiryDays(id,1);store.receiveText(id,frame,pin)
                 val deadline=store.textExpiry(id,pin,packet.messageId)!!.expiresAt
                 val db=store.writableDatabase
-                for(index in 0 until GroupRetentionPolicy.MAX_EXPIRED_ROWS){
-                    db.execSQL("INSERT INTO group_text_deleted(group_id,sender,message_id,revision,digest,deleted) VALUES(?,?,?,?,?,?)",
-                        arrayOf(UUID.randomUUID().toString(),first,UUID.randomUUID().toString(),1,ByteArray(32),1))
-                }
+                db.beginTransaction()
+                try{
+                    for(index in 0 until GroupRetentionPolicy.MAX_EXPIRED_ROWS){
+                        db.execSQL("INSERT INTO group_text_deleted(group_id,sender,message_id,revision,digest,deleted) VALUES(?,?,?,?,?,?)",
+                            arrayOf(UUID.randomUUID().toString(),first,UUID.randomUUID().toString(),1,ByteArray(32),1))
+                    }
+                    db.setTransactionSuccessful()
+                }finally{db.endTransaction()}
                 assertEquals(0,store.expireDue(deadline))
                 assertEquals("keep until witness capacity exists",store.history(id).single().body)
             }
