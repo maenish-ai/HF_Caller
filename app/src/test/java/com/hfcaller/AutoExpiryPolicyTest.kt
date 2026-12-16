@@ -24,4 +24,15 @@ class AutoExpiryPolicyTest {
         for(days in -100..100)assertEquals(days in listOf(0,1,7,30),AutoExpiryPolicy.validMode(days))
         assertTrue(runCatching{AutoExpiryStatus(0,AutoExpiryState.WAITING)}.isFailure)
     }
+    @Test fun receiptOutcomeRequiresAnActiveClaimAndConfirmedCommit(){
+        for(state in AutoExpiryState.values()){
+            for(allowed in listOf(false,true))for(receipt in listOf<Boolean?>(null,false,true)){
+                val expected=if(state!=AutoExpiryState.ATTEMPTING)state
+                    else if(!allowed || receipt==null)AutoExpiryState.UNCONFIRMED
+                    else if(receipt)AutoExpiryState.CONFIRMED else AutoExpiryState.DECLINED
+                assertEquals(expected,AutoExpiryPolicy.outcome(state,receipt,allowed))
+            }
+        }
+    }
+
 }
