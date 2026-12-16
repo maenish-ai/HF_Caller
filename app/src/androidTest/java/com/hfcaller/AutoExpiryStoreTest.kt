@@ -40,6 +40,9 @@ class AutoExpiryStoreTest {
                     assertEquals(AutoExpiryState.DECLINED,sender.finishAutoExpiry(b.pin,request,false))
                     assertEquals(AutoExpiryState.DECLINED,sender.autoExpiryStatus(b.pin,first.id)?.state)
                     receiver.setSharedExpiry(a.pin,true)
+                    assertTrue(receiver.applySharedExpiry(a.pin,false,request))
+                    assertTrue(sender.confirmManualExpiry(b.pin,request))
+                    assertEquals(AutoExpiryState.CONFIRMED,sender.autoExpiryStatus(b.pin,first.id)?.state)
                     receiver.receive(a.pin,second.id,second.kind,second.bytes)
                     sender.acknowledge(second)
                     val other=requireNotNull(sender.claimAutoExpiry(b.pin))
@@ -50,6 +53,7 @@ class AutoExpiryStoreTest {
                     sender.setRetentionDays(b.pin,0)
                     assertEquals(0,sender.autoExpiryDays(b.pin))
                     assertEquals(AutoExpiryState.UNCONFIRMED,sender.autoExpiryStatus(b.pin,second.id)?.state)
+                    assertFalse(sender.confirmManualExpiry(b.pin,other))
                     assertEquals(0,sender.expireDue(Long.MAX_VALUE))
                 }
             }
