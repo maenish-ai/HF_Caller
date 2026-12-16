@@ -194,6 +194,8 @@ internal class ChatStore(context: Context, name: String = "hfcaller.db") : SQLit
             state TEXT NOT NULL CHECK(state IN ('WAITING','ATTEMPTING','CONFIRMED','DECLINED','UNCONFIRMED','CANCELLED')),
             PRIMARY KEY(peer,id))""")
         db.execSQL("CREATE INDEX IF NOT EXISTS auto_expiry_waiting ON auto_expiry_queue(state,peer)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS auto_expiry_peer_waiting ON auto_expiry_queue(peer,state)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS messages_auto_expiry_due ON messages(peer,time) WHERE outgoing=1 AND delivered=1")
         db.execSQL("""CREATE TRIGGER IF NOT EXISTS auto_expiry_remove_message AFTER DELETE ON messages
             WHEN OLD.outgoing=1 BEGIN DELETE FROM auto_expiry_queue WHERE peer=OLD.peer AND id=OLD.id; END""")
         db.execSQL("""CREATE TRIGGER IF NOT EXISTS auto_expiry_stop_mode AFTER DELETE ON auto_expiry_mode
