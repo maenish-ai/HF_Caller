@@ -79,12 +79,36 @@ class GroupArchiveStoreTest {
                 val callCount=store.readableDatabase.rawQuery("SELECT count(*) FROM group_archive_calls",null).use{check(it.moveToFirst());it.getInt(0)}
                 assertEquals(0,callCount)
             }
-            assertTrue(runCatching{
-                GroupStore(context,"d".repeat(64),{true},name).use{it.archives()}
-            }.isFailure)
         }finally{
             context.deleteDatabase(name)
             KeyStore.getInstance("AndroidKeyStore").apply{load(null);deleteEntry(cipher.alias)}
         }
     }
+
+    @Test fun archiveRowsRequireTheOriginalDeviceKey(){
+        val local="c".repeat(64)
+        val name="archive-device-key-"+UUID.randomUUID()
+        val cipher=LocalRecordCipher("groups:"+name+":"+local)
+        val header=GroupArchiveHeader("a".repeat(64),UUID.randomUUID().toString(),"b".repeat(64),1,"private")
+        val message=GroupArchiveMessage("b".repeat(64),UUID.randomUUID().toString(),1,100,"device-bound secret")
+        val bytes=ByteArrayOutputStream().also{buffer->DataOutputStream(buffer).use{
+            GroupArchiveCodec.write(it,header,sequenceOf(message))
+        }}.toByteArray()
+        try{
+            GroupStore(context,local,{true},name).use{store->
+                store.restoreArchive(DataInputStream(ByteArrayInputStream(bytes)))
+            }
+            assertTrue(runCatching{
+                GroupStore(context,"d".repeat(64),{true},name).use{it.archives()}
+            }.isFailure)
+            GroupStore(context,local,{true},name).use{store->
+                assertEquals(listOf(header),store.archives())
+                assertEquals(listOf(message),store.archivedHistory(header))
+            }
+        }finally{
+            context.deleteDatabase(name)
+            KeyStore.getInstance("AndroidKeyStore").apply{load(null);deleteEntry(cipher.alias)}
+        }
+    }
+
 }
