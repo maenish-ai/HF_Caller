@@ -497,3 +497,10 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - Strengthened the invalid declared-section-length test: it now appends a non-empty payload and counts actual bytes read, asserting the parser consumes exactly the eight-byte magic/length prefix for negative, zero, overhead-only and over-limit declarations. This replaces the prior `available()` assertion, which did not independently prove that payload bytes were untouched.
 - Test source only; Gradle/JUnit was not run in this environment. No runtime behavior or archive format changed. Next: execute `:app:testDebugUnitTest` on a configured Android/JDK 17 checkout, then continue the remaining archive/Drive integration review.
 - Branch checkpoint: `fc731b5eba771dbe007d86623d430948702e00fe`; main remains `f04cb41e634381790a56974f804dcbd19e431db1`.
+
+
+## HFLA oversized header boundary regression — 2026-12-17
+- Added `LargeFileArchiveCodecTest.oversizedHeaderSectionLengthIsRejectedFromTheFixedPrefix` to cover the maximum-plus-one and `Int.MAX_VALUE` declared header lengths.
+- Both inputs include a payload sentinel; the test asserts rejection after consuming exactly the fixed eight-byte archive prefix, before any attacker-controlled header payload is read.
+- Source commit: `51694d29c5261de28923cc79aaa0d535b231f2b7`.
+- Test execution: **not run**. No Gradle/JUnit/Android/CI pass is claimed. Next: run the full archive unit suite and consolidated Android build/lint/instrumentation on a configured JDK 17 + Android SDK runner; continue group/file Drive integration review.
