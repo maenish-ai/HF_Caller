@@ -46,3 +46,6 @@ Checkpoint 2026-12-17: HFLA test source covers the first declared header length 
 
 
 Checkpoint 2026-12-17: completed-file archive store now clears the temporary whole-file SHA-256 digest byte array in a finally block after integrity comparison. Format/schema unchanged. Regression/build execution pending; no runtime pass claimed.
+
+
+2026-12-17 review follow-up: completed-transfer HFLA scan now clears the temporary whole-file SHA-256 digest output in a finally block, including mismatch paths. Format/schema unchanged. Regression/build execution remains pending; this is a memory-hygiene source change, not runtime test evidence.
