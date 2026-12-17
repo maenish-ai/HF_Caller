@@ -326,3 +326,7 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Inspected `DriveBackup.kt` blob `6387f3f32b286c13e310455802a068bfd6194064` and `DriveBackupTargetTest.kt` blob `e506c600692fbfad80e80cb6005a502ae190ab6c`; source contains pre-network bearer-token validation and malformed-token tests, plus fixed-endpoint resumable URL cases.
 - GitHub push workflow runs for exact head: none. Combined commit statuses: none.
 - Tests executed in this checkpoint: **none**. Gradle/JUnit/lint/instrumentation/backend/physical tests are not claimed. No OAuth credential or live Drive service was used.
+
+## Backend CI development-branch trigger — 2026-12-18
+- `.github/workflows/backend-tests.yml` push branch filter now includes `codex/hf-caller-master-development`; the job runs `python3 -m unittest discover -s backend -p 'test_*.py' -v` after installing the pinned backend requirements.
+- Workflow commit: `4ef92742411ac1adeb100ca32a9630ed8cfda8ee`; workflow source read back from the branch. At initial post-push query, no workflow run or status was returned. **No backend test execution/pass is claimed.** Recheck exact commit on next checkpoint.
