@@ -3,7 +3,7 @@ import org.junit.Assert.*
 import org.junit.Test
 class DriveBackupTargetTest {
     @Test fun rejectsMalformedBearerCredentialsBeforeNetworkUse(){
-        for(token in listOf("", " ", "token with spaces", "token\\r\\nInjected: yes", "token\\u0000"))
+        for(token in listOf("", " ", "token with spaces", "token\r\nInjected: yes", "token\u0000"))
             assertTrue("Accepted malformed bearer token", runCatching { DriveBackup(token) }.isFailure)
         assertTrue(runCatching { DriveBackup("ya29.valid-token_123+/=") }.isSuccess)
     }
