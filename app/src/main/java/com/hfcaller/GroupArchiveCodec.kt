@@ -2,6 +2,8 @@ package com.hfcaller
 
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.util.UUID
 
 /** Historical group snapshots only. This format contains no roster signatures, trust or wire queues. */
@@ -53,7 +55,14 @@ internal object GroupArchiveCodec {
     private fun readString(input:DataInputStream,max:Int):String {
         val size=input.readInt();require(size in 1..max)
         val bytes=ByteArray(size).apply(input::readFully)
-        return try{bytes.toString(Charsets.UTF_8).also{require(it.toByteArray(Charsets.UTF_8).contentEquals(bytes))}}finally{bytes.fill(0)}
+        return try {
+            val decoded=Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+            try { decoded.toString() }
+            finally { if(decoded.hasArray())decoded.array().fill('\\u0000') }
+        } finally { bytes.fill(0) }
     }
     fun write(output:DataOutputStream,h:GroupArchiveHeader,rows:Sequence<GroupArchiveMessage>,
               calls:Sequence<GroupArchiveCall> = emptySequence()){
