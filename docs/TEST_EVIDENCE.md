@@ -284,3 +284,9 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - Added test coverage for maximum-plus-one and `Int.MAX_VALUE` declared header lengths with a payload sentinel; the parser must reject after exactly eight prefix bytes.
 - Source commit: `51694d29c5261de28923cc79aaa0d535b231f2b7`.
 - Execution: **not run**. No Gradle/JUnit/Android/CI pass is claimed. This is source coverage only.
+
+
+## HFLA authenticated-header allocation boundary — 2026-12-17
+- Extended `oversizedHeaderSectionLengthIsRejectedFromTheFixedPrefix` with `LargeFileCodec.MAX_MANIFEST + 256 + 48 + 1`, the first length above the codec's actual `MAX_HEADER` bound. This complements the larger section-cap and `Int.MAX_VALUE` cases and asserts rejection after only the fixed eight-byte prefix.
+- Changed file: `app/src/test/java/com/hfcaller/LargeFileArchiveCodecTest.kt`.
+- Test authored only; not executed. No Gradle/JUnit/Android/CI result is claimed. Runtime codec, HFLA/HFB formats, identity and storage are unchanged.
