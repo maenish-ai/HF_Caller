@@ -89,4 +89,13 @@ class GroupArchiveCodecTest {
             DataOutputStream(ByteArrayOutputStream()).use{GroupArchiveCodec.write(it,bad,emptySequence())}
         }.isFailure)
     }
+
+    @Test fun fixedIdentifiersAreLengthBoundedAsciiBeforeAllocation(){
+        fun malformed(source:String)=ByteArrayOutputStream().also{buffer->DataOutputStream(buffer).use{out->
+            out.writeInt(0x48464741);out.writeByte(1);out.writeUTF(source)
+        }}.toByteArray()
+        assertTrue(runCatching{GroupArchiveCodec.read(DataInputStream(ByteArrayInputStream(malformed("a".repeat(50_000)))),{},{_,_->})}.isFailure)
+        assertTrue(runCatching{GroupArchiveCodec.read(DataInputStream(ByteArrayInputStream(malformed("é".repeat(32)))),{},{_,_->})}.isFailure)
+    }
+
 }
