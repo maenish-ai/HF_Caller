@@ -255,3 +255,10 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 
 
 - 2026-12-17 HFGA write-side malformed UTF-16 regression: authored a JUnit test for isolated-surrogate message body and title rejection. **Not executed**; no Gradle/JUnit/Android/CI pass is claimed. This complements the existing strict read-side malformed UTF-8 test and is recorded as source coverage only.
+
+
+## HFLA recipient endpoint pin regression — 2026-12-17
+- Added a regression that constructs authenticated HFB5 archive headers with a valid sender pin and malformed recipient pins (short, non-ASCII and uppercase). The HFLA reader must reject all three.
+- Source reviewed: `LargeFileArchiveCodec.readPin` validates exact 64-byte lowercase ASCII hex for each endpoint before decoding the manifest.
+- Test execution: **not run**. No Gradle/JUnit/Android/CI result is claimed. This is source coverage only; no runtime or physical acceptance claim.
+- Implementation/test write commit: `ba387b5b1f18b8e7808c59c4443a37128720d415`.
