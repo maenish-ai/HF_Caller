@@ -490,3 +490,10 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - Changed file: `app/src/test/java/com/hfcaller/LargeFileArchiveCodecTest.kt`.
 - Test status: authored only; not executed. No Gradle/JUnit/Android/CI pass is claimed. No production codec, archive format, HFB envelope, identity, or storage behavior changed.
 - Checkpoint began at `531fd0025f416d9ceb4ec1f347ac6939b7ac8714`; test commit `195ca50dd0bb36b483682474f3a4b2318a748b77`. Next: exact-head Android tests and full archive/store integration validation when a configured SDK runner is available.
+
+
+## HFLA fixed-prefix consumption regression — 2026-12-17
+- Test refinement commit: `fc731b5eba771dbe007d86623d430948702e00fe`.
+- Strengthened the invalid declared-section-length test: it now appends a non-empty payload and counts actual bytes read, asserting the parser consumes exactly the eight-byte magic/length prefix for negative, zero, overhead-only and over-limit declarations. This replaces the prior `available()` assertion, which did not independently prove that payload bytes were untouched.
+- Test source only; Gradle/JUnit was not run in this environment. No runtime behavior or archive format changed. Next: execute `:app:testDebugUnitTest` on a configured Android/JDK 17 checkout, then continue the remaining archive/Drive integration review.
+- Branch checkpoint: `fc731b5eba771dbe007d86623d430948702e00fe`; main remains `f04cb41e634381790a56974f804dcbd19e431db1`.
