@@ -11,12 +11,22 @@ class DriveBackupTargetTest {
         assertEquals(DriveBackupTarget.CHAT,DriveBackupTarget.chat(3))
     }
     @Test fun onlyExpectedHttpsUploadEndpoint(){
-        val good="https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=abc"
+        val good="https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=abc_123-xy"
         assertEquals(good.substringAfter("https://www.googleapis.com"),DriveLocationPolicy.uploadPath(good))
-        for(bad in listOf(good.replace("https:","http:"),good.replace("www.googleapis.com","evil.example"),
-            good.replace("www.googleapis.com","name@www.googleapis.com"),good+"#x",good.replace("/upload/","/other/"),
-            good.substringBefore("&upload_id="))){
-            assertTrue(runCatching{DriveLocationPolicy.uploadPath(bad)}.isFailure)
+        for(bad in listOf(
+            good.replace("https:","http:"),
+            good.replace("www.googleapis.com","evil.example"),
+            good.replace("www.googleapis.com","name@www.googleapis.com"),
+            good+"#x",
+            good.replace("/upload/","/other/"),
+            good.substringBefore("&upload_id="),
+            good+"&upload_id=second",
+            good.replace("uploadType=resumable","uploadType=media"),
+            good.replace("upload_id=abc_123-xy","upload_id=bad%2Fid"),
+            good.replace("upload_id=abc_123-xy","upload_id=")
+        )){
+            assertTrue("Accepted unsafe resumable URL: $bad",
+                runCatching{DriveLocationPolicy.uploadPath(bad)}.isFailure)
         }
     }
 }
