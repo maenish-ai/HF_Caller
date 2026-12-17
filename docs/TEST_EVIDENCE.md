@@ -293,3 +293,9 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 
 
 Checkpoint 2026-12-17: completed-file archive store now clears the temporary whole-file SHA-256 digest byte array in a finally block after integrity comparison. Format/schema unchanged. Regression/build execution pending; no runtime pass claimed.
+
+
+## HFLA completed-transfer digest cleanup — 2026-12-17
+- Changed `LargeFileReceiveStore.scan` to clear the byte array returned by `MessageDigest.digest()` in `finally` after whole-file hash formatting/comparison.
+- Implementation commit: `3e3e735d71e6aaee845210b5eb396bea6db1dc68`.
+- Tests/build: **not run**. No Gradle/JUnit/Android/CI result is claimed. No archive bytes, schema, identity or transport behavior changed.
