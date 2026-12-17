@@ -311,3 +311,9 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Regression source: `DriveBackupTargetTest.onlyExpectedHttpsUploadEndpoint` covers those malformed cases.
 - Commits: implementation `51c9aed673aaae27163b5352c939004b57f17822`; tests `87100a1272727aade1d477ee208b2cf20e4fe63d`.
 - Execution: **not run**. No Gradle/JUnit/Android/CI or live Google OAuth/Drive test is claimed. No credentials or live service were used.
+
+
+## Drive bearer credential validation — 2026-12-18
+- Source commit `bcc404370fb3957c962876912b3360b881e2d4c2`: validate RFC 6750 bearer-token character grammar and 8192-character maximum in `DriveBackup` constructor, before network use.
+- Regression test commit `6237c1bc930dab71629c6a3fbc795be092bc55c1`: malformed empty/whitespace/CR-LF/NUL token cases rejected and valid opaque token accepted.
+- Execution: **not run**. No Gradle/JUnit/Android CI, OAuth-provider, or live Drive result is claimed.
