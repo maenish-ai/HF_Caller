@@ -265,3 +265,10 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 
 
 - 2026-12-17 HFGA malformed UTF-16 follow-up: expanded write-side regression to isolated high/low surrogates at interior and boundary positions, checking both message bodies and archive titles. **Not executed**; no Gradle/JUnit/Android/CI pass is claimed. Commit `1a1c5d4b06b2b88ad863b9c361ab8f5e64e6f569`.
+
+
+## HFLA section-length boundary regression — 2026-12-17
+- Added source regression for negative, zero, overhead-only, and one-byte-over-maximum section lengths. Each malformed archive contains only the fixed magic/length prefix; the test asserts parser rejection and that no payload bytes are consumed.
+- File: `app/src/test/java/com/hfcaller/LargeFileArchiveCodecTest.kt`.
+- Execution: **not run**. No Gradle/JUnit/Android/CI result is claimed. This is test-source coverage only; codec and archive format unchanged.
+- Test commit: `195ca50dd0bb36b483682474f3a4b2318a748b77`.
