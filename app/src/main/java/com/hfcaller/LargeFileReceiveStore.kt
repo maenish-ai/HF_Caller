@@ -360,7 +360,12 @@ internal class LargeFileReceiveStore(
                 whole.update(bytes);size+=bytes.size;output?.write(bytes)
             }finally{bytes.fill(0)}
         }
-        require(size==m.size && whole.digest().joinToString(""){"%02x".format(it.toInt() and 255)}==m.wholeHash)
+        val actual=whole.digest()
+        try {
+            require(size==m.size && actual.joinToString(""){"%02x".format(it.toInt() and 255)}==m.wholeHash)
+        } finally {
+            actual.fill(0)
+        }
     }
     /** Verify before opening a user-selected destination; provider write errors may still be partial. */
     fun exportArchivedFile(reviewed:LargeFileManifest,open:()->OutputStream)=transaction{db->
