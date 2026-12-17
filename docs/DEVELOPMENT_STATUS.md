@@ -469,3 +469,10 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - Files changed: `app/src/test/java/com/hfcaller/GroupArchiveCodecTest.kt`, `docs/DEVELOPMENT_STATUS.md`, `docs/FEATURE_MATRIX.md`, `docs/TEST_EVIDENCE.md`.
 - Test execution: not run in this environment; this is regression source only. No Gradle/JUnit/Android/CI result is claimed. Existing earlier archive parser harness was a reconstructed copy and is not exact-source evidence.
 - Current branch parent before this checkpoint: `ee4977c4712710753540f23a00a5076a5b3da302`. Main remains `f04cb41e634381790a56974f804dcbd19e431db1`. Resume at the next HFGA/HFLA integration/security review item, then exact-head consolidated Gradle/backend checks when an Android build environment is available.
+
+
+## HFLA recipient endpoint pin regression — 2026-12-17
+- Added `bothArchiveEndpointPinsAreStrictAsciiAndFixedLength` to `LargeFileArchiveCodecTest` after reviewing the exact parser and existing malformed-sender coverage. The regression builds authenticated HFB5 header sections with a valid sender pin and malformed recipient values (short, non-ASCII and uppercase); each must be rejected by the reader.
+- Files changed in this checkpoint: `app/src/test/java/com/hfcaller/LargeFileArchiveCodecTest.kt`, `docs/DEVELOPMENT_STATUS.md`, `docs/FEATURE_MATRIX.md`, `docs/TEST_EVIDENCE.md`.
+- Test execution: authored only; not run. No Gradle, JUnit, Android, CI or physical-device pass is claimed. The test uses the existing HFB5 writer and does not change HFLA/HFB wire formats or runtime behavior.
+- Latest verified write commit: `ba387b5b1f18b8e7808c59c4443a37128720d415`. Main remains `f04cb41e634381790a56974f804dcbd19e431db1`; no merge. Next: continue exact-source archive/store security review, then execute consolidated Gradle/build/lint and Android tests in a configured SDK environment.
