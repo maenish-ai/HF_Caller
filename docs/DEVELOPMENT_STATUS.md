@@ -532,3 +532,12 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Files changed: `app/src/main/java/com/hfcaller/LargeFileReceiveStore.kt` plus this checkpoint and the feature/test evidence documents.
 - No wire format, archive format, schema, identity, authorization decision, or cancellation semantics changed. Tests/build were not run; no Gradle/JUnit/Android/CI pass is claimed.
 - Next: exact-head archive-store transactional restore and Drive `appData` boundary review; then consolidated JDK 17/Android SDK checks. Main remains `f04cb41e634381790a56974f804dcbd19e431db1`.
+
+
+## Drive resumable upload URL validation — 2026-12-17
+- Hardened `DriveLocationPolicy.uploadPath` to require exactly the two expected query parameters: one `uploadType=resumable` and one non-empty URL-safe `upload_id`. Duplicate, missing, unexpected, empty and percent-encoded path-like upload IDs are rejected.
+- Added regression source in `DriveBackupTargetTest.onlyExpectedHttpsUploadEndpoint` for duplicate IDs, wrong upload type, encoded separators and empty IDs.
+- Files: `app/src/main/java/com/hfcaller/DriveBackupTarget.kt`, `app/src/test/java/com/hfcaller/DriveBackupTargetTest.kt`.
+- Implementation commit: `51c9aed673aaae27163b5352c939004b57f17822`; test commit: `87100a1272727aade1d477ee208b2cf20e4fe63d`.
+- No OAuth scope, token handling, appData parent, backup bytes, HFB/HFGA/HFLA format, identity or transport behavior changed. JUnit/Gradle/Android/CI were not run; this is source plus regression coverage only.
+- Next: verify actual Drive OAuth/appData behavior with owner-approved test credentials, then exact-head Android build/unit/lint/instrumentation. Main remains unchanged.
