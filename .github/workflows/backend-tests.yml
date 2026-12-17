@@ -6,7 +6,7 @@ on:
       - 'backend/**'
       - '.github/workflows/backend-tests.yml'
   push:
-    branches: [main]
+    branches: [main, codex/hf-caller-master-development]
     paths:
       - 'backend/**'
       - '.github/workflows/backend-tests.yml'
