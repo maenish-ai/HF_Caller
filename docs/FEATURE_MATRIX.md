@@ -21,3 +21,5 @@ The 2026-12-15 owner delivery override supersedes incremental main merges. State
 Older individual PRs and runs remain historical evidence in TEST_EVIDENCE.md. All remaining implementation belongs to the single canonical branch.
 
 Checkpoint 2026-12-17: HFGA group archive codec regression coverage now explicitly rejects malformed isolated UTF-16 surrogate strings on both message-body and title write paths. Test source only; execution pending.
+
+Checkpoint 2026-12-17: HFLA archive tests now exercise malformed recipient endpoint pins (short, non-ASCII and uppercase) in addition to malformed sender pin coverage. Test source only; execution remains pending.
