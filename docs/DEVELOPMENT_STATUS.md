@@ -548,3 +548,5 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Regression source: `DriveBackupTargetTest.rejectsMalformedBearerCredentialsBeforeNetworkUse` covers empty, whitespace, CR/LF-shaped, NUL and valid opaque-token examples.
 - Commits: implementation `bcc404370fb3957c962876912b3360b881e2d4c2`; test `6237c1bc930dab71629c6a3fbc795be092bc55c1`.
 - Tests/build/CI: not run in this session. No Gradle, JUnit, Android, OAuth-provider or live Drive result is claimed. Next: run `:app:testDebugUnitTest` and full required Android verification on the exact branch head; continue appData/OAuth integration review.
+
+- Test-fixture refinement `44774a7e33d8d8b49665ba4b7f7dc79da055e6eb`: CR/LF and NUL cases now contain actual Kotlin control-character escapes rather than literal backslash text. Still not executed.
