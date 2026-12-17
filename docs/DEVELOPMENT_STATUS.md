@@ -559,3 +559,9 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Exact-head push workflow runs: none. Combined commit statuses: none. No Gradle, JUnit, Android lint, emulator, backend suite or physical-device test was run in this execution.
 - No source change or commit was made; no claim of test success. This execution has no Android/JDK checkout or device runtime through the connected GitHub interface, so exact-head Gradle validation cannot be performed here.
 - Next: obtain an executable Android/JDK 17 runner for `:app:assembleDebug`, `:app:testDebugUnitTest`, `:app:lintDebug`, connected instrumentation where available, and backend tests; separately complete owner-controlled OAuth/Drive validation and two-physical-device acceptance. Do not merge until all mandatory GOAL gates are evidenced.
+
+## Backend CI on canonical development branch — 2026-12-18
+- Updated `.github/workflows/backend-tests.yml` so pushes to `codex/hf-caller-master-development` run the existing offline backend unittest suite; main and PR-to-main behavior are unchanged. This creates an executable backend verification path without enabling production services or changing application behavior.
+- Workflow commit: `4ef92742411ac1adeb100ca32a9630ed8cfda8ee`; exact branch head was read back as the same SHA. Workflow blob readback: `50a8685feec427927900d442ab00f40370257ea1`.
+- At first post-push query, GitHub returned no push workflow run and no commit status yet; do not treat this as a test pass. Follow up by querying the exact commit for its push run. Android Gradle/JUnit/lint/emulator and physical-device tests remain unavailable/unverified here.
+- Next: verify whether the backend workflow starts; inspect any failure logs and fix proven defects. Then continue Drive appData/OAuth and archive transactional restore review. No main merge or deployment.
