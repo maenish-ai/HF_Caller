@@ -476,3 +476,10 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - Files changed in this checkpoint: `app/src/test/java/com/hfcaller/LargeFileArchiveCodecTest.kt`, `docs/DEVELOPMENT_STATUS.md`, `docs/FEATURE_MATRIX.md`, `docs/TEST_EVIDENCE.md`.
 - Test execution: authored only; not run. No Gradle, JUnit, Android, CI or physical-device pass is claimed. The test uses the existing HFB5 writer and does not change HFLA/HFB wire formats or runtime behavior.
 - Latest verified write commit: `ba387b5b1f18b8e7808c59c4443a37128720d415`. Main remains `f04cb41e634381790a56974f804dcbd19e431db1`; no merge. Next: continue exact-source archive/store security review, then execute consolidated Gradle/build/lint and Android tests in a configured SDK environment.
+
+
+## HFGA malformed UTF-16 write coverage follow-up — 2026-12-17
+- Extended `isolatedSurrogateUtf8IsRejectedOnWrite` to cover isolated high and low surrogates both embedded in text and at string boundaries, for message bodies and archive titles.
+- Test source commit: `1a1c5d4b06b2b88ad863b9c361ab8f5e64e6f569`; file: `app/src/test/java/com/hfcaller/GroupArchiveCodecTest.kt`.
+- Execution: not run. No Gradle/JUnit/Android/CI result is claimed. HFGA v1/v2 format and runtime source unchanged.
+- Resume at exact-head archive store/Drive integration review, then consolidated Android verification when SDK/build capacity is available.
