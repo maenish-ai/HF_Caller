@@ -330,3 +330,9 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 ## Backend CI development-branch trigger — 2026-12-18
 - `.github/workflows/backend-tests.yml` push branch filter now includes `codex/hf-caller-master-development`; the job runs `python3 -m unittest discover -s backend -p 'test_*.py' -v` after installing the pinned backend requirements.
 - Workflow commit: `4ef92742411ac1adeb100ca32a9630ed8cfda8ee`; workflow source read back from the branch. At initial post-push query, no workflow run or status was returned. **No backend test execution/pass is claimed.** Recheck exact commit on next checkpoint.
+
+## Backend policy CI result — 2026-12-18
+- GitHub Actions run `50186130541` (`Backend local policy tests`, push event) for workflow commit `4ef92742411ac1adeb100ca32a9630ed8cfda8ee` completed with conclusion **success**.
+- Job `membership` completed successfully: pinned `cryptography==51.0.1` dependency installed, then `python -m unittest discover -s backend -p 'test_*.py' -v` ran **62 tests in 1.785s; OK**. Logs were fetched and inspected; all listed account, admin, device API/crypto, directory, identity, local-service, membership, strict JSON, session inventory/session, and verification tests passed.
+- This validates the offline Python backend policy suite only. It does not validate Android/Gradle/JUnit, app integration, live SMS/OAuth/Drive, deployment, or physical devices.
+- Workflow run: https://github.com/maenish-ai/HF_Caller/actions/runs/50186130541
