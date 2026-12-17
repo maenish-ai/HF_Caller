@@ -49,31 +49,39 @@ internal object LargeFileArchiveCodec {
     private fun digest(bytes:ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes)
     private fun hex(bytes:ByteArray)=bytes.joinToString(""){"%02x".format(it.toInt() and 255)}
     private fun verify(m:LargeFileManifest,index:Int,bytes:ByteArray){
-        require(bytes.size==LargeFileCodec.chunkLength(m.size,index) && hex(digest(bytes))==m.chunkHashes[index])
+        require(bytes.size==LargeFileCodec.chunkLength(m.size,index))
+        val actual=digest(bytes)
+        try{require(hex(actual)==m.chunkHashes[index])}finally{actual.fill(0)}
     }
     fun write(output:OutputStream,password:CharArray,m:LargeFileManifest,chunk:(Int)->ByteArray){
         val manifest=LargeFileCodec.encodeManifest(m)
-        val binding=digest(manifest)
-        val out=DataOutputStream(output)
-        out.writeInt(MAGIC)
-        // The endpoint pins are archive metadata, never evidence of a live authenticated peer.
-        writeSection(out,password,4+66+66+4+manifest.size){data->
-            data.writeInt(HEADER);data.writeUTF(m.senderPin);data.writeUTF(m.recipientPin)
-            data.writeInt(manifest.size);data.write(manifest)
-        }
-        val whole=MessageDigest.getInstance("SHA-256")
-        for(first in m.chunkHashes.indices step PER_SECTION){
-            val end=minOf(first+PER_SECTION,m.chunkHashes.size)
-            val length=40+(first until end).sumOf{LargeFileCodec.chunkLength(m.size,it)}
-            writeSection(out,password,length){data->
-                data.writeInt(PART);data.write(binding);data.writeInt(first)
-                for(i in first until end){
-                    val bytes=chunk(i)
-                    try{verify(m,i,bytes);whole.update(bytes);data.write(bytes)}finally{bytes.fill(0)}
+        try{
+            val binding=digest(manifest)
+            try{
+                val out=DataOutputStream(output)
+                out.writeInt(MAGIC)
+                // The endpoint pins are archive metadata, never evidence of a live authenticated peer.
+                writeSection(out,password,4+66+66+4+manifest.size){data->
+                    data.writeInt(HEADER);data.writeUTF(m.senderPin);data.writeUTF(m.recipientPin)
+                    data.writeInt(manifest.size);data.write(manifest)
                 }
-            }
-        }
-        require(hex(whole.digest())==m.wholeHash);out.flush()
+                val whole=MessageDigest.getInstance("SHA-256")
+                for(first in m.chunkHashes.indices step PER_SECTION){
+                    val end=minOf(first+PER_SECTION,m.chunkHashes.size)
+                    val length=40+(first until end).sumOf{LargeFileCodec.chunkLength(m.size,it)}
+                    writeSection(out,password,length){data->
+                        data.writeInt(PART);data.write(binding);data.writeInt(first)
+                        for(i in first until end){
+                            val bytes=chunk(i)
+                            try{verify(m,i,bytes);whole.update(bytes);data.write(bytes)}finally{bytes.fill(0)}
+                        }
+                    }
+                }
+                val actual=whole.digest()
+                try{require(hex(actual)==m.wholeHash)}finally{actual.fill(0)}
+                out.flush()
+            }finally{binding.fill(0)}
+        }finally{manifest.fill(0)}
     }
     /** Call within one rollback-capable transaction; callbacks may run before the final section.
      * Only commit/expose imported bytes after this method returns successfully. */
@@ -88,23 +96,32 @@ internal object LargeFileArchiveCodec {
             val sender=section.readUTF();val recipient=section.readUTF()
             val n=section.readInt();require(n in 1..LargeFileCodec.MAX_MANIFEST)
             require(headerLength==4+66+66+4+n+OVERHEAD)
-            decoded=LargeFileCodec.decodeManifest(ByteArray(n).apply(section::readFully),sender,recipient)
+            val encoded=ByteArray(n).apply(section::readFully)
+            try{decoded=LargeFileCodec.decodeManifest(encoded,sender,recipient)}finally{encoded.fill(0)}
         }
-        val m=requireNotNull(decoded);val binding=LargeFileCodec.manifestDigest(m)
-        begin(m)
-        val whole=MessageDigest.getInstance("SHA-256")
-        for(first in m.chunkHashes.indices step PER_SECTION){
-            val end=minOf(first+PER_SECTION,m.chunkHashes.size)
-            val length=40+(first until end).sumOf{LargeFileCodec.chunkLength(m.size,it)}
-            readSection(data,password,length){section->
-                require(section.readInt()==PART && MessageDigest.isEqual(binding,ByteArray(32).apply(section::readFully)))
-                require(section.readInt()==first)
-                for(i in first until end){
-                    val bytes=ByteArray(LargeFileCodec.chunkLength(m.size,i)).apply(section::readFully)
-                    try{verify(m,i,bytes);whole.update(bytes);consume(m,i,bytes)}finally{bytes.fill(0)}
+        val m=requireNotNull(decoded)
+        val binding=LargeFileCodec.manifestDigest(m)
+        try{
+            begin(m)
+            val whole=MessageDigest.getInstance("SHA-256")
+            for(first in m.chunkHashes.indices step PER_SECTION){
+                val end=minOf(first+PER_SECTION,m.chunkHashes.size)
+                val length=40+(first until end).sumOf{LargeFileCodec.chunkLength(m.size,it)}
+                readSection(data,password,length){section->
+                    require(section.readInt()==PART)
+                    val receivedBinding=ByteArray(32).apply(section::readFully)
+                    try{require(MessageDigest.isEqual(binding,receivedBinding))}
+                    finally{receivedBinding.fill(0)}
+                    require(section.readInt()==first)
+                    for(i in first until end){
+                        val bytes=ByteArray(LargeFileCodec.chunkLength(m.size,i)).apply(section::readFully)
+                        try{verify(m,i,bytes);whole.update(bytes);consume(m,i,bytes)}finally{bytes.fill(0)}
+                    }
                 }
             }
-        }
-        require(data.read()==-1 && hex(whole.digest())==m.wholeHash)
+            require(data.read()==-1)
+            val actual=whole.digest()
+            try{require(hex(actual)==m.wholeHash)}finally{actual.fill(0)}
+        }finally{binding.fill(0)}
     }
 }
