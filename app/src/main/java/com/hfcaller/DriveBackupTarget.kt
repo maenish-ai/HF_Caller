@@ -15,14 +15,23 @@ internal enum class DriveBackupTarget(val fileName:String,val maximum:Long) {
     }
 }
 internal object DriveLocationPolicy {
+    private val uploadId=Regex("[A-Za-z0-9_-]{1,4096}")
     fun uploadPath(value:String):String {
         require(value.length in 1..8192 && value.none{it.isISOControl()})
         val uri=URI(value)
         require(uri.scheme=="https" && uri.host=="www.googleapis.com" && uri.rawUserInfo==null &&
             uri.port in listOf(-1,443) && uri.rawFragment==null && uri.rawPath=="/upload/drive/v3/files")
-        val query=requireNotNull(uri.rawQuery)
-        require(query.split('&').any{it.startsWith("upload_id=") && it.length>10})
-        return uri.rawPath+"?"+query
+        val parameters=requireNotNull(uri.rawQuery).split('&')
+        require(parameters.size==2)
+        val values=parameters.map { part ->
+            val separator=part.indexOf('=')
+            require(separator>0 && separator<part.lastIndex)
+            part.substring(0,separator) to part.substring(separator+1)
+        }
+        require(values.map{it.first}.toSet()==setOf("uploadType","upload_id"))
+        require(values.count{it.first=="uploadType" && it.second=="resumable"}==1)
+        require(values.count{it.first=="upload_id" && uploadId.matches(it.second)}==1)
+        return uri.rawPath+"?"+uri.rawQuery
     }
     fun validId(id:String)=id.matches(Regex("[A-Za-z0-9_-]{1,512}"))
 }
