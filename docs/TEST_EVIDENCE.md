@@ -317,3 +317,5 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Source commit `bcc404370fb3957c962876912b3360b881e2d4c2`: validate RFC 6750 bearer-token character grammar and 8192-character maximum in `DriveBackup` constructor, before network use.
 - Regression test commit `6237c1bc930dab71629c6a3fbc795be092bc55c1`: malformed empty/whitespace/CR-LF/NUL token cases rejected and valid opaque token accepted.
 - Execution: **not run**. No Gradle/JUnit/Android CI, OAuth-provider, or live Drive result is claimed.
+
+- Test-fixture refinement commit `44774a7e33d8d8b49665ba4b7f7dc79da055e6eb` corrected the CR/LF and NUL cases to exercise actual control characters. Execution remains **not run**.
