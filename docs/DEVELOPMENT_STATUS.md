@@ -550,3 +550,12 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Tests/build/CI: not run in this session. No Gradle, JUnit, Android, OAuth-provider or live Drive result is claimed. Next: run `:app:testDebugUnitTest` and full required Android verification on the exact branch head; continue appData/OAuth integration review.
 
 - Test-fixture refinement `44774a7e33d8d8b49665ba4b7f7dc79da055e6eb`: CR/LF and NUL cases now contain actual Kotlin control-character escapes rather than literal backslash text. Still not executed.
+
+
+## Automation checkpoint — 2026-12-18 01:49 +0300
+- Verified branch head: `7dbd72d865937277fce08884215b280df503d6b8`; main: `f04cb41e634381790a56974f804dcbd19e431db1`; compare: 376 ahead / 0 behind.
+- Re-read `GOAL.md`, `AGENTS.md`, this status file, `FEATURE_MATRIX.md`, `TEST_EVIDENCE.md`, `MASTER_PROJECT_SPEC.md`, `ACCEPTANCE_MATRIX.md`, and `DECISIONS_LOG.md` from the canonical development branch.
+- Reviewed the current DriveBackup/DriveBackupTarget implementation and DriveBackupTargetTest. Bearer credential grammar and resumable Location validation are present; no further safe defect was established from this read-only review.
+- Exact-head push workflow runs: none. Combined commit statuses: none. No Gradle, JUnit, Android lint, emulator, backend suite or physical-device test was run in this execution.
+- No source change or commit was made; no claim of test success. This execution has no Android/JDK checkout or device runtime through the connected GitHub interface, so exact-head Gradle validation cannot be performed here.
+- Next: obtain an executable Android/JDK 17 runner for `:app:assembleDebug`, `:app:testDebugUnitTest`, `:app:lintDebug`, connected instrumentation where available, and backend tests; separately complete owner-controlled OAuth/Drive validation and two-physical-device acceptance. Do not merge until all mandatory GOAL gates are evidenced.
