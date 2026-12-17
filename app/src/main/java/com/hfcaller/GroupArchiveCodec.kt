@@ -61,7 +61,7 @@ internal object GroupArchiveCodec {
                 .onUnmappableCharacter(CodingErrorAction.REPORT)
                 .decode(ByteBuffer.wrap(bytes))
             try { decoded.toString() }
-            finally { if(decoded.hasArray())decoded.array().fill('\\u0000') }
+            finally { if(decoded.hasArray())decoded.array().fill(Char.MIN_VALUE) }
         } finally { bytes.fill(0) }
     }
     fun write(output:DataOutputStream,h:GroupArchiveHeader,rows:Sequence<GroupArchiveMessage>,
