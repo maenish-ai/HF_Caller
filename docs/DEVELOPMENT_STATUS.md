@@ -541,3 +541,10 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Implementation commit: `51c9aed673aaae27163b5352c939004b57f17822`; test commit: `87100a1272727aade1d477ee208b2cf20e4fe63d`.
 - No OAuth scope, token handling, appData parent, backup bytes, HFB/HFGA/HFLA format, identity or transport behavior changed. JUnit/Gradle/Android/CI were not run; this is source plus regression coverage only.
 - Next: verify actual Drive OAuth/appData behavior with owner-approved test credentials, then exact-head Android build/unit/lint/instrumentation. Main remains unchanged.
+
+
+## Drive OAuth credential input hardening — 2026-12-18
+- `DriveBackup` now validates OAuth bearer credentials against the RFC 6750 `b64token` character grammar and an 8192-character bound before any HTTP connection is opened. This rejects empty, whitespace-containing, control-character and header-injection-shaped values without logging or transforming credentials.
+- Regression source: `DriveBackupTargetTest.rejectsMalformedBearerCredentialsBeforeNetworkUse` covers empty, whitespace, CR/LF-shaped, NUL and valid opaque-token examples.
+- Commits: implementation `bcc404370fb3957c962876912b3360b881e2d4c2`; test `6237c1bc930dab71629c6a3fbc795be092bc55c1`.
+- Tests/build/CI: not run in this session. No Gradle, JUnit, Android, OAuth-provider or live Drive result is claimed. Next: run `:app:testDebugUnitTest` and full required Android verification on the exact branch head; continue appData/OAuth integration review.
