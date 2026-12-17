@@ -512,3 +512,10 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - Test authored only; not executed. No Gradle/JUnit/Android/CI result is claimed. Runtime codec, HFLA/HFB formats, identity and storage are unchanged.
 
 Next task: review HFLA/HFGA encrypted-store transactional restore and Drive appData boundaries against exact current source; then execute consolidated JDK 17/Android checks when a configured runner is available.
+
+
+## Archive verification buffer cleanup — 2026-12-17
+- Changed `app/src/main/java/com/hfcaller/LargeFileReceiveStore.kt`: the completed-file archive scan now retains the SHA-256 digest in a named byte array and clears it in `finally` after whole-file integrity comparison, including mismatch/exception paths.
+- Implementation commit: `7f999a6479dab4c1fae0b0ae1cc013ad1ad6aa46`.
+- No archive format, database schema, identity, transport or backup compatibility changes.
+- Tests: not run in this environment; no Gradle/JUnit/Android/CI pass is claimed. Next: execute archive store/codec regressions on the exact candidate and continue consolidated GOAL verification.
