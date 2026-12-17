@@ -304,3 +304,10 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - `LargeFileReceiveStore.cancelFromSender` now clears the computed manifest digest in `finally` after constant-time comparison.
 - Source commit: `e6480cfe7dc46cd2485c906f4b89636243e7d8b8`.
 - Test execution: **not run**. No Gradle/JUnit/Android/CI pass is claimed. No protocol, archive format, schema or identity change.
+
+
+## Drive resumable upload Location validation — 2026-12-17
+- Source change: `DriveLocationPolicy.uploadPath` now accepts only the fixed Google upload endpoint and exactly two query parameters: `uploadType=resumable` and a single URL-safe `upload_id` (1–4096 ASCII URL-safe characters). Duplicate, empty, unexpected, wrong-mode and encoded-separator values are rejected.
+- Regression source: `DriveBackupTargetTest.onlyExpectedHttpsUploadEndpoint` covers those malformed cases.
+- Commits: implementation `51c9aed673aaae27163b5352c939004b57f17822`; tests `87100a1272727aade1d477ee208b2cf20e4fe63d`.
+- Execution: **not run**. No Gradle/JUnit/Android/CI or live Google OAuth/Drive test is claimed. No credentials or live service were used.
