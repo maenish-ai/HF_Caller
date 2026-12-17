@@ -64,3 +64,7 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 ## Automation checkpoint — 2026-12-18 01:49 +0300
 - Google Drive client hardening: bearer-token grammar/length validation and strict resumable-upload Location validation are implemented on this branch; associated JUnit source exists. **Runtime verification remains pending** because no exact-head Gradle/JUnit run is available in this execution. OAuth client registration, signed-client acceptance and live `drive.appdata` round-trip remain owner-controlled external gates.
 - Consolidated Android build/unit/lint/instrumentation and two-device acceptance remain **Pending**, not Passed. No feature status was promoted based on source inspection alone.
+
+## Backend CI trigger coverage — 2026-12-18
+- The offline backend unittest workflow now also triggers on pushes to the canonical development branch, while retaining its existing main and pull-request triggers. Implementation is CI wiring only; no feature status is promoted and no test is marked passed until a real run completes.
+- Commit: `4ef92742411ac1adeb100ca32a9630ed8cfda8ee`. First post-push observation showed no run/status yet; pending exact-commit recheck.
