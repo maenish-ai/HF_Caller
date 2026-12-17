@@ -17,19 +17,29 @@ internal object GroupArchiveCodec {
     const val MAX_CALLS=500
     private val pin=Regex("[0-9a-f]{64}")
     private fun id(value:String){require(UUID.fromString(value).toString()==value)}
-    private fun stringBytes(value:String,max:Int):ByteArray=value.toByteArray(Charsets.UTF_8).also{
-        require(it.size in 1..max && it.toString(Charsets.UTF_8)==value)
+    private fun stringBytes(value:String,max:Int):ByteArray {
+        val bytes=value.toByteArray(Charsets.UTF_8)
+        try {
+            require(bytes.size in 1..max && bytes.toString(Charsets.UTF_8)==value)
+            return bytes
+        } catch(failure:Throwable) {
+            bytes.fill(0)
+            throw failure
+        }
+    }
+    private fun validateString(value:String,max:Int) {
+        stringBytes(value,max).fill(0)
     }
     private fun header(h:GroupArchiveHeader){
         require(pin.matches(h.source)&&pin.matches(h.owner));id(h.groupId)
         require(h.revision in 1 until Long.MAX_VALUE && h.title==h.title.trim() && h.title.length in 1..80)
         require(h.title.none{Character.isISOControl(it)||Character.getType(it)==Character.FORMAT.toInt()})
-        stringBytes(h.title,320).fill(0)
+        validateString(h.title,320)
     }
     private fun message(m:GroupArchiveMessage,h:GroupArchiveHeader){
         require(pin.matches(m.sender));id(m.id)
         require(m.revision in 1..h.revision && m.time>0 && m.body.isNotBlank())
-        stringBytes(m.body,16384).fill(0)
+        validateString(m.body,16384)
     }
     private fun call(c:GroupArchiveCall,h:GroupArchiveHeader){
         id(c.sessionId);require(pin.matches(c.initiator) && c.outgoing==(c.initiator==h.source))
