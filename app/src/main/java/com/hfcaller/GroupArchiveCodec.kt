@@ -64,6 +64,20 @@ internal object GroupArchiveCodec {
             finally { if(decoded.hasArray())decoded.array().fill(Char.MIN_VALUE) }
         } finally { bytes.fill(0) }
     }
+    /** Fixed protocol identifiers are ASCII; bound their encoded length before allocating. */
+    private fun readAscii(input:DataInputStream,min:Int,max:Int):String {
+        val size=input.readUnsignedShort()
+        require(size in min..max)
+        val bytes=ByteArray(size).apply(input::readFully)
+        return try {
+            require(bytes.all{(it.toInt() and 0xff) in 0x21..0x7e})
+            String(bytes,Charsets.US_ASCII)
+        } finally { bytes.fill(0) }
+    }
+    private fun readPin(input:DataInputStream)=readAscii(input,64,64).also{require(pin.matches(it))}
+    private fun readId(input:DataInputStream)=readAscii(input,36,36).also(::id)
+    private fun readToken(input:DataInputStream)=readAscii(input,1,16)
+
     fun write(output:DataOutputStream,h:GroupArchiveHeader,rows:Sequence<GroupArchiveMessage>,
               calls:Sequence<GroupArchiveCall> = emptySequence()){
         header(h)
@@ -92,7 +106,7 @@ internal object GroupArchiveCodec {
              consumeCall:(GroupArchiveHeader,GroupArchiveCall)->Unit={_,_->}){
         require(input.readInt()==MAGIC)
         val version=input.readUnsignedByte();require(version in 1..VERSION)
-        val h=GroupArchiveHeader(input.readUTF(),input.readUTF(),input.readUTF(),input.readLong(),readString(input,320))
+        val h=GroupArchiveHeader(readPin(input),readId(input),readPin(input),input.readLong(),readString(input,320))
         header(h);begin(h)
         var previous="";var count=0;var callPhase=false
         while(true){
@@ -100,7 +114,7 @@ internal object GroupArchiveCodec {
                 0->{require(input.read()==-1);return}
                 1->{
                     require(!callPhase && ++count<=MAX_MESSAGES)
-                    val m=GroupArchiveMessage(input.readUTF(),input.readUTF(),input.readLong(),input.readLong(),readString(input,16384))
+                    val m=GroupArchiveMessage(readPin(input),readId(input),input.readLong(),input.readLong(),readString(input,16384))
                     message(m,h);val key=m.sender+":"+m.id
                     require(key>previous);previous=key;consume(h,m)
                 }
@@ -108,9 +122,9 @@ internal object GroupArchiveCodec {
                     require(version>=2)
                     if(!callPhase){callPhase=true;previous="";count=0}
                     require(++count<=MAX_CALLS)
-                    val session=input.readUTF();val initiator=input.readUTF();val outgoing=input.readUnsignedByte()
+                    val session=readId(input);val initiator=readPin(input);val outgoing=input.readUnsignedByte()
                     require(outgoing in 0..1)
-                    val c=GroupArchiveCall(session,initiator,outgoing==1,input.readUTF(),input.readUTF(),input.readLong(),input.readLong())
+                    val c=GroupArchiveCall(session,initiator,outgoing==1,readToken(input),readToken(input),input.readLong(),input.readLong())
                     call(c,h);val key=c.sessionId+":"+c.initiator
                     require(key>previous);previous=key;consumeCall(h,c)
                 }
