@@ -35,3 +35,11 @@ Checkpoint 2026-12-17: HFLA invalid-section-length regression now counts bytes c
 
 
 Checkpoint 2026-12-17: HFLA regression source now also covers oversized authenticated-header section lengths (maximum-plus-one and Int.MAX_VALUE), asserting the parser rejects from the fixed eight-byte prefix without consuming payload. Test authored only; not executed.
+
+
+## HFLA authenticated-header allocation boundary — 2026-12-17
+- Extended `oversizedHeaderSectionLengthIsRejectedFromTheFixedPrefix` with `LargeFileCodec.MAX_MANIFEST + 256 + 48 + 1`, the first length above the codec's actual `MAX_HEADER` bound. This complements the larger section-cap and `Int.MAX_VALUE` cases and asserts rejection after only the fixed eight-byte prefix.
+- Changed file: `app/src/test/java/com/hfcaller/LargeFileArchiveCodecTest.kt`.
+- Test authored only; not executed. No Gradle/JUnit/Android/CI result is claimed. Runtime codec, HFLA/HFB formats, identity and storage are unchanged.
+
+Checkpoint 2026-12-17: HFLA test source covers the first declared header length above the actual authenticated-header cap (`MAX_MANIFEST + 256 + 48 + 1`) and asserts fixed-prefix rejection. Not executed; runtime codec unchanged.
