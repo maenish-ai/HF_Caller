@@ -59,3 +59,8 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 
 
 - Drive OAuth credential handling: development source now rejects malformed/empty/oversized bearer tokens before opening a Drive HTTP connection; regression source added. Runtime/JUnit verification pending; no live OAuth or Drive acceptance claimed.
+
+
+## Automation checkpoint — 2026-12-18 01:49 +0300
+- Google Drive client hardening: bearer-token grammar/length validation and strict resumable-upload Location validation are implemented on this branch; associated JUnit source exists. **Runtime verification remains pending** because no exact-head Gradle/JUnit run is available in this execution. OAuth client registration, signed-client acceptance and live `drive.appdata` round-trip remain owner-controlled external gates.
+- Consolidated Android build/unit/lint/instrumentation and two-device acceptance remain **Pending**, not Passed. No feature status was promoted based on source inspection alone.
