@@ -319,3 +319,10 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Execution: **not run**. No Gradle/JUnit/Android CI, OAuth-provider, or live Drive result is claimed.
 
 - Test-fixture refinement commit `44774a7e33d8d8b49665ba4b7f7dc79da055e6eb` corrected the CR/LF and NUL cases to exercise actual control characters. Execution remains **not run**.
+
+
+## Automation checkpoint — 2026-12-18 01:49 +0300
+- Exact branch head read from GitHub API: `7dbd72d865937277fce08884215b280df503d6b8`; main: `f04cb41e634381790a56974f804dcbd19e431db1` (376 ahead, 0 behind).
+- Inspected `DriveBackup.kt` blob `6387f3f32b286c13e310455802a068bfd6194064` and `DriveBackupTargetTest.kt` blob `e506c600692fbfad80e80cb6005a502ae190ab6c`; source contains pre-network bearer-token validation and malformed-token tests, plus fixed-endpoint resumable URL cases.
+- GitHub push workflow runs for exact head: none. Combined commit statuses: none.
+- Tests executed in this checkpoint: **none**. Gradle/JUnit/lint/instrumentation/backend/physical tests are not claimed. No OAuth credential or live Drive service was used.
