@@ -56,10 +56,32 @@ class GroupArchiveStoreTest {
                 read(store,out)
                 assertEquals(listOf(m),store.archivedHistory(newer))
                 assertEquals(listOf(call),store.archivedCalls(newer))
+                val rawTitle=store.readableDatabase.rawQuery(
+                    "SELECT title FROM group_archives WHERE source=? AND group_id=?",arrayOf(newer.source,newer.groupId)
+                ).use{check(it.moveToFirst());it.getBlob(0)}
+                val rawBody=store.readableDatabase.rawQuery("SELECT body FROM group_archive_text",null)
+                    .use{check(it.moveToFirst());it.getBlob(0)}
+                val rawDetail=store.readableDatabase.rawQuery("SELECT detail FROM group_archive_calls",null)
+                    .use{check(it.moveToFirst());it.getBlob(0)}
+                assertFalse(rawTitle.contentEquals(newer.title.toByteArray()))
+                assertFalse(rawBody.contentEquals(m.body.toByteArray()))
+                val clearCall=ByteArrayOutputStream().also{buffer->DataOutputStream(buffer).use{
+                    it.writeUTF(call.kind);it.writeUTF(call.outcome);it.writeLong(call.durationMs)
+                }}.toByteArray()
+                assertFalse(rawDetail.contentEquals(clearCall))
+                val damagedBody=rawBody.copyOf().also{it[it.lastIndex]=(it.last().toInt() xor 1).toByte()}
+                store.writableDatabase.update("group_archive_text",android.content.ContentValues().apply{put("body",damagedBody)},null,null)
+                assertTrue(runCatching{store.archivedHistory(newer)}.isFailure)
+                val damagedDetail=rawDetail.copyOf().also{it[it.lastIndex]=(it.last().toInt() xor 1).toByte()}
+                store.writableDatabase.update("group_archive_calls",android.content.ContentValues().apply{put("detail",damagedDetail)},null,null)
+                assertTrue(runCatching{store.archivedCalls(newer)}.isFailure)
                 store.deleteArchive(newer);assertTrue(store.archives().isEmpty())
                 val callCount=store.readableDatabase.rawQuery("SELECT count(*) FROM group_archive_calls",null).use{check(it.moveToFirst());it.getInt(0)}
                 assertEquals(0,callCount)
             }
+            assertTrue(runCatching{
+                GroupStore(context,"d".repeat(64),{true},name).use{it.archives()}
+            }.isFailure)
         }finally{
             context.deleteDatabase(name)
             KeyStore.getInstance("AndroidKeyStore").apply{load(null);deleteEntry(cipher.alias)}
