@@ -64,3 +64,6 @@ A successful build is not equivalent to product acceptance. Do not promote any p
 
 
 - Local group message retention (development schema v10): per-device 1/7/30-day setting for future group texts; incoming deadline starts at receipt, outgoing deadline only after all recipient ACKs; bounded replay tombstones and local-only UI disclosure. Standalone Kotlin policy harness passed 532 assertions; reduced SQLite schema/history/ACK/expiry/cleanup fixture passed 14 assertions, including ciphertext-sized encrypted replay-witness storage; bilingual resource check found all seven new keys in both locales with no duplicates or placeholder mismatches. Android migration/delivery/replay/cap and bounded 25-row scan instrumentation tests are authored but not executed. Full Gradle build, lint, emulator and physical acceptance remain pending.
+
+
+- 2026-12-17 HFGA/HFLA hardening: JUnit and Android test source added for strict UTF-8, fixed-field length bounds, v1/v2 archive compatibility, canonical order, authenticated tampering, device-key isolation, restore rollback, idempotence and the 129-chunk HFLA section boundary. Authored only; not executed. Full Gradle build, Android instrumentation, lint, Drive OAuth/provider and physical acceptance remain pending.
