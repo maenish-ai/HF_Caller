@@ -23,3 +23,6 @@ Older individual PRs and runs remain historical evidence in TEST_EVIDENCE.md. Al
 Checkpoint 2026-12-17: HFGA group archive codec regression coverage now explicitly rejects malformed isolated UTF-16 surrogate strings on both message-body and title write paths. Test source only; execution pending.
 
 Checkpoint 2026-12-17: HFLA archive tests now exercise malformed recipient endpoint pins (short, non-ASCII and uppercase) in addition to malformed sender pin coverage. Test source only; execution remains pending.
+
+
+Checkpoint 2026-12-17: HFGA write-side malformed UTF-16 regression now covers isolated high/low surrogates embedded and at string boundaries for both body and title fields. Test source only; not executed.
