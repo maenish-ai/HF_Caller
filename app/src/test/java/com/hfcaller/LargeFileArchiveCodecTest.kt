@@ -115,4 +115,36 @@ class LargeFileArchiveCodecTest {
         }
     }
 
+
+    @Test fun oversizedHeaderSectionLengthIsRejectedFromTheFixedPrefix() {
+        val secret = "oversized header validation passphrase".toCharArray()
+        try {
+            val invalidLengths = listOf(
+                8 * 1024 * 1024 + 64 + 48 + 1,
+                Int.MAX_VALUE
+            )
+            for (length in invalidLengths) {
+                val prefix = ByteArrayOutputStream().also { buffer ->
+                    DataOutputStream(buffer).use { out ->
+                        out.writeInt(0x48464c41)
+                        out.writeInt(length)
+                    }
+                }.toByteArray()
+                val payload = ByteArray(64) { (it xor 0x5a).toByte() }
+                var consumed = 0
+                val input = object : ByteArrayInputStream(prefix + payload) {
+                    override fun read(): Int = super.read().also { if (it >= 0) consumed++ }
+                    override fun read(bytes: ByteArray, offset: Int, count: Int): Int =
+                        super.read(bytes, offset, count).also { if (it > 0) consumed += it }
+                }
+                assertTrue(runCatching {
+                    LargeFileArchiveCodec.read(input, secret, {}, { _, _, _ -> })
+                }.isFailure)
+                assertEquals(8, consumed)
+            }
+        } finally {
+            secret.fill(Char.MIN_VALUE)
+        }
+    }
+
 }
