@@ -230,8 +230,13 @@ internal class LargeFileReceiveStore(
                 output?.write(bytes)
             }finally{bytes.fill(0)}
         }
-        val hash = whole.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-        require(size == m.size && hash == m.wholeHash) { "Whole-file integrity mismatch" }
+        val actual = whole.digest()
+        try {
+            val hash = actual.joinToString("") { "%02x".format(it.toInt() and 255) }
+            require(size == m.size && hash == m.wholeHash) { "Whole-file integrity mismatch" }
+        } finally {
+            actual.fill(0)
+        }
     }
 
     /** Do not expose bytes until every chunk and the entire file have been verified. */
