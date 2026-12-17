@@ -51,3 +51,8 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 2026-12-17 review follow-up: completed-transfer HFLA scan now clears the temporary whole-file SHA-256 digest output in a finally block, including mismatch paths. Format/schema unchanged. Regression/build execution remains pending; this is a memory-hygiene source change, not runtime test evidence.
 
 | Large-file receive and archive integrity | Implemented source hardening; runtime verification pending | Sender-cancel manifest digest scratch is now cleared in `finally`; exact-head Gradle/JUnit, transactional restore, Drive `appData`, and physical transfer/restore acceptance remain pending |
+
+
+## Drive resumable upload URL validation — 2026-12-17
+- Implemented strict allowlisted resumable Location query validation: exactly one `uploadType=resumable` and one URL-safe non-empty `upload_id`; duplicate/extra/malformed parameters rejected.
+- Regression source added for duplicate IDs, unexpected upload type, encoded separators and empty upload IDs. Not executed; OAuth/provider integration remains pending.
