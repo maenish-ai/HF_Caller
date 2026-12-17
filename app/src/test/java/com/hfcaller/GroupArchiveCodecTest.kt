@@ -100,15 +100,17 @@ class GroupArchiveCodecTest {
 
 
     @Test fun isolatedSurrogateUtf8IsRejectedOnWrite() {
-        val invalid = "bad\uD800value"
-        assertTrue(runCatching {
-            encode(listOf(rows.first().copy(body = invalid)))
-        }.isFailure)
-        assertTrue(runCatching {
-            DataOutputStream(ByteArrayOutputStream()).use {
-                GroupArchiveCodec.write(it, header.copy(title = invalid), emptySequence())
-            }
-        }.isFailure)
+        // Java's UTF-8 encoder replaces malformed UTF-16 unless the codec checks round-trip fidelity.
+        val invalidValues = listOf("bad\uD800value", "bad\uDC00value", "\uD800", "\uDC00")
+        for (invalid in invalidValues) {
+            assertTrue(runCatching {
+                encode(listOf(rows.first().copy(body = invalid)))
+            }.isFailure)
+            assertTrue(runCatching {
+                DataOutputStream(ByteArrayOutputStream()).use {
+                    GroupArchiveCodec.write(it, header.copy(title = invalid), emptySequence())
+                }
+            }.isFailure)
+        }
     }
-
 }
