@@ -299,3 +299,8 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Changed `LargeFileReceiveStore.scan` to clear the byte array returned by `MessageDigest.digest()` in `finally` after whole-file hash formatting/comparison.
 - Implementation commit: `3e3e735d71e6aaee845210b5eb396bea6db1dc68`.
 - Tests/build: **not run**. No Gradle/JUnit/Android/CI result is claimed. No archive bytes, schema, identity or transport behavior changed.
+
+## Sender-cancel manifest digest cleanup — 2026-12-17
+- `LargeFileReceiveStore.cancelFromSender` now clears the computed manifest digest in `finally` after constant-time comparison.
+- Source commit: `e6480cfe7dc46cd2485c906f4b89636243e7d8b8`.
+- Test execution: **not run**. No Gradle/JUnit/Android/CI pass is claimed. No protocol, archive format, schema or identity change.
