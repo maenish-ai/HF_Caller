@@ -63,4 +63,26 @@ class LargeFileArchiveCodecTest {
         }finally{secret.fill(Char.MIN_VALUE)}
     }
 
+
+    @Test fun bothArchiveEndpointPinsAreStrictAsciiAndFixedLength(){
+        val secret="endpoint pin validation passphrase".toCharArray()
+        try {
+            for (recipient in listOf("b".repeat(63), "é".repeat(32), "B".repeat(64))) {
+                val section=ByteArrayOutputStream()
+                BackupCodec.write(section,secret,5){payload->
+                    payload.writeInt(0x48464c48)
+                    payload.writeUTF("a".repeat(64))
+                    payload.writeUTF(recipient)
+                }
+                val archive=ByteArrayOutputStream().also{buffer->DataOutputStream(buffer).use{out->
+                    out.writeInt(0x48464c41);out.writeInt(section.size());out.write(section.toByteArray())
+                }}.toByteArray()
+                assertTrue(runCatching{
+                    LargeFileArchiveCodec.read(ByteArrayInputStream(archive),secret,{},{_,_,_->})
+                }.isFailure)
+            }
+        } finally { secret.fill(Char.MIN_VALUE) }
+    }
+
+
 }
