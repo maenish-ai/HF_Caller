@@ -243,3 +243,12 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - Static Android resource readback: 420 Arabic / 419 English string entries; the only unmatched existing key is `app_name`; no duplicate keys and no format-placeholder mismatches. All seven new group-retention keys exist in both locales.
 - Android `GroupDeliveryTest` regressions authored for final-recipient ACK timing, reopen persistence, incoming replay rejection after restart, conflicting ID reuse, prospective-only settings, full witness-cap fail-safe behavior, 25-row bounded scan and v9-to-v10 migration. These tests were not executed. No Gradle build, Android lint, emulator or physical device run is claimed; this environment has no configured Android SDK.
 - Main remains `f04cb41e634381790a56974f804dcbd19e431db1`; the development branch is 281 commits ahead and zero behind. No PR, merge, deployment or release was created.
+
+
+## Group and file archive parser hardening — 2026-12-17
+- Source checkpoint: `bdd465dcdb103f1ce1f53a9e1bf472d239b77bae`; 12 commits after `2228feb68da98004255f45a981eaf172fc511b47`; branch comparison at checkpoint: 319 ahead / 0 behind main.
+- HFGA parser source now uses strict UTF-8 decoding, clears temporary byte/char arrays, clears invalid write-side UTF-8 buffers, and length-checks fixed ASCII pins/UUIDs/call tokens before allocating. Existing HFGA v1/v2 formats are retained.
+- JUnit source expanded for legacy v1, v2 call records, ordering/duplicate limits, invalid call fields, malformed UTF-8, oversized identifiers, unsupported versions and trailing data. Android store test source expanded for encrypted metadata/body/call storage, AEAD tamper detection, device-key isolation, idempotent restore, transaction rollback and scoped deletion.
+- HFLA parser source now clears manifest and digest scratch arrays, validates endpoint pins before allocating, and retains bounded per-section authentication. Added 129-chunk/two-section and oversized authenticated header regression source.
+- These tests were authored but not executed. No Gradle build, Android JUnit/instrumentation, lint, CI or physical-device result is claimed. A local standalone parser harness was run against a manually reconstructed source copy, so it is not counted as exact-blob test evidence.
+- No main merge, PR, deployment or release. Main remains `f04cb41e634381790a56974f804dcbd19e431db1`. Drive OAuth/provider validation remains pending.
