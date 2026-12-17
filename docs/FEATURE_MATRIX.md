@@ -43,3 +43,6 @@ Checkpoint 2026-12-17: HFLA regression source now also covers oversized authenti
 - Test authored only; not executed. No Gradle/JUnit/Android/CI result is claimed. Runtime codec, HFLA/HFB formats, identity and storage are unchanged.
 
 Checkpoint 2026-12-17: HFLA test source covers the first declared header length above the actual authenticated-header cap (`MAX_MANIFEST + 256 + 48 + 1`) and asserts fixed-prefix rejection. Not executed; runtime codec unchanged.
+
+
+Checkpoint 2026-12-17: completed-file archive store now clears the temporary whole-file SHA-256 digest byte array in a finally block after integrity comparison. Format/schema unchanged. Regression/build execution pending; no runtime pass claimed.
