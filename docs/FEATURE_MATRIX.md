@@ -32,3 +32,6 @@ Checkpoint 2026-12-17: HFLA test source now covers invalid declared section leng
 
 
 Checkpoint 2026-12-17: HFLA invalid-section-length regression now counts bytes consumed from an input containing a payload sentinel and asserts rejection after exactly the fixed eight-byte prefix. This strengthens test evidence only; the test has not been executed and codec behavior is unchanged.
+
+
+Checkpoint 2026-12-17: HFLA regression source now also covers oversized authenticated-header section lengths (maximum-plus-one and Int.MAX_VALUE), asserting the parser rejects from the fixed eight-byte prefix without consuming payload. Test authored only; not executed.
