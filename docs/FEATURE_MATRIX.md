@@ -29,3 +29,6 @@ Checkpoint 2026-12-17: HFGA write-side malformed UTF-16 regression now covers is
 
 
 Checkpoint 2026-12-17: HFLA test source now covers invalid declared section lengths (negative, zero, overhead-only, and over-limit) and verifies rejection from the fixed prefix before any payload is available. Authored only; not executed. Runtime codec unchanged.
+
+
+Checkpoint 2026-12-17: HFLA invalid-section-length regression now counts bytes consumed from an input containing a payload sentinel and asserts rejection after exactly the fixed eight-byte prefix. This strengthens test evidence only; the test has not been executed and codec behavior is unchanged.
