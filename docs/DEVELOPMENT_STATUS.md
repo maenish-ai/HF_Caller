@@ -504,3 +504,11 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - Both inputs include a payload sentinel; the test asserts rejection after consuming exactly the fixed eight-byte archive prefix, before any attacker-controlled header payload is read.
 - Source commit: `51694d29c5261de28923cc79aaa0d535b231f2b7`.
 - Test execution: **not run**. No Gradle/JUnit/Android/CI pass is claimed. Next: run the full archive unit suite and consolidated Android build/lint/instrumentation on a configured JDK 17 + Android SDK runner; continue group/file Drive integration review.
+
+
+## HFLA authenticated-header allocation boundary — 2026-12-17
+- Extended `oversizedHeaderSectionLengthIsRejectedFromTheFixedPrefix` with `LargeFileCodec.MAX_MANIFEST + 256 + 48 + 1`, the first length above the codec's actual `MAX_HEADER` bound. This complements the larger section-cap and `Int.MAX_VALUE` cases and asserts rejection after only the fixed eight-byte prefix.
+- Changed file: `app/src/test/java/com/hfcaller/LargeFileArchiveCodecTest.kt`.
+- Test authored only; not executed. No Gradle/JUnit/Android/CI result is claimed. Runtime codec, HFLA/HFB formats, identity and storage are unchanged.
+
+Next task: review HFLA/HFGA encrypted-store transactional restore and Drive appData boundaries against exact current source; then execute consolidated JDK 17/Android checks when a configured runner is available.
