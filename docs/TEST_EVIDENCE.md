@@ -290,3 +290,6 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - Extended `oversizedHeaderSectionLengthIsRejectedFromTheFixedPrefix` with `LargeFileCodec.MAX_MANIFEST + 256 + 48 + 1`, the first length above the codec's actual `MAX_HEADER` bound. This complements the larger section-cap and `Int.MAX_VALUE` cases and asserts rejection after only the fixed eight-byte prefix.
 - Changed file: `app/src/test/java/com/hfcaller/LargeFileArchiveCodecTest.kt`.
 - Test authored only; not executed. No Gradle/JUnit/Android/CI result is claimed. Runtime codec, HFLA/HFB formats, identity and storage are unchanged.
+
+
+Checkpoint 2026-12-17: completed-file archive store now clears the temporary whole-file SHA-256 digest byte array in a finally block after integrity comparison. Format/schema unchanged. Regression/build execution pending; no runtime pass claimed.
