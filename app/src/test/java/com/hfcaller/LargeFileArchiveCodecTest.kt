@@ -45,4 +45,22 @@ class LargeFileArchiveCodecTest {
         }
     }
 
+
+    @Test fun archiveEndpointPinLengthIsRejectedBeforeLargeStringAllocation(){
+        val secret="header validation passphrase".toCharArray()
+        try{
+            val section=ByteArrayOutputStream()
+            BackupCodec.write(section,secret,5){payload->
+                payload.writeInt(0x48464c48)
+                payload.writeUTF("a".repeat(30_000))
+            }
+            val archive=ByteArrayOutputStream().also{buffer->DataOutputStream(buffer).use{out->
+                out.writeInt(0x48464c41);out.writeInt(section.size());out.write(section.toByteArray())
+            }}.toByteArray()
+            assertTrue(runCatching{
+                LargeFileArchiveCodec.read(ByteArrayInputStream(archive),secret,{},{_,_,_->})
+            }.isFailure)
+        }finally{secret.fill(Char.MIN_VALUE)}
+    }
+
 }
