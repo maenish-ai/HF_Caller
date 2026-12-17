@@ -275,7 +275,12 @@ internal class LargeFileReceiveStore(
     fun cancelFromSender(sender: String, id: String, expected: ByteArray) = transaction { db ->
         require(expected.size == 32 && isPaired(sender))
         val entry = requireNotNull(read(db,sender,id))
-        require(MessageDigest.isEqual(expected,LargeFileCodec.manifestDigest(entry.manifest)))
+        val actualDigest = LargeFileCodec.manifestDigest(entry.manifest)
+        try {
+            require(MessageDigest.isEqual(expected, actualDigest))
+        } finally {
+            actualDigest.fill(0)
+        }
         require(entry.state != FileReceiveState.COMPLETE)
         db.delete("chunks","sender=? AND transfer_id=?",key(sender,id))
         setState(db,sender,id,FileReceiveState.CANCELLED)
