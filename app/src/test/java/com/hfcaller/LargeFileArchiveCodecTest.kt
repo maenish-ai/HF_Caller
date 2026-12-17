@@ -21,4 +21,28 @@ class LargeFileArchiveCodecTest {
         }
         assertTrue(runCatching{LargeFileArchiveCodec.read(ByteArrayInputStream(archive),"wrong password".toCharArray(),{},{_,_,_->})}.isFailure)
     }
+
+    @Test fun authenticatedArchiveCrossesThe128ChunkSectionBoundary(){
+        val secret="multi section recovery phrase".toCharArray()
+        val raw=ByteArray(128*65536+17){(it*31).toByte()}
+        try{
+            val manifest=LargeFileCodec.build(ByteArrayInputStream(raw),raw.size.toLong(),
+                "boundary.bin",null,"a".repeat(64),"b".repeat(64))
+            assertEquals(129,manifest.chunkHashes.size)
+            val encoded=ByteArrayOutputStream()
+            LargeFileArchiveCodec.write(encoded,secret,manifest){index->
+                raw.copyOfRange(index*65536,minOf(raw.size,(index+1)*65536))
+            }
+            val restored=ByteArrayOutputStream()
+            var chunks=0
+            LargeFileArchiveCodec.read(ByteArrayInputStream(encoded.toByteArray()),secret,
+                {assertEquals(manifest,it)},{_,_,bytes->chunks++;restored.write(bytes)})
+            assertEquals(129,chunks)
+            assertArrayEquals(raw,restored.toByteArray())
+        }finally{
+            secret.fill(Char.MIN_VALUE)
+            raw.fill(0)
+        }
+    }
+
 }
