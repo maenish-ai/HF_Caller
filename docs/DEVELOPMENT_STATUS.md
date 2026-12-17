@@ -519,3 +519,10 @@ Next task: review HFLA/HFGA encrypted-store transactional restore and Drive appD
 - Implementation commit: `7f999a6479dab4c1fae0b0ae1cc013ad1ad6aa46`.
 - No archive format, database schema, identity, transport or backup compatibility changes.
 - Tests: not run in this environment; no Gradle/JUnit/Android/CI pass is claimed. Next: execute archive store/codec regressions on the exact candidate and continue consolidated GOAL verification.
+
+
+## Completed-transfer digest scratch cleanup — 2026-12-17
+- Implementation commit: `3e3e735d71e6aaee845210b5eb396bea6db1dc68`.
+- In `LargeFileReceiveStore.scan`, retain the whole-file SHA-256 digest output in a named byte array and clear it in `finally` after formatting/comparison. This covers successful verification and integrity-mismatch/formatting exception paths, matching the existing archived-file scan cleanup.
+- No archive format, HFB compatibility, database schema, identity, transport or authorization behavior changed.
+- Tests/build: not run in this environment; no Gradle/JUnit/Android/CI pass claimed. Next: inspect transactional restore and Drive appData integration, then run exact-head consolidated Android/backend checks on a configured JDK 17 + Android SDK runner.
