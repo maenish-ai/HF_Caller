@@ -2,6 +2,12 @@ package com.hfcaller
 import org.junit.Assert.*
 import org.junit.Test
 class DriveBackupTargetTest {
+    @Test fun rejectsMalformedBearerCredentialsBeforeNetworkUse(){
+        for(token in listOf("", " ", "token with spaces", "token\\r\\nInjected: yes", "token\\u0000"))
+            assertTrue("Accepted malformed bearer token", runCatching { DriveBackup(token) }.isFailure)
+        assertTrue(runCatching { DriveBackup("ya29.valid-token_123+/=") }.isSuccess)
+    }
+
     @Test fun fixedNamesAndLimits(){
         assertEquals(5,DriveBackupTarget.values().map{it.fileName}.distinct().size)
         for(t in DriveBackupTarget.values()){
