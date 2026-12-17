@@ -483,3 +483,10 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - Test source commit: `1a1c5d4b06b2b88ad863b9c361ab8f5e64e6f569`; file: `app/src/test/java/com/hfcaller/GroupArchiveCodecTest.kt`.
 - Execution: not run. No Gradle/JUnit/Android/CI result is claimed. HFGA v1/v2 format and runtime source unchanged.
 - Resume at exact-head archive store/Drive integration review, then consolidated Android verification when SDK/build capacity is available.
+
+
+## HFLA declared-section length boundary regression — 2026-12-17
+- Added `declaredSectionLengthsAreRejectedBeforeReadingSectionPayload` to `LargeFileArchiveCodecTest`. It exercises negative, zero, header-overhead-only, and one-byte-over-limit section declarations using only the fixed archive prefix, and asserts rejection without consuming a payload.
+- Changed file: `app/src/test/java/com/hfcaller/LargeFileArchiveCodecTest.kt`.
+- Test status: authored only; not executed. No Gradle/JUnit/Android/CI pass is claimed. No production codec, archive format, HFB envelope, identity, or storage behavior changed.
+- Checkpoint began at `531fd0025f416d9ceb4ec1f347ac6939b7ac8714`; test commit `195ca50dd0bb36b483682474f3a4b2318a748b77`. Next: exact-head Android tests and full archive/store integration validation when a configured SDK runner is available.
