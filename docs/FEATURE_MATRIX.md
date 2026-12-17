@@ -56,3 +56,6 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 ## Drive resumable upload URL validation — 2026-12-17
 - Implemented strict allowlisted resumable Location query validation: exactly one `uploadType=resumable` and one URL-safe non-empty `upload_id`; duplicate/extra/malformed parameters rejected.
 - Regression source added for duplicate IDs, unexpected upload type, encoded separators and empty upload IDs. Not executed; OAuth/provider integration remains pending.
+
+
+- Drive OAuth credential handling: development source now rejects malformed/empty/oversized bearer tokens before opening a Drive HTTP connection; regression source added. Runtime/JUnit verification pending; no live OAuth or Drive acceptance claimed.
