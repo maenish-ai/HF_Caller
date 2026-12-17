@@ -120,6 +120,8 @@ class LargeFileArchiveCodecTest {
         val secret = "oversized header validation passphrase".toCharArray()
         try {
             val invalidLengths = listOf(
+                // First value above LargeFileArchiveCodec.MAX_HEADER.
+                LargeFileCodec.MAX_MANIFEST + 256 + 48 + 1,
                 8 * 1024 * 1024 + 64 + 48 + 1,
                 Int.MAX_VALUE
             )
