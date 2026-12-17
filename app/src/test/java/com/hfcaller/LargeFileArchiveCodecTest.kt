@@ -85,4 +85,28 @@ class LargeFileArchiveCodecTest {
     }
 
 
+
+    @Test fun declaredSectionLengthsAreRejectedBeforeReadingSectionPayload() {
+        val secret = "section length validation passphrase".toCharArray()
+        try {
+            val invalidLengths = listOf(-1, 0, 48, 8 * 1024 * 1024 + 64 + 48 + 1)
+            for (length in invalidLengths) {
+                val prefix = ByteArrayOutputStream().also { buffer ->
+                    DataOutputStream(buffer).use { out ->
+                        out.writeInt(0x48464c41)
+                        out.writeInt(length)
+                    }
+                }.toByteArray()
+                val input = ByteArrayInputStream(prefix)
+                assertTrue(runCatching {
+                    LargeFileArchiveCodec.read(input, secret, {}, { _, _, _ -> })
+                }.isFailure)
+                // Invalid lengths are rejected from the fixed prefix; no payload is consumed.
+                assertEquals(0, input.available())
+            }
+        } finally {
+            secret.fill(Char.MIN_VALUE)
+        }
+    }
+
 }
