@@ -26,3 +26,6 @@ Checkpoint 2026-12-17: HFLA archive tests now exercise malformed recipient endpo
 
 
 Checkpoint 2026-12-17: HFGA write-side malformed UTF-16 regression now covers isolated high/low surrogates embedded and at string boundaries for both body and title fields. Test source only; not executed.
+
+
+Checkpoint 2026-12-17: HFLA test source now covers invalid declared section lengths (negative, zero, overhead-only, and over-limit) and verifies rejection from the fixed prefix before any payload is available. Authored only; not executed. Runtime codec unchanged.
