@@ -526,3 +526,9 @@ Next task: review HFLA/HFGA encrypted-store transactional restore and Drive appD
 - In `LargeFileReceiveStore.scan`, retain the whole-file SHA-256 digest output in a named byte array and clear it in `finally` after formatting/comparison. This covers successful verification and integrity-mismatch/formatting exception paths, matching the existing archived-file scan cleanup.
 - No archive format, HFB compatibility, database schema, identity, transport or authorization behavior changed.
 - Tests/build: not run in this environment; no Gradle/JUnit/Android/CI pass claimed. Next: inspect transactional restore and Drive appData integration, then run exact-head consolidated Android/backend checks on a configured JDK 17 + Android SDK runner.
+Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
+- `LargeFileReceiveStore.cancelFromSender` now stores the computed manifest SHA-256 in a named scratch array and clears it in `finally` after constant-time comparison, including mismatch/exception paths.
+- Implementation commit: `e6480cfe7dc46cd2485c906f4b89636243e7d8b8`.
+- Files changed: `app/src/main/java/com/hfcaller/LargeFileReceiveStore.kt` plus this checkpoint and the feature/test evidence documents.
+- No wire format, archive format, schema, identity, authorization decision, or cancellation semantics changed. Tests/build were not run; no Gradle/JUnit/Android/CI pass is claimed.
+- Next: exact-head archive-store transactional restore and Drive `appData` boundary review; then consolidated JDK 17/Android SDK checks. Main remains `f04cb41e634381790a56974f804dcbd19e431db1`.
