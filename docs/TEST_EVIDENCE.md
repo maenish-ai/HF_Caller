@@ -278,3 +278,9 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - Refined `LargeFileArchiveCodecTest.declaredSectionLengthsAreRejectedBeforeReadingSectionPayload`: a counting input includes 32 payload bytes and asserts exactly eight bytes (magic plus declared length) are consumed for each invalid length.
 - Commit: `fc731b5eba771dbe007d86623d430948702e00fe`.
 - Execution: **not run**. No Gradle/JUnit/Android/CI pass is claimed. This is a stronger source-level regression assertion, not runtime evidence.
+
+
+## HFLA oversized header boundary regression — 2026-12-17
+- Added test coverage for maximum-plus-one and `Int.MAX_VALUE` declared header lengths with a payload sentinel; the parser must reject after exactly eight prefix bytes.
+- Source commit: `51694d29c5261de28923cc79aaa0d535b231f2b7`.
+- Execution: **not run**. No Gradle/JUnit/Android/CI pass is claimed. This is source coverage only.
