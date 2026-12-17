@@ -6,6 +6,12 @@ import java.net.URL
 import java.net.URLEncoder
 
 internal class DriveBackup(private val accessToken: String) {
+    init {
+        // RFC 6750 bearer credentials must not contain whitespace or header controls.
+        require(accessToken.length in 1..8192 &&
+            accessToken.matches(Regex("[A-Za-z0-9._~+/-]+=*"))) { "Invalid OAuth access token" }
+    }
+
     fun upload(mode: Int, bytes: ByteArray) =
         java.io.ByteArrayInputStream(bytes).use{upload(mode,bytes.size.toLong(),it)}
 
