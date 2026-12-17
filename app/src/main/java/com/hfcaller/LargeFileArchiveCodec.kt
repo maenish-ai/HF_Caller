@@ -47,6 +47,15 @@ internal object LargeFileArchiveCodec {
         require(remaining==0)
     }
     private fun digest(bytes:ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes)
+    private fun readPin(input:DataInputStream):String{
+        val length=input.readUnsignedShort()
+        require(length==64)
+        val bytes=ByteArray(length).apply(input::readFully)
+        return try{
+            require(bytes.all{val c=it.toInt() and 0xff;c in '0'.code..'9'.code || c in 'a'.code..'f'.code})
+            String(bytes,Charsets.US_ASCII)
+        }finally{bytes.fill(0)}
+    }
     private fun hex(bytes:ByteArray)=bytes.joinToString(""){"%02x".format(it.toInt() and 255)}
     private fun verify(m:LargeFileManifest,index:Int,bytes:ByteArray){
         require(bytes.size==LargeFileCodec.chunkLength(m.size,index))
@@ -93,7 +102,7 @@ internal object LargeFileArchiveCodec {
         var decoded:LargeFileManifest?=null
         readBoundedSection(data,password,headerLength){section->
             require(section.readInt()==HEADER)
-            val sender=section.readUTF();val recipient=section.readUTF()
+            val sender=readPin(section);val recipient=readPin(section)
             val n=section.readInt();require(n in 1..LargeFileCodec.MAX_MANIFEST)
             require(headerLength==4+66+66+4+n+OVERHEAD)
             val encoded=ByteArray(n).apply(section::readFully)
