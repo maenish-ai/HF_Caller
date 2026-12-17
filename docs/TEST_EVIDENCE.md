@@ -272,3 +272,9 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - File: `app/src/test/java/com/hfcaller/LargeFileArchiveCodecTest.kt`.
 - Execution: **not run**. No Gradle/JUnit/Android/CI result is claimed. This is test-source coverage only; codec and archive format unchanged.
 - Test commit: `195ca50dd0bb36b483682474f3a4b2318a748b77`.
+
+
+## HFLA fixed-prefix read-boundary assertion — 2026-12-17
+- Refined `LargeFileArchiveCodecTest.declaredSectionLengthsAreRejectedBeforeReadingSectionPayload`: a counting input includes 32 payload bytes and asserts exactly eight bytes (magic plus declared length) are consumed for each invalid length.
+- Commit: `fc731b5eba771dbe007d86623d430948702e00fe`.
+- Execution: **not run**. No Gradle/JUnit/Android/CI pass is claimed. This is a stronger source-level regression assertion, not runtime evidence.
