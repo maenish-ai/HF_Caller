@@ -252,3 +252,6 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - HFLA parser source now clears manifest and digest scratch arrays, validates endpoint pins before allocating, and retains bounded per-section authentication. Added 129-chunk/two-section and oversized authenticated header regression source.
 - These tests were authored but not executed. No Gradle build, Android JUnit/instrumentation, lint, CI or physical-device result is claimed. A local standalone parser harness was run against a manually reconstructed source copy, so it is not counted as exact-blob test evidence.
 - No main merge, PR, deployment or release. Main remains `f04cb41e634381790a56974f804dcbd19e431db1`. Drive OAuth/provider validation remains pending.
+
+
+- 2026-12-17 HFGA write-side malformed UTF-16 regression: authored a JUnit test for isolated-surrogate message body and title rejection. **Not executed**; no Gradle/JUnit/Android/CI pass is claimed. This complements the existing strict read-side malformed UTF-8 test and is recorded as source coverage only.

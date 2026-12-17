@@ -19,3 +19,5 @@ The 2026-12-15 owner delivery override supersedes incremental main merges. State
 | Cloud relay | Not approved | No cloud media/message relay, TURN or automatic router changes |
 
 Older individual PRs and runs remain historical evidence in TEST_EVIDENCE.md. All remaining implementation belongs to the single canonical branch.
+
+Checkpoint 2026-12-17: HFGA group archive codec regression coverage now explicitly rejects malformed isolated UTF-16 surrogate strings on both message-body and title write paths. Test source only; execution pending.

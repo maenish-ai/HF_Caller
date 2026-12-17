@@ -98,4 +98,17 @@ class GroupArchiveCodecTest {
         assertTrue(runCatching{GroupArchiveCodec.read(DataInputStream(ByteArrayInputStream(malformed("é".repeat(32)))),{},{_,_->})}.isFailure)
     }
 
+
+    @Test fun isolatedSurrogateUtf8IsRejectedOnWrite() {
+        val invalid = "bad\uD800value"
+        assertTrue(runCatching {
+            encode(listOf(rows.first().copy(body = invalid)))
+        }.isFailure)
+        assertTrue(runCatching {
+            DataOutputStream(ByteArrayOutputStream()).use {
+                GroupArchiveCodec.write(it, header.copy(title = invalid), emptySequence())
+            }
+        }.isFailure)
+    }
+
 }
