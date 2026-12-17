@@ -262,3 +262,6 @@ Review follow-up head `4e6e0f255b2a37bfc0c28a8ed6abfeb26049e658`, 12 code/test c
 - Source reviewed: `LargeFileArchiveCodec.readPin` validates exact 64-byte lowercase ASCII hex for each endpoint before decoding the manifest.
 - Test execution: **not run**. No Gradle/JUnit/Android/CI result is claimed. This is source coverage only; no runtime or physical acceptance claim.
 - Implementation/test write commit: `ba387b5b1f18b8e7808c59c4443a37128720d415`.
+
+
+- 2026-12-17 HFGA malformed UTF-16 follow-up: expanded write-side regression to isolated high/low surrogates at interior and boundary positions, checking both message bodies and archive titles. **Not executed**; no Gradle/JUnit/Android/CI pass is claimed. Commit `1a1c5d4b06b2b88ad863b9c361ab8f5e64e6f569`.
