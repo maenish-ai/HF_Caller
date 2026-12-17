@@ -97,12 +97,18 @@ class LargeFileArchiveCodecTest {
                         out.writeInt(length)
                     }
                 }.toByteArray()
-                val input = ByteArrayInputStream(prefix)
+                val payload = ByteArray(32) { it.toByte() }
+                var consumed = 0
+                val input = object : ByteArrayInputStream(prefix + payload) {
+                    override fun read(): Int = super.read().also { if (it >= 0) consumed++ }
+                    override fun read(bytes: ByteArray, offset: Int, count: Int): Int =
+                        super.read(bytes, offset, count).also { if (it > 0) consumed += it }
+                }
                 assertTrue(runCatching {
                     LargeFileArchiveCodec.read(input, secret, {}, { _, _, _ -> })
                 }.isFailure)
-                // Invalid lengths are rejected from the fixed prefix; no payload is consumed.
-                assertEquals(0, input.available())
+                // Exactly the fixed eight-byte prefix is consumed; no attacker-controlled section is read.
+                assertEquals(8, consumed)
             }
         } finally {
             secret.fill(Char.MIN_VALUE)
