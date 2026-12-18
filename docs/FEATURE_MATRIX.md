@@ -91,3 +91,7 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Status: implementation corrected; exact-head lint/CI verification pending. Instrumentation was skipped in the failed run; physical acceptance remains blocked/unverified.
 
 Checkpoint 2026-12-18: Group archive Android instrumentation compilation exposed an undefined local `context` in the original-device-key test. Added targetContext initialization in that test (`50597e2d2662d38af22ec3b74b207e226ff81ea0`). Test rerun pending; group archive runtime verification remains Pending, not Passed.
+
+## Android CI recovery — 2026-12-18
+- Group archive original-device-key instrumentation source fix (`50597e2d2662d38af22ec3b74b207e226ff81ea0`) verified by [Android CI run 50219547647](https://github.com/maenish-ai/HF_Caller/actions/runs/50219547647): assembleDebug, unit tests, lint and API 35 emulator instrumentation all succeeded; preview APK artifact uploaded.
+- Scope of evidence: automated emulator/CI only. Physical device-key migration/restore acceptance remains Pending. Google Drive OAuth and `drive.appdata` signed-client round-trip remains Pending; no live credentials/service used.
