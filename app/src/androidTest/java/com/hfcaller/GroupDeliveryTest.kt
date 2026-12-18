@@ -378,4 +378,42 @@ class GroupDeliveryTest {
         }finally{context.deleteDatabase(name)}
     }
 
+
+    @Test fun expiryWitnessInsertFailureRollsBackMessageAndExpiryMetadata() {
+        val name = "group-expiry-rollback-" + UUID.randomUUID()
+        try {
+            val envelope = sign(1)
+            val verified = GroupRosterCodec.verify(envelope, pin)
+            val messageId = UUID.randomUUID().toString()
+            val packet = GroupTextPacket(id, 1, pin, first, messageId, "retain on rollback")
+            GroupStore(context, first, { it == pin || it == second }, name).use { store ->
+                store.offer(envelope, pin)
+                store.accept(store.get(id)!!.verified)
+                store.setExpiryDays(id, 1)
+                assertTrue(store.receiveText(id, GroupPacketCodec.encode(packet, verified, pin), pin))
+                val deadline = store.textExpiry(id, pin, messageId)!!.expiresAt
+                store.writableDatabase.execSQL("""CREATE TRIGGER reject_expiry_witness
+                    BEFORE INSERT ON group_text_deleted
+                    BEGIN SELECT RAISE(ABORT, 'injected witness failure'); END""")
+
+                assertTrue(runCatching { store.expireDue(deadline) }.isFailure)
+                assertEquals("retain on rollback", store.history(id).single().body)
+                assertEquals(deadline, store.textExpiry(id, pin, messageId)!!.expiresAt)
+                assertEquals(0, store.readableDatabase.rawQuery(
+                    "SELECT count(*) FROM group_text_deleted WHERE group_id=? AND message_id=?",
+                    arrayOf(id, messageId)).use { assertTrue(it.moveToFirst()); it.getInt(0) })
+
+                store.writableDatabase.execSQL("DROP TRIGGER reject_expiry_witness")
+                assertEquals(1, store.expireDue(deadline))
+                assertTrue(store.history(id).isEmpty())
+                assertNull(store.textExpiry(id, pin, messageId))
+                assertEquals(1, store.readableDatabase.rawQuery(
+                    "SELECT count(*) FROM group_text_deleted WHERE group_id=? AND message_id=?",
+                    arrayOf(id, messageId)).use { assertTrue(it.moveToFirst()); it.getInt(0) })
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
 }
