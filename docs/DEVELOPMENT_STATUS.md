@@ -579,3 +579,10 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Purpose: make the GOAL-required JDK 17/Android SDK assemble, unit-test, lint and emulator-instrumentation pipeline executable against the canonical candidate without an intermediate PR or main merge.
 - Exact-head Android run result is pending at this checkpoint; no Gradle/JUnit/lint/instrumentation pass is claimed yet. Backend CI success remains limited to the previously recorded 62 Python tests.
 - Next: inspect the push run for this workflow commit; diagnose/fix any reproducible failures, then continue exact-source HFGA transactional restore and Drive appData boundary review. Physical two-device acceptance and owner-controlled live OAuth/Drive remain separate gates.
+
+
+## Android CI resource-compile failure and fix — 2026-12-18
+- Re-read branch head at run start: `aacfc04c27b857fe921174f94572d526c688ebae`; main: `f04cb41e634381790a56974f804dcbd19e431db1`.
+- Android preview workflow run [50196223475](https://github.com/maenish-ai/HF_Caller/actions/runs/50196223475) on implementation commit `4fa7b295ec17bfc819ddee15a758dbee9c7a3487` failed at `:app:mergeDebugResources`: AAPT reported invalid unicode escape in English `group_retention_note` at `values-en/strings.xml:416`. Unit tests, lint and instrumentation were not reached.
+- Fixed the English resource wording to avoid the problematic apostrophe sequence ("copies held by other members"); Arabic wording unchanged. Source commit: `c1c3700ed1e6636d2ef7a1b52c6ce464abcafa1d`.
+- No Android test pass is claimed yet. Next: recheck CI on the fix commit; if green, inspect subsequent unit/lint/instrumentation failures. Physical-device and live Drive acceptance remain open.
