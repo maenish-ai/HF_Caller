@@ -123,3 +123,11 @@ Checkpoint 2026-12-18: Group archive Android instrumentation compilation exposed
 - Android run [50260995058](https://github.com/maenish-ai/HF_Caller/actions/runs/50260995058), implementation head `f10ed736a96b9a84c588ba80f0826ce8e6ad7c3b`, retry attempt 2: `verify` succeeded (including assemble/unit/lint and preview APK artifact upload); `android-instrumented` succeeded, including API 35 emulator setup and `:app:connectedDebugAndroidTest`; `attach-preview` skipped by the main-only guard.
 - This result applies to the implementation SHA above, not to the later docs-only head. It does not satisfy physical two-device acceptance or live Drive OAuth/appData acceptance.
 - Group expiry buffer cleanup is implemented; a dedicated regression asserting expiry/tombstone rollback and bounded batch behavior remains to be added and executed.
+
+
+## Group expiry transactional rollback regression — 2026-12-18
+- Added Android instrumentation regression `expiryWitnessInsertFailureRollsBackMessageAndExpiryMetadata` in `app/src/androidTest/java/com/hfcaller/GroupDeliveryTest.kt`.
+- The test injects a SQLite `BEFORE INSERT` abort for the protected replay-witness row, verifies the expiry transaction leaves the original encrypted message and expiry metadata intact with no witness, then removes the trigger and verifies a subsequent expiry succeeds and records exactly one witness.
+- Source commit: `781872ba038dfaa5a4f8b061ac2edd4b1f40b56d`.
+- Execution: **not run**. No Gradle, Android instrumentation, CI, or physical-device pass is claimed. Push-triggered workflow lookup for this exact commit returned no run at checkpoint time. The test is authored only; validate on an exact branch-head Android CI run before marking tested.
+- No production Kotlin, database schema, archive format, HFC1, mTLS, identity, or API compatibility changes. Next: run the Android unit/lint/emulator suite on the current branch head, fix any verified failures, then continue remaining implementation and external acceptance gates.
