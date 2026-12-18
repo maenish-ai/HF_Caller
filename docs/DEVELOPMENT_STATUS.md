@@ -654,3 +654,10 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - GitHub Actions run [50289691865](https://github.com/maenish-ai/HF_Caller/actions/runs/50289691865), push event for that exact SHA, completed **success**. The `verify` job succeeded (including the workflow's assemble/unit-test/lint command and preview APK artifact upload); `android-instrumented` succeeded, including the `Run Android instrumented tests` step. Exact test count is not inferred. `attach-preview` was skipped by its main-only guard.
 - This validates the test commit, not the later documentation-only branch head. It is emulator CI evidence, not two-physical-device acceptance. No live OAuth/Drive, production service, or independent audit is claimed.
 - Next: continue source-backed backup/restore and security regressions; physical two-device and approved Drive acceptance remain external gates.
+
+
+## Replay-witness capacity fail-closed regression — 2026-12-18
+- Added Android instrumentation test `expiryStopsWithoutDeletingWhenReplayWitnessCapacityIsFull` in `app/src/androidTest/java/com/hfcaller/GroupDeliveryTest.kt`.
+- The test fills the 10,000-row replay-witness capacity, invokes the bounded expiry worker for a due incoming message, and asserts the worker returns zero while preserving the original message and its expiry metadata. This verifies the policy that expiry must stop rather than delete content when durable replay protection cannot be recorded.
+- Source commit: `8b0c60cbd7e15947c3dae139df48ea31d5a67272`. Test execution is pending; no Gradle, emulator or physical-device pass is claimed. Push-triggered CI must be inspected for this exact source commit.
+- No runtime code, schema, archive format, HFC1, mTLS, identity or API compatibility changed. Next: inspect exact-commit Android CI, fix any verified failures, then continue HFGA/HFLA transactional restore verification. Live Drive OAuth/appData and two-physical-device acceptance remain external pending gates.
