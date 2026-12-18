@@ -86,6 +86,7 @@ class GroupArchiveStoreTest {
     }
 
     @Test fun archiveRowsRequireTheOriginalDeviceKey(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
         val local="c".repeat(64)
         val name="archive-device-key-"+UUID.randomUUID()
         val cipher=LocalRecordCipher("groups:"+name+":"+local)
