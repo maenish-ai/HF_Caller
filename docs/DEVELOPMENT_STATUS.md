@@ -647,3 +647,10 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Source commit: `781872ba038dfaa5a4f8b061ac2edd4b1f40b56d`.
 - Execution: **not run**. No Gradle, Android instrumentation, CI, or physical-device pass is claimed. Push-triggered workflow lookup for this exact commit returned no run at checkpoint time. The test is authored only; validate on an exact branch-head Android CI run before marking tested.
 - No production Kotlin, database schema, archive format, HFC1, mTLS, identity, or API compatibility changes. Next: run the Android unit/lint/emulator suite on the current branch head, fix any verified failures, then continue remaining implementation and external acceptance gates.
+
+
+## Group expiry rollback instrumentation verified — 2026-12-18
+- Exact test-source commit: `781872ba038dfaa5a4f8b061ac2edd4b1f40b56d`, adding `expiryWitnessInsertFailureRollsBackMessageAndExpiryMetadata` in `app/src/androidTest/java/com/hfcaller/GroupDeliveryTest.kt`.
+- GitHub Actions run [50289691865](https://github.com/maenish-ai/HF_Caller/actions/runs/50289691865), push event for that exact SHA, completed **success**. The `verify` job succeeded (including the workflow's assemble/unit-test/lint command and preview APK artifact upload); `android-instrumented` succeeded, including the `Run Android instrumented tests` step. Exact test count is not inferred. `attach-preview` was skipped by its main-only guard.
+- This validates the test commit, not the later documentation-only branch head. It is emulator CI evidence, not two-physical-device acceptance. No live OAuth/Drive, production service, or independent audit is claimed.
+- Next: continue source-backed backup/restore and security regressions; physical two-device and approved Drive acceptance remain external gates.
