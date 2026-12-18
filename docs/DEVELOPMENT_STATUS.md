@@ -661,3 +661,11 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - The test fills the 10,000-row replay-witness capacity, invokes the bounded expiry worker for a due incoming message, and asserts the worker returns zero while preserving the original message and its expiry metadata. This verifies the policy that expiry must stop rather than delete content when durable replay protection cannot be recorded.
 - Source commit: `8b0c60cbd7e15947c3dae139df48ea31d5a67272`. Test execution is pending; no Gradle, emulator or physical-device pass is claimed. Push-triggered CI must be inspected for this exact source commit.
 - No runtime code, schema, archive format, HFC1, mTLS, identity or API compatibility changed. Next: inspect exact-commit Android CI, fix any verified failures, then continue HFGA/HFLA transactional restore verification. Live Drive OAuth/appData and two-physical-device acceptance remain external pending gates.
+
+
+## Replay-witness capacity regression verified — 2026-12-18
+- Exact branch head at review start: `f821ad7b2749246549bffe2223772bf95f623459`; `main`: `f04cb41e634381790a56974f804dcbd19e431db1`.
+- Source test commit `8b0c60cbd7e15947c3dae139df48ea31d5a67272`: `expiryStopsWithoutDeletingWhenReplayWitnessCapacityIsFull` in `app/src/androidTest/java/com/hfcaller/GroupDeliveryTest.kt`.
+- GitHub Actions run [50307829196](https://github.com/maenish-ai/HF_Caller/actions/runs/50307829196) matches that exact source SHA and concluded success. `verify` succeeded (assemble/unit/lint plus preview APK artifact); `android-instrumented` and its `Run Android instrumented tests` step succeeded on the API 35 emulator. Exact test count not inferred; `attach-preview` skipped by main-only guard.
+- This validates the test-source commit, not the later documentation head and not physical-device acceptance. No live Drive OAuth/appData, deployment, or independent audit is claimed.
+- Next: continue remaining source-backed restore/security implementation; preserve physical two-device and approved OAuth acceptance as blocked external gates.
