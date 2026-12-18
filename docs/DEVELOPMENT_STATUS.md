@@ -598,3 +598,9 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Exact Android run `50212556020` completed: `verify` succeeded (assembleDebug, unit tests, lint and preview APK artifact); `android-instrumented` failed before executing tests because `GroupArchiveStoreTest.archiveRowsRequireTheOriginalDeviceKey` referenced an undefined `context` at four lines.
 - Corrected the test by obtaining `InstrumentationRegistry.getInstrumentation().targetContext` within that test. Implementation commit: `50597e2d2662d38af22ec3b74b207e226ff81ea0`.
 - This is test-source-only; no runtime behavior, database schema, archive format, identity or API compatibility changed. The fix is not yet verified by a rerun. Next: rerun the Android preview workflow on this candidate and fix any further compile/test failures. Physical-device, live Drive/OAuth and production gates remain pending.
+
+## Android instrumentation recovery verified — 2026-12-18
+- Exact tested source commit: `50597e2d2662d38af22ec3b74b207e226ff81ea0` (GroupArchiveStoreTest targetContext initialization).
+- GitHub Actions run [50219547647](https://github.com/maenish-ai/HF_Caller/actions/runs/50219547647) completed with overall conclusion **success**. Both `verify` and `android-instrumented` jobs succeeded; `attach-preview` was correctly skipped because this was a development-branch push.
+- `verify` completed `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` and uploaded the preview APK artifact. Emulator job completed `:app:connectedDebugAndroidTest` successfully. This is emulator evidence only, not physical-phone acceptance.
+- Current docs checkpoint is being recorded on the canonical development branch. Next: continue remaining GOAL implementation, then consolidated exact-candidate review; Drive OAuth/appData signed-client round-trip and two-physical-device/two-network acceptance remain open. No main merge or production deployment.
