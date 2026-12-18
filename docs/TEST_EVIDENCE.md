@@ -336,3 +336,10 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Job `membership` completed successfully: pinned `cryptography==51.0.1` dependency installed, then `python -m unittest discover -s backend -p 'test_*.py' -v` ran **62 tests in 1.785s; OK**. Logs were fetched and inspected; all listed account, admin, device API/crypto, directory, identity, local-service, membership, strict JSON, session inventory/session, and verification tests passed.
 - This validates the offline Python backend policy suite only. It does not validate Android/Gradle/JUnit, app integration, live SMS/OAuth/Drive, deployment, or physical devices.
 - Workflow run: https://github.com/maenish-ai/HF_Caller/actions/runs/50186130541
+
+
+## Android candidate CI trigger — 2026-12-18
+- Updated `.github/workflows/preview.yml` push filter to include `codex/hf-caller-master-development` so the exact candidate can run the existing JDK 17 Android build, unit tests, lint and API 35 emulator instrumentation.
+- Workflow commit: `4fa7b295ec17bfc819ddee15a758dbee9c7a3487`.
+- Safety: `attach-preview` remains guarded by `github.ref == 'refs/heads/main'`; this development-branch workflow cannot attach an APK to the draft release.
+- At documentation checkpoint, the workflow result is not yet available/verified. No Android build, JUnit, lint or emulator pass is claimed. Recheck the exact workflow commit's push event before promoting any test status.
