@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">HF_Caller</string>
+    <string name="app_name" translatable="false">HF_Caller</string>
     <color name="icon_background">#102037</color>
     <string name="notification_active_call">مكالمة نشطة</string>
     <string name="notification_receiving">الاستقبال المباشر للمكالمات والرسائل يعمل</string>
