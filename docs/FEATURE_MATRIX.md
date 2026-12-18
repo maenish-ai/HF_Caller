@@ -131,3 +131,7 @@ Checkpoint 2026-12-18: Group archive Android instrumentation compilation exposed
 - Source commit: `781872ba038dfaa5a4f8b061ac2edd4b1f40b56d`.
 - Execution: **not run**. No Gradle, Android instrumentation, CI, or physical-device pass is claimed. Push-triggered workflow lookup for this exact commit returned no run at checkpoint time. The test is authored only; validate on an exact branch-head Android CI run before marking tested.
 - No production Kotlin, database schema, archive format, HFC1, mTLS, identity, or API compatibility changes. Next: run the Android unit/lint/emulator suite on the current branch head, fix any verified failures, then continue remaining implementation and external acceptance gates.
+
+
+## Group expiry rollback regression — verified 2026-12-18
+- The transactional rollback instrumentation regression `expiryWitnessInsertFailureRollsBackMessageAndExpiryMetadata` (source commit `781872ba038dfaa5a4f8b061ac2edd4b1f40b56d`) passed the GitHub Android workflow's `android-instrumented` job in run [50289691865](https://github.com/maenish-ai/HF_Caller/actions/runs/50289691865); the `verify` job also passed. This is API 35 emulator evidence only. Physical two-device expiry/restore acceptance remains Pending; no live Drive or independent security audit status is promoted.
