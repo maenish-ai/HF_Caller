@@ -418,3 +418,9 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 ## Group expiry replay-witness capacity regression — 2026-12-18
 - Source commit `8b0c60cbd7e15947c3dae139df48ea31d5a67272` adds `expiryStopsWithoutDeletingWhenReplayWitnessCapacityIsFull` to `GroupDeliveryTest.kt`.
 - The regression fills `GroupRetentionPolicy.MAX_EXPIRED_ROWS` and checks `expireDue` returns zero while preserving the original body and expiry deadline. This is a test-source addition only. No test execution or pass is claimed yet; await the push-triggered workflow for this exact commit.
+
+
+## Replay-witness capacity regression — verified 2026-12-18
+- Exact test SHA: `8b0c60cbd7e15947c3dae139df48ea31d5a67272`; test: `expiryStopsWithoutDeletingWhenReplayWitnessCapacityIsFull`.
+- Run [50307829196](https://github.com/maenish-ai/HF_Caller/actions/runs/50307829196), push event on the exact SHA, conclusion **success**. `verify` succeeded (workflow build/unit/lint command and preview APK artifact upload); `android-instrumented` succeeded, including `Run Android instrumented tests` on API 35 emulator. `attach-preview` skipped as intended on the development branch. Exact instrumentation count is not inferred.
+- No physical-phone, live Drive OAuth/appData, production deployment, or independent security-audit result is claimed.
