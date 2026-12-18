@@ -103,3 +103,9 @@ Checkpoint 2026-12-18: Group archive Android instrumentation compilation exposed
 - Backend automation: run 50186130541 passed 62 Python policy tests on `4ef92742411ac1adeb100ca32a9630ed8cfda8ee`; no Android integration implication.
 - Drive source hardening readback confirmed; JUnit tests exist but no Drive OAuth or live appData round-trip. Signed-client acceptance remains Pending.
 - Current-head comprehensive checks, remaining group-expiry implementation, physical acceptance, independent review and final merge remain Pending. No status promoted solely from source inspection.
+
+
+## Group expiry memory hygiene — 2026-12-18
+- `GroupStore.expireDue` now clears the temporary encrypted-body BLOB copy and protected replay-witness ciphertext as well as plaintext/digest scratch buffers, using nested `finally` blocks so failure paths are covered.
+- Existing group expiry semantics, tombstone format, database schema, message identity and delivery behavior are unchanged. Implementation commit: `f10ed736a96b9a84c588ba80f0826ce8e6ad7c3b`.
+- Runtime verification remains Pending; no test result is promoted. Exact-head Android CI is the next validation step.
