@@ -140,3 +140,8 @@ Checkpoint 2026-12-18: Group archive Android instrumentation compilation exposed
 ## Group expiry replay-witness capacity — 2026-12-18
 - Added instrumentation regression `expiryStopsWithoutDeletingWhenReplayWitnessCapacityIsFull` at source commit `8b0c60cbd7e15947c3dae139df48ea31d5a67272`. It seeds the 10,000-witness cap and asserts expiry fails closed without removing the due message or its deadline.
 - Authored only at this checkpoint; exact-commit Android CI result pending. No feature status is promoted to Tested/Verified until the test actually executes.
+
+
+## Group retention expiry — replay-witness capacity regression
+- Status: **Tested on API 35 emulator CI** for source commit `8b0c60cbd7e15947c3dae139df48ea31d5a67272`, run [50307829196](https://github.com/maenish-ai/HF_Caller/actions/runs/50307829196). The fail-closed test passed as part of the successful `android-instrumented` job.
+- Physical-device acceptance remains Pending; this does not establish cross-device behavior or external service acceptance.
