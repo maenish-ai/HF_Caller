@@ -374,3 +374,8 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Backend run [50186130541](https://github.com/maenish-ai/HF_Caller/actions/runs/50186130541), tested workflow SHA `4ef92742411ac1adeb100ca32a9630ed8cfda8ee`, completed success; 62 Python backend unittest cases passed in 1.785s. This does not validate Android integration or live services.
 - Current head status API returned `pending` with zero status contexts; no workflow run exists for `a38c5fa` at review time. No tests executed during this review.
 - Drive implementation/test source was inspected but not executed here; no OAuth credential, live Drive call, physical phone, or external security audit used.
+
+
+## Group expiry temporary-buffer cleanup — 2026-12-18
+- Source change `f10ed736a96b9a84c588ba80f0826ce8e6ad7c3b` adds `finally` cleanup for the encrypted body BLOB copy and protected tombstone ciphertext created during `GroupStore.expireDue`; existing cleartext and digest cleanup is retained.
+- Tests executed for this change: **none**. This is source-level hardening only; Gradle, JUnit, lint, instrumentation and physical-device results are not claimed. Trigger exact-head CI and record its actual outcome.
