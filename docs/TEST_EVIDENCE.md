@@ -413,3 +413,8 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Job `android-instrumented`: **success**; step `Run Android instrumented tests`: **success**. Exact instrumentation test count was not captured and is not inferred.
 - Job `attach-preview`: skipped by the main-only guard, as intended for the development branch.
 - Scope: API 35 emulator/CI only. This is not physical-device acceptance, Drive OAuth/appData validation, deployment evidence or an independent security audit. The later docs-only commits are not represented as tested by this run.
+
+
+## Group expiry replay-witness capacity regression — 2026-12-18
+- Source commit `8b0c60cbd7e15947c3dae139df48ea31d5a67272` adds `expiryStopsWithoutDeletingWhenReplayWitnessCapacityIsFull` to `GroupDeliveryTest.kt`.
+- The regression fills `GroupRetentionPolicy.MAX_EXPIRED_ROWS` and checks `expireDue` returns zero while preserving the original body and expiry deadline. This is a test-source addition only. No test execution or pass is claimed yet; await the push-triggered workflow for this exact commit.
