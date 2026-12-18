@@ -639,3 +639,11 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - This run validates the group-expiry temporary-buffer cleanup implementation at `f10ed73`; it is not a test run on the documentation head `90cc8f2`. No exact instrumentation test count is inferred. Physical-device acceptance, live Google Drive OAuth/appData, independent security audit and production deployment remain unverified/unauthorized.
 - Source reviewed: `GroupStore.expireDue` now clears the copied encrypted body in an outer finally, decrypted cleartext and SHA-256 digest in nested finally blocks, and the protected tombstone digest after insertion. The existing Android instrumentation suite currently has no clearly isolated regression that directly asserts this memory-clearing behavior; do not represent source review as a dedicated memory-zeroization test.
 - Next implementation task: add a focused, executable retention/expiry regression around the bounded deletion path and transactional rollback, then run the Android workflow on the resulting exact commit. Continue broader security review after that. No main merge or release.
+
+
+## Group expiry transactional rollback regression — 2026-12-18
+- Added Android instrumentation regression `expiryWitnessInsertFailureRollsBackMessageAndExpiryMetadata` in `app/src/androidTest/java/com/hfcaller/GroupDeliveryTest.kt`.
+- The test injects a SQLite `BEFORE INSERT` abort for the protected replay-witness row, verifies the expiry transaction leaves the original encrypted message and expiry metadata intact with no witness, then removes the trigger and verifies a subsequent expiry succeeds and records exactly one witness.
+- Source commit: `781872ba038dfaa5a4f8b061ac2edd4b1f40b56d`.
+- Execution: **not run**. No Gradle, Android instrumentation, CI, or physical-device pass is claimed. Push-triggered workflow lookup for this exact commit returned no run at checkpoint time. The test is authored only; validate on an exact branch-head Android CI run before marking tested.
+- No production Kotlin, database schema, archive format, HFC1, mTLS, identity, or API compatibility changes. Next: run the Android unit/lint/emulator suite on the current branch head, fix any verified failures, then continue remaining implementation and external acceptance gates.
