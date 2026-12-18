@@ -430,3 +430,11 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Added negative fixtures in `DriveBackupTargetTest.onlyExpectedHttpsUploadEndpoint` for non-default port, encoded parameter-name/delimiter tricks, empty trailing parameter, encoded slash/underscore in upload ID, extra `=`, and dot-segment path.
 - Commit: `c11c1259a607741ecdb3a036f84a2f7d60feaa2c`.
 - Execution: **not run at checkpoint**. No JUnit, Gradle, lint, emulator, or live OAuth/Drive pass is claimed. Await push-triggered CI for this exact source commit.
+
+
+## Drive resumable URL adversarial regression — exact CI result (2026-12-18)
+- Tested source commit: `c11c1259a607741ecdb3a036f84a2f7d60feaa2c`; workflow [50331494969](https://github.com/maenish-ai/HF_Caller/actions/runs/50331494969), push event, exact head SHA, conclusion **success**.
+- `verify`: success, including assembleDebug, testDebugUnitTest, lintDebug and preview APK artifact upload.
+- `android-instrumented`: success; `Run Android instrumented tests` step success on API 35 emulator.
+- `attach-preview`: skipped by the development-branch guard. Exact test count is not inferred.
+- No live Google OAuth/Drive appData, two-physical-device acceptance, deployment, or independent audit is evidenced by this run.
