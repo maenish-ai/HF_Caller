@@ -95,3 +95,11 @@ Checkpoint 2026-12-18: Group archive Android instrumentation compilation exposed
 ## Android CI recovery — 2026-12-18
 - Group archive original-device-key instrumentation source fix (`50597e2d2662d38af22ec3b74b207e226ff81ea0`) verified by [Android CI run 50219547647](https://github.com/maenish-ai/HF_Caller/actions/runs/50219547647): assembleDebug, unit tests, lint and API 35 emulator instrumentation all succeeded; preview APK artifact uploaded.
 - Scope of evidence: automated emulator/CI only. Physical device-key migration/restore acceptance remains Pending. Google Drive OAuth and `drive.appdata` signed-client round-trip remains Pending; no live credentials/service used.
+
+
+## Exact-state review — 2026-12-18
+- Live development head at review: `a38c5faf6de648fcc186d79d4b81b7d1979bc0fc`; main `f04cb41e634381790a56974f804dcbd19e431db1` (405 ahead / 0 behind).
+- Android automation: run 50219547647 succeeded on `50597e2d2662d38af22ec3b74b207e226ff81ea0` for assemble/unit/lint/API 35 emulator instrumentation and preview artifact. Emulator only; physical acceptance remains Pending.
+- Backend automation: run 50186130541 passed 62 Python policy tests on `4ef92742411ac1adeb100ca32a9630ed8cfda8ee`; no Android integration implication.
+- Drive source hardening readback confirmed; JUnit tests exist but no Drive OAuth or live appData round-trip. Signed-client acceptance remains Pending.
+- Current-head comprehensive checks, remaining group-expiry implementation, physical acceptance, independent review and final merge remain Pending. No status promoted solely from source inspection.
