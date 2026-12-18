@@ -135,3 +135,8 @@ Checkpoint 2026-12-18: Group archive Android instrumentation compilation exposed
 
 ## Group expiry rollback regression — verified 2026-12-18
 - The transactional rollback instrumentation regression `expiryWitnessInsertFailureRollsBackMessageAndExpiryMetadata` (source commit `781872ba038dfaa5a4f8b061ac2edd4b1f40b56d`) passed the GitHub Android workflow's `android-instrumented` job in run [50289691865](https://github.com/maenish-ai/HF_Caller/actions/runs/50289691865); the `verify` job also passed. This is API 35 emulator evidence only. Physical two-device expiry/restore acceptance remains Pending; no live Drive or independent security audit status is promoted.
+
+
+## Group expiry replay-witness capacity — 2026-12-18
+- Added instrumentation regression `expiryStopsWithoutDeletingWhenReplayWitnessCapacityIsFull` at source commit `8b0c60cbd7e15947c3dae139df48ea31d5a67272`. It seeds the 10,000-witness cap and asserts expiry fails closed without removing the due message or its deadline.
+- Authored only at this checkpoint; exact-commit Android CI result pending. No feature status is promoted to Tested/Verified until the test actually executes.
