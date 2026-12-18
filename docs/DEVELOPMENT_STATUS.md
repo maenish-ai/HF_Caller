@@ -614,3 +614,11 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - No tests were executed in this review. Current-head commit status is pending with zero status contexts; the latest Android/backend workflows are tied to earlier source/workflow commits, not `a38c5fa`.
 - Remaining mandatory gates: full current-candidate consolidated CI; complete group-expiry/remaining feature work; live OAuth signed-client and Drive appData round-trip (requires approved credentials); two physical Android devices on same and separate networks; independent security review; final single merge and post-merge verification. These external gates are not marked passed.
 - Next checkpoint: continue highest-priority incomplete implementation on this branch, beginning with remaining group-expiry requirements and testable local policy; do not merge until all mandatory implementation and pre-merge safety gates are evidenced.
+
+
+## Group expiry sensitive-buffer cleanup — 2026-12-18
+- Re-read exact branch/main refs before editing: development `af5815996d3db8f7a05f14091946fbafedcf1844`, main `f04cb41e634381790a56974f804dcbd19e431db1` (408 ahead / 0 behind at start).
+- Reviewed `GroupStore.expireDue`: local expiry already stores a protected replay witness before deleting the original row, and only expires acknowledged outgoing messages. Hardened temporary-memory cleanup: encrypted SQLite BLOB copies, plaintext opened body, SHA-256 scratch and protected tombstone ciphertext are now all cleared in nested `finally` blocks, including insertion failure paths.
+- Implementation commit: `f10ed736a96b9a84c588ba80f0826ce8e6ad7c3b`; changed file: `app/src/main/java/com/hfcaller/GroupStore.kt`.
+- Tests: **not run in this checkpoint**. No Gradle/JUnit/Android/CI pass is claimed. Next: run exact-head Android unit/lint/instrumentation CI, inspect failures, then continue archive restore/Drive boundaries. Physical-device and live OAuth acceptance remain blocked on actual devices/approved credentials.
+- Resume head before documentation commits: `f10ed736a96b9a84c588ba80f0826ce8e6ad7c3b`.
