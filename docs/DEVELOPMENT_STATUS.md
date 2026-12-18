@@ -692,3 +692,5 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Source commit: `0a39a21f18c395bdebfddc994d619d600d4b47c0`.
 - Tests have not yet run in this checkpoint. Await exact-commit Android CI; no unit, lint, emulator or live OAuth result is claimed. This is local URL/identifier policy coverage only.
 - Next: inspect exact-head CI; then continue archive restore compatibility/security coverage. Live Drive OAuth/appData, two physical phones and independent security review remain pending.
+
+- Exact-source push workflow [50353268523](https://github.com/maenish-ai/HF_Caller/actions/runs/50353268523) was created for `0a39a21f18c395bdebfddc994d619d600d4b47c0`; last observed state: `verify` in progress during Android SDK setup. No test result is claimed until completion.
