@@ -84,3 +84,8 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 
 ## CI correction — 2026-12-18
 - Android preview build: **Blocked by resource compilation** on run `50196223475`; AAPT rejected the English `group_retention_note` resource in `values-en/strings.xml` (invalid unicode escape). Fixed the offending apostrophe wording in commit `c1c3700ed1e6636d2ef7a1b52c6ce464abcafa1d`. Re-run required; status remains pending until the corrected candidate completes build, unit tests, lint and emulator instrumentation.
+
+
+## Android build/lint gate — 2026-12-18
+- `assembleDebug` and `testDebugUnitTest` passed in run 50203618482 after the AAPT resource correction; `lintDebug` exposed one missing English translation for the invariant app identifier. Corrected with `translatable="false"` in base `values/strings.xml` (commit `ad1f4723cd470230aca8b7728e98f90f7ee9a1ac`).
+- Status: implementation corrected; exact-head lint/CI verification pending. Instrumentation was skipped in the failed run; physical acceptance remains blocked/unverified.
