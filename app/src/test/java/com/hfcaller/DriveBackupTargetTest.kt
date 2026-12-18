@@ -29,7 +29,15 @@ class DriveBackupTargetTest {
             good+"&upload_id=second",
             good.replace("uploadType=resumable","uploadType=media"),
             good.replace("upload_id=abc_123-xy","upload_id=bad%2Fid"),
-            good.replace("upload_id=abc_123-xy","upload_id=")
+            good.replace("upload_id=abc_123-xy","upload_id="),
+            good.replace("www.googleapis.com","www.googleapis.com:444"),
+            good.replace("uploadType=resumable","%75ploadType=resumable"),
+            good.replace("uploadType=resumable","uploadType=resumable%26upload_id=attacker"),
+            good.replace("&upload_id=abc_123-xy","&upload_id=abc_123-xy&"),
+            good.replace("upload_id=abc_123-xy","upload_id=abc%2F123"),
+            good.replace("upload_id=abc_123-xy","upload_id=abc%5F123"),
+            good.replace("upload_id=abc_123-xy","upload_id=abc_123-xy=extra"),
+            good.replace("/upload/drive/v3/files","/upload/drive/v3/files/../files")
         )){
             assertTrue("Accepted unsafe resumable URL: $bad",
                 runCatching{DriveLocationPolicy.uploadPath(bad)}.isFailure)
