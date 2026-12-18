@@ -684,3 +684,11 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Android workflow [50331494969](https://github.com/maenish-ai/HF_Caller/actions/runs/50331494969) was triggered by push for this exact SHA and concluded **success**. `verify` succeeded, including `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` and preview APK artifact upload. `android-instrumented` also succeeded; `attach-preview` was skipped by its main-only branch guard.
 - This establishes automated Android build/unit/lint/emulator workflow success for the tested source SHA; no live Google Drive OAuth/appData request, physical-device acceptance, or independent security audit is claimed. No exact test count is inferred.
 - Next: continue transactional HFGA/HFLA restore and compatibility review, then consolidated candidate checks. Keep external OAuth and two-physical-device acceptance blocked until actually performed.
+
+
+## Drive upload boundary positive/negative coverage — 2026-12-18
+- Added `acceptsOnlyCanonicalGoogleUploadVariants` to `app/src/test/java/com/hfcaller/DriveBackupTargetTest.kt`.
+- Covers the accepted explicit HTTPS default port and reordered Google resumable-upload query parameters, plus valid/invalid Drive file-ID syntax and the 512-character boundary.
+- Source commit: `0a39a21f18c395bdebfddc994d619d600d4b47c0`.
+- Tests have not yet run in this checkpoint. Await exact-commit Android CI; no unit, lint, emulator or live OAuth result is claimed. This is local URL/identifier policy coverage only.
+- Next: inspect exact-head CI; then continue archive restore compatibility/security coverage. Live Drive OAuth/appData, two physical phones and independent security review remain pending.
