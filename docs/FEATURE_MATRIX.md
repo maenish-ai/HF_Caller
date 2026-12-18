@@ -156,3 +156,9 @@ Checkpoint 2026-12-18: Group archive Android instrumentation compilation exposed
 ## Drive resumable URL adversarial regression — CI verified (2026-12-18)
 - Test source SHA: `c11c1259a607741ecdb3a036f84a2f7d60feaa2c`; run [50331494969](https://github.com/maenish-ai/HF_Caller/actions/runs/50331494969) for that exact push SHA succeeded.
 - Verify (assemble/unit/lint and preview APK artifact) and API 35 Android instrumentation jobs succeeded. This does not validate live OAuth/Drive appData or physical devices. Those acceptance gates remain Pending.
+
+
+## Drive URL and identifier policy regression — 2026-12-18
+- Added positive coverage for HTTPS default-port Google resumable URLs and query-parameter reordering, and boundary coverage for Drive file IDs (1..512 permitted characters from the fixed safe alphabet).
+- Test source commit: `0a39a21f18c395bdebfddc994d619d600d4b47c0`.
+- Status: Implemented; execution Pending until exact-commit CI. No live OAuth/appData acceptance implied.
