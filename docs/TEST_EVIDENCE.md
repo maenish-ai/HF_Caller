@@ -359,3 +359,10 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Android workflow run [50212556020](https://github.com/maenish-ai/HF_Caller/actions/runs/50212556020): `verify` job succeeded, including assembleDebug, unit tests and lint, and preview APK artifact upload. `android-instrumented` failed during `:app:compileDebugAndroidTestKotlin` before test execution because `GroupArchiveStoreTest.kt` used an undefined `context` in `archiveRowsRequireTheOriginalDeviceKey` (four unresolved references).
 - Fixed by initializing the test-local target context from `InstrumentationRegistry`; source commit `50597e2d2662d38af22ec3b74b207e226ff81ea0`.
 - No instrumentation assertion ran in the failed job. The correction has not yet been rerun; no emulator pass is claimed. Physical acceptance remains unperformed.
+
+## Android instrumentation recovery — 2026-12-18
+- Tested commit: `50597e2d2662d38af22ec3b74b207e226ff81ea0`.
+- GitHub Actions [Run 50219547647](https://github.com/maenish-ai/HF_Caller/actions/runs/50219547647) completed with conclusion **success**.
+- `verify` job: JDK 17 and Android SDK setup succeeded; `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` succeeded; preview APK artifact upload succeeded.
+- `android-instrumented` job: API 35 emulator setup and `:app:connectedDebugAndroidTest` step succeeded. Exact test count was not captured in the job summary and is not inferred.
+- `attach-preview` was skipped as intended on the development branch. This run does not establish physical-phone acceptance, Drive OAuth/provider acceptance, live service deployment, or production readiness.
