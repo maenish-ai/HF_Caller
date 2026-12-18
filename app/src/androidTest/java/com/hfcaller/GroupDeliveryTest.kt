@@ -416,4 +416,47 @@ class GroupDeliveryTest {
         }
     }
 
+
+    @Test fun expiryStopsWithoutDeletingWhenReplayWitnessCapacityIsFull() {
+        val name = "group-expiry-witness-cap-" + UUID.randomUUID()
+        try {
+            val envelope = sign(1)
+            val verified = GroupRosterCodec.verify(envelope, pin)
+            val messageId = UUID.randomUUID().toString()
+            val packet = GroupTextPacket(id, 1, pin, first, messageId, "must remain while witness store is full")
+            GroupStore(context, first, { it == pin || it == second }, name).use { store ->
+                store.offer(envelope, pin)
+                store.accept(store.get(id)!!.verified)
+                store.setExpiryDays(id, 1)
+                assertTrue(store.receiveText(id, GroupPacketCodec.encode(packet, verified, pin), pin))
+                val deadline = store.textExpiry(id, pin, messageId)!!.expiresAt
+
+                val db = store.writableDatabase
+                db.beginTransaction()
+                try {
+                    repeat(GroupRetentionPolicy.MAX_EXPIRED_ROWS) { index ->
+                        db.execSQL(
+                            """INSERT INTO group_text_deleted(group_id,sender,message_id,revision,digest,deleted)
+                               VALUES(?,?,?,?,?,?)""",
+                            arrayOf(UUID.randomUUID().toString(), first, UUID.randomUUID().toString(),
+                                1, byteArrayOf(1), index.toLong())
+                        )
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+
+                assertEquals(0, store.expireDue(deadline))
+                assertEquals("must remain while witness store is full", store.history(id).single().body)
+                assertEquals(deadline, store.textExpiry(id, pin, messageId)!!.expiresAt)
+                assertEquals(GroupRetentionPolicy.MAX_EXPIRED_ROWS, db.rawQuery(
+                    "SELECT count(*) FROM group_text_deleted", null
+                ).use { assertTrue(it.moveToFirst()); it.getInt(0) })
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
 }
