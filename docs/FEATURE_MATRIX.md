@@ -80,3 +80,7 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Android preview workflow push trigger now includes the canonical development branch. It executes the existing JDK 17 assembleDebug, testDebugUnitTest, lintDebug and API 35 emulator instrumentation jobs on candidate pushes.
 - The release-attachment job remains restricted to pushes on main; development-branch runs cannot update the draft release.
 - Implementation commit: `4fa7b295ec17bfc819ddee15a758dbee9c7a3487`. Workflow run outcome not yet verified; Android validation remains Pending.
+
+
+## CI correction — 2026-12-18
+- Android preview build: **Blocked by resource compilation** on run `50196223475`; AAPT rejected the English `group_retention_note` resource in `values-en/strings.xml` (invalid unicode escape). Fixed the offending apostrophe wording in commit `c1c3700ed1e6636d2ef7a1b52c6ce464abcafa1d`. Re-run required; status remains pending until the corrected candidate completes build, unit tests, lint and emulator instrumentation.
