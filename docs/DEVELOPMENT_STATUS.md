@@ -571,3 +571,11 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Job `membership` completed successfully: pinned `cryptography==51.0.1` dependency installed, then `python -m unittest discover -s backend -p 'test_*.py' -v` ran **62 tests in 1.785s; OK**. Logs were fetched and inspected; all listed account, admin, device API/crypto, directory, identity, local-service, membership, strict JSON, session inventory/session, and verification tests passed.
 - This validates the offline Python backend policy suite only. It does not validate Android/Gradle/JUnit, app integration, live SMS/OAuth/Drive, deployment, or physical devices.
 - Workflow run: https://github.com/maenish-ai/HF_Caller/actions/runs/50186130541
+
+
+## Android verification on canonical development branch — 2026-12-18
+- Updated `.github/workflows/preview.yml` push trigger to include `codex/hf-caller-master-development`, retaining main and pull-request triggers. Existing `attach-preview` job remains guarded to run only for a push to `refs/heads/main`; development pushes can build/test and upload a short-lived Actions artifact but cannot attach or publish a release asset.
+- Workflow commit: `4fa7b295ec17bfc819ddee15a758dbee9c7a3487`.
+- Purpose: make the GOAL-required JDK 17/Android SDK assemble, unit-test, lint and emulator-instrumentation pipeline executable against the canonical candidate without an intermediate PR or main merge.
+- Exact-head Android run result is pending at this checkpoint; no Gradle/JUnit/lint/instrumentation pass is claimed yet. Backend CI success remains limited to the previously recorded 62 Python tests.
+- Next: inspect the push run for this workflow commit; diagnose/fix any reproducible failures, then continue exact-source HFGA transactional restore and Drive appData boundary review. Physical two-device acceptance and owner-controlled live OAuth/Drive remain separate gates.
