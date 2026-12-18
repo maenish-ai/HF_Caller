@@ -145,3 +145,9 @@ Checkpoint 2026-12-18: Group archive Android instrumentation compilation exposed
 ## Group retention expiry — replay-witness capacity regression
 - Status: **Tested on API 35 emulator CI** for source commit `8b0c60cbd7e15947c3dae139df48ea31d5a67272`, run [50307829196](https://github.com/maenish-ai/HF_Caller/actions/runs/50307829196). The fail-closed test passed as part of the successful `android-instrumented` job.
 - Physical-device acceptance remains Pending; this does not establish cross-device behavior or external service acceptance.
+
+
+### Drive resumable upload URL validation — additional regression coverage (2026-12-18)
+- Added adversarial negative fixtures for authority port, encoded query key, encoded query delimiter, empty trailing parameter, encoded upload-ID characters, extra equals, and dot-segment path.
+- Test source commit: `c11c1259a607741ecdb3a036f84a2f7d60feaa2c`.
+- Status: Implemented in test source; execution pending exact-head CI. No live Google Drive/OAuth validation claimed.
