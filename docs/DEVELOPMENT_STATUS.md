@@ -677,3 +677,10 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Execution: not yet run. No Gradle/JUnit/CI result is claimed. This is test-source coverage pending exact-head Android CI.
 - Runtime implementation, Drive appData scope, archive formats, OAuth handling, HFC1, mTLS and identity are unchanged. No OAuth token or live Drive request used.
 - Next: verify exact-head CI; continue backup restore/idempotency review and retain physical-device/Google OAuth acceptance as blocked until performed.
+
+
+## Drive resumable URL regression CI result — 2026-12-18
+- Exact source/test commit: `c11c1259a607741ecdb3a036f84a2f7d60feaa2c`, adding adversarial URL rejection cases in `app/src/test/java/com/hfcaller/DriveBackupTargetTest.kt`.
+- Android workflow [50331494969](https://github.com/maenish-ai/HF_Caller/actions/runs/50331494969) was triggered by push for this exact SHA and concluded **success**. `verify` succeeded, including `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` and preview APK artifact upload. `android-instrumented` also succeeded; `attach-preview` was skipped by its main-only branch guard.
+- This establishes automated Android build/unit/lint/emulator workflow success for the tested source SHA; no live Google Drive OAuth/appData request, physical-device acceptance, or independent security audit is claimed. No exact test count is inferred.
+- Next: continue transactional HFGA/HFLA restore and compatibility review, then consolidated candidate checks. Keep external OAuth and two-physical-device acceptance blocked until actually performed.
