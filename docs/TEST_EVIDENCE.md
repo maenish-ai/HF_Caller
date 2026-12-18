@@ -404,3 +404,12 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Source commit: `781872ba038dfaa5a4f8b061ac2edd4b1f40b56d`.
 - Execution: **not run**. No Gradle, Android instrumentation, CI, or physical-device pass is claimed. Push-triggered workflow lookup for this exact commit returned no run at checkpoint time. The test is authored only; validate on an exact branch-head Android CI run before marking tested.
 - No production Kotlin, database schema, archive format, HFC1, mTLS, identity, or API compatibility changes. Next: run the Android unit/lint/emulator suite on the current branch head, fix any verified failures, then continue remaining implementation and external acceptance gates.
+
+
+## Group expiry rollback Android instrumentation result — 2026-12-18
+- Tested SHA: `781872ba038dfaa5a4f8b061ac2edd4b1f40b56d`; regression: `expiryWitnessInsertFailureRollsBackMessageAndExpiryMetadata` in `app/src/androidTest/java/com/hfcaller/GroupDeliveryTest.kt`.
+- Run [50289691865](https://github.com/maenish-ai/HF_Caller/actions/runs/50289691865), event `push`, head SHA exactly matches the test commit, conclusion **success**.
+- Job `verify`: **success**, including `Build and verify` (workflow command `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug`) and preview APK artifact upload.
+- Job `android-instrumented`: **success**; step `Run Android instrumented tests`: **success**. Exact instrumentation test count was not captured and is not inferred.
+- Job `attach-preview`: skipped by the main-only guard, as intended for the development branch.
+- Scope: API 35 emulator/CI only. This is not physical-device acceptance, Drive OAuth/appData validation, deployment evidence or an independent security audit. The later docs-only commits are not represented as tested by this run.
