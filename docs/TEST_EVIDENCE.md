@@ -387,3 +387,12 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - `android-instrumented` compiled the app and instrumentation APK, booted the API 35 emulator, then failed before test execution because Maven Central returned HTTP 429 while Gradle resolved `org.jetbrains.kotlinx:kotlinx-coroutines-core:1.6.4` for the Android device provider. This is dependency infrastructure throttling, not a test assertion failure; no instrumentation pass is claimed.
 - Requested a retry of the failed job only. GitHub accepted the retry; the run returned to queued state. Await its actual result before promoting emulator verification.
 - No source changes or local tests in this checkpoint. Physical-device acceptance, live Drive OAuth/appData, and independent security review remain unverified. Next: inspect retry logs/results, then continue the highest-priority uncompleted implementation item.
+
+
+## Android retry result — 2026-12-18 13:50 +0300
+- Rechecked run [50260995058](https://github.com/maenish-ai/HF_Caller/actions/runs/50260995058) via GitHub Actions API. Latest attempt: **2**; overall conclusion: **success**.
+- Job `verify`: success. Steps `Build and verify` and `Upload preview APK artifact`: success.
+- Job `android-instrumented`: success. Emulator setup and `Run Android instrumented tests`: success. Exact test count was not captured; none is inferred.
+- Job `attach-preview`: skipped, as required for development branch.
+- Tested implementation SHA: `f10ed736a96b9a84c588ba80f0826ce8e6ad7c3b`. This is not evidence for later documentation commits or physical devices. The prior attempt's Maven Central HTTP 429 was transient and cleared on retry.
+- No live OAuth/Drive, two-physical-device, production service, or independent security-audit result is claimed. Next: author focused group-retention expiry/rollback instrumentation coverage and execute it on an exact new head.
