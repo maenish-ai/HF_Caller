@@ -353,3 +353,9 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 ## Android CI lint failure and correction — 2026-12-18
 - Run [50203618482](https://github.com/maenish-ai/HF_Caller/actions/runs/50203618482), head `c1c3700ed1e6636d2ef7a1b52c6ce464abcafa1d`: JDK 17/SDK setup succeeded; `:app:assembleDebug` and `:app:testDebugUnitTest` completed successfully. `:app:lintDebug` failed with exactly one error: `MissingTranslation` for `app_name` in `values/strings.xml`; 23 warnings were reported. Instrumentation and artifact steps were skipped. Overall workflow conclusion: failure.
 - Correction commit `ad1f4723cd470230aca8b7728e98f90f7ee9a1ac` marks the constant product identifier `HF_Caller` as `translatable="false"`. This is a resource metadata correction, not a translation or runtime behavior change. No result for the correction is claimed until a new exact-head workflow completes.
+
+
+## Group archive instrumentation compile failure and correction — 2026-12-18
+- Android workflow run [50212556020](https://github.com/maenish-ai/HF_Caller/actions/runs/50212556020): `verify` job succeeded, including assembleDebug, unit tests and lint, and preview APK artifact upload. `android-instrumented` failed during `:app:compileDebugAndroidTestKotlin` before test execution because `GroupArchiveStoreTest.kt` used an undefined `context` in `archiveRowsRequireTheOriginalDeviceKey` (four unresolved references).
+- Fixed by initializing the test-local target context from `InstrumentationRegistry`; source commit `50597e2d2662d38af22ec3b74b207e226ff81ea0`.
+- No instrumentation assertion ran in the failed job. The correction has not yet been rerun; no emulator pass is claimed. Physical acceptance remains unperformed.
