@@ -89,3 +89,5 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 ## Android build/lint gate — 2026-12-18
 - `assembleDebug` and `testDebugUnitTest` passed in run 50203618482 after the AAPT resource correction; `lintDebug` exposed one missing English translation for the invariant app identifier. Corrected with `translatable="false"` in base `values/strings.xml` (commit `ad1f4723cd470230aca8b7728e98f90f7ee9a1ac`).
 - Status: implementation corrected; exact-head lint/CI verification pending. Instrumentation was skipped in the failed run; physical acceptance remains blocked/unverified.
+
+Checkpoint 2026-12-18: Group archive Android instrumentation compilation exposed an undefined local `context` in the original-device-key test. Added targetContext initialization in that test (`50597e2d2662d38af22ec3b74b207e226ff81ea0`). Test rerun pending; group archive runtime verification remains Pending, not Passed.
