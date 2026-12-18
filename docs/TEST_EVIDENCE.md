@@ -424,3 +424,9 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Exact test SHA: `8b0c60cbd7e15947c3dae139df48ea31d5a67272`; test: `expiryStopsWithoutDeletingWhenReplayWitnessCapacityIsFull`.
 - Run [50307829196](https://github.com/maenish-ai/HF_Caller/actions/runs/50307829196), push event on the exact SHA, conclusion **success**. `verify` succeeded (workflow build/unit/lint command and preview APK artifact upload); `android-instrumented` succeeded, including `Run Android instrumented tests` on API 35 emulator. `attach-preview` skipped as intended on the development branch. Exact instrumentation count is not inferred.
 - No physical-phone, live Drive OAuth/appData, production deployment, or independent security-audit result is claimed.
+
+
+## Drive resumable URL adversarial cases — 2026-12-18
+- Added negative fixtures in `DriveBackupTargetTest.onlyExpectedHttpsUploadEndpoint` for non-default port, encoded parameter-name/delimiter tricks, empty trailing parameter, encoded slash/underscore in upload ID, extra `=`, and dot-segment path.
+- Commit: `c11c1259a607741ecdb3a036f84a2f7d60feaa2c`.
+- Execution: **not run at checkpoint**. No JUnit, Gradle, lint, emulator, or live OAuth/Drive pass is claimed. Await push-triggered CI for this exact source commit.
