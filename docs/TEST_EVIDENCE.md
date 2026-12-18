@@ -438,3 +438,8 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - `android-instrumented`: success; `Run Android instrumented tests` step success on API 35 emulator.
 - `attach-preview`: skipped by the development-branch guard. Exact test count is not inferred.
 - No live Google OAuth/Drive appData, two-physical-device acceptance, deployment, or independent audit is evidenced by this run.
+
+
+## Drive URL/file-ID boundary tests — 2026-12-18
+- Source commit `0a39a21f18c395bdebfddc994d619d600d4b47c0` adds `acceptsOnlyCanonicalGoogleUploadVariants` in `DriveBackupTargetTest`.
+- Test execution is pending. No Gradle/JUnit/lint/emulator or live Google Drive test is claimed for this commit. Verify the push-triggered workflow on this exact SHA before marking tested.
