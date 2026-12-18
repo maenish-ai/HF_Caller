@@ -74,3 +74,9 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Job `membership` completed successfully: pinned `cryptography==51.0.1` dependency installed, then `python -m unittest discover -s backend -p 'test_*.py' -v` ran **62 tests in 1.785s; OK**. Logs were fetched and inspected; all listed account, admin, device API/crypto, directory, identity, local-service, membership, strict JSON, session inventory/session, and verification tests passed.
 - This validates the offline Python backend policy suite only. It does not validate Android/Gradle/JUnit, app integration, live SMS/OAuth/Drive, deployment, or physical devices.
 - Workflow run: https://github.com/maenish-ai/HF_Caller/actions/runs/50186130541
+
+
+## Android candidate CI trigger — 2026-12-18
+- Android preview workflow push trigger now includes the canonical development branch. It executes the existing JDK 17 assembleDebug, testDebugUnitTest, lintDebug and API 35 emulator instrumentation jobs on candidate pushes.
+- The release-attachment job remains restricted to pushes on main; development-branch runs cannot update the draft release.
+- Implementation commit: `4fa7b295ec17bfc819ddee15a758dbee9c7a3487`. Workflow run outcome not yet verified; Android validation remains Pending.
