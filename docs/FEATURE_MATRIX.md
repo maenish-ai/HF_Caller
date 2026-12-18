@@ -109,3 +109,11 @@ Checkpoint 2026-12-18: Group archive Android instrumentation compilation exposed
 - `GroupStore.expireDue` now clears the temporary encrypted-body BLOB copy and protected replay-witness ciphertext as well as plaintext/digest scratch buffers, using nested `finally` blocks so failure paths are covered.
 - Existing group expiry semantics, tombstone format, database schema, message identity and delivery behavior are unchanged. Implementation commit: `f10ed736a96b9a84c588ba80f0826ce8e6ad7c3b`.
 - Runtime verification remains Pending; no test result is promoted. Exact-head Android CI is the next validation step.
+
+
+## Android CI dependency-rate-limit retry — 2026-12-18
+- Rechecked exact implementation commit `f10ed736a96b9a84c588ba80f0826ce8e6ad7c3b` via GitHub Actions run [50260995058](https://github.com/maenish-ai/HF_Caller/actions/runs/50260995058).
+- `verify` job succeeded, including the Android assemble/unit-test/lint command and preview APK artifact upload.
+- `android-instrumented` compiled the app and instrumentation APK, booted the API 35 emulator, then failed before test execution because Maven Central returned HTTP 429 while Gradle resolved `org.jetbrains.kotlinx:kotlinx-coroutines-core:1.6.4` for the Android device provider. This is dependency infrastructure throttling, not a test assertion failure; no instrumentation pass is claimed.
+- Requested a retry of the failed job only. GitHub accepted the retry; the run returned to queued state. Await its actual result before promoting emulator verification.
+- No source changes or local tests in this checkpoint. Physical-device acceptance, live Drive OAuth/appData, and independent security review remain unverified. Next: inspect retry logs/results, then continue the highest-priority uncompleted implementation item.
