@@ -969,18 +969,22 @@ internal class GroupStore(
         var removed=0
         for(row in due){
             if(!GroupRetentionPolicy.canDelete(row.expiresAt,now,false))continue
-            val clear=protection.open(row.encryptedBody,"text",row.groupId,row.sender,row.messageId)
-            try{
-                val digest=MessageDigest.getInstance("SHA-256").digest(clear)
-                try{
-                    val protectedDigest=protection.seal(digest,"expired-text",row.groupId,row.sender,
-                        row.messageId,row.revision.toString())
-                    check(db.insertOrThrow("group_text_deleted",null,ContentValues().apply{
-                        put("group_id",row.groupId);put("sender",row.sender);put("message_id",row.messageId)
-                        put("revision",row.revision);put("digest",protectedDigest);put("deleted",now)
-                    })!=-1L)
-                }finally{digest.fill(0)}
-            }finally{clear.fill(0)}
+            try {
+                val clear=protection.open(row.encryptedBody,"text",row.groupId,row.sender,row.messageId)
+                try {
+                    val digest=MessageDigest.getInstance("SHA-256").digest(clear)
+                    try {
+                        val protectedDigest=protection.seal(digest,"expired-text",row.groupId,row.sender,
+                            row.messageId,row.revision.toString())
+                        try {
+                            check(db.insertOrThrow("group_text_deleted",null,ContentValues().apply{
+                                put("group_id",row.groupId);put("sender",row.sender);put("message_id",row.messageId)
+                                put("revision",row.revision);put("digest",protectedDigest);put("deleted",now)
+                            })!=-1L)
+                        } finally { protectedDigest.fill(0) }
+                    } finally { digest.fill(0) }
+                } finally { clear.fill(0) }
+            } finally { row.encryptedBody.fill(0) }
             check(db.delete("group_text","group_id=? AND sender=? AND message_id=?",
                 arrayOf(row.groupId,row.sender,row.messageId))==1)
             // The AFTER DELETE trigger removes expiry metadata and per-recipient delivery rows.
