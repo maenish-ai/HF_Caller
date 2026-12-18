@@ -16,7 +16,7 @@ on:
       - 'gradlew'
       - 'gradlew.bat'
   push:
-    branches: [main]
+    branches: [main, codex/hf-caller-master-development]
     paths:
       - '.github/workflows/preview.yml'
       - 'app/**'
