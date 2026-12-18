@@ -343,3 +343,8 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - Workflow commit: `4fa7b295ec17bfc819ddee15a758dbee9c7a3487`.
 - Safety: `attach-preview` remains guarded by `github.ref == 'refs/heads/main'`; this development-branch workflow cannot attach an APK to the draft release.
 - At documentation checkpoint, the workflow result is not yet available/verified. No Android build, JUnit, lint or emulator pass is claimed. Recheck the exact workflow commit's push event before promoting any test status.
+
+
+## Android candidate CI failure and resource fix — 2026-12-18
+- Run [50196223475](https://github.com/maenish-ai/HF_Caller/actions/runs/50196223475), workflow commit `4fa7b295ec17bfc819ddee15a758dbee9c7a3487`: JDK 17 and Android SDK setup succeeded; `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` stopped at `:app:mergeDebugResources` because AAPT rejected `app/src/main/res/values-en/strings.xml:416` (`group_retention_note`, invalid unicode escape sequence). Instrumentation and preview artifact steps were skipped. No unit-test, lint, assemble or emulator pass is claimed for this run.
+- Corrected the English sentence from "members' copies" to "copies held by other members". Commit `c1c3700ed1e6636d2ef7a1b52c6ce464abcafa1d`. Awaiting a new exact-head CI run; no runtime result for this fix yet.
