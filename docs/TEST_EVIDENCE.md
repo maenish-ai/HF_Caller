@@ -348,3 +348,8 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 ## Android candidate CI failure and resource fix — 2026-12-18
 - Run [50196223475](https://github.com/maenish-ai/HF_Caller/actions/runs/50196223475), workflow commit `4fa7b295ec17bfc819ddee15a758dbee9c7a3487`: JDK 17 and Android SDK setup succeeded; `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` stopped at `:app:mergeDebugResources` because AAPT rejected `app/src/main/res/values-en/strings.xml:416` (`group_retention_note`, invalid unicode escape sequence). Instrumentation and preview artifact steps were skipped. No unit-test, lint, assemble or emulator pass is claimed for this run.
 - Corrected the English sentence from "members' copies" to "copies held by other members". Commit `c1c3700ed1e6636d2ef7a1b52c6ce464abcafa1d`. Awaiting a new exact-head CI run; no runtime result for this fix yet.
+
+
+## Android CI lint failure and correction — 2026-12-18
+- Run [50203618482](https://github.com/maenish-ai/HF_Caller/actions/runs/50203618482), head `c1c3700ed1e6636d2ef7a1b52c6ce464abcafa1d`: JDK 17/SDK setup succeeded; `:app:assembleDebug` and `:app:testDebugUnitTest` completed successfully. `:app:lintDebug` failed with exactly one error: `MissingTranslation` for `app_name` in `values/strings.xml`; 23 warnings were reported. Instrumentation and artifact steps were skipped. Overall workflow conclusion: failure.
+- Correction commit `ad1f4723cd470230aca8b7728e98f90f7ee9a1ac` marks the constant product identifier `HF_Caller` as `translatable="false"`. This is a resource metadata correction, not a translation or runtime behavior change. No result for the correction is claimed until a new exact-head workflow completes.
