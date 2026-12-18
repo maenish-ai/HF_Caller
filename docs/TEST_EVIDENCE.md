@@ -366,3 +366,11 @@ Checkpoint 2026-12-17: completed-file archive store now clears the temporary who
 - `verify` job: JDK 17 and Android SDK setup succeeded; `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` succeeded; preview APK artifact upload succeeded.
 - `android-instrumented` job: API 35 emulator setup and `:app:connectedDebugAndroidTest` step succeeded. Exact test count was not captured in the job summary and is not inferred.
 - `attach-preview` was skipped as intended on the development branch. This run does not establish physical-phone acceptance, Drive OAuth/provider acceptance, live service deployment, or production readiness.
+
+
+## Exact-state automation review — 2026-12-18 10:45 +0300
+- Live branch head: `a38c5faf6de648fcc186d79d4b81b7d1979bc0fc`; main: `f04cb41e634381790a56974f804dcbd19e431db1`; compare 405 ahead / 0 behind.
+- Android run [50219547647](https://github.com/maenish-ai/HF_Caller/actions/runs/50219547647), tested SHA `50597e2d2662d38af22ec3b74b207e226ff81ea0`, completed success. `verify` job succeeded including JDK17/SDK setup, assembleDebug, testDebugUnitTest, lintDebug and preview APK artifact upload. `android-instrumented` succeeded with API 35 emulator and `connectedDebugAndroidTest`. `attach-preview` skipped by main-only guard. Exact test count was not inferred. This is not a run on the current docs head and not physical-device evidence.
+- Backend run [50186130541](https://github.com/maenish-ai/HF_Caller/actions/runs/50186130541), tested workflow SHA `4ef92742411ac1adeb100ca32a9630ed8cfda8ee`, completed success; 62 Python backend unittest cases passed in 1.785s. This does not validate Android integration or live services.
+- Current head status API returned `pending` with zero status contexts; no workflow run exists for `a38c5fa` at review time. No tests executed during this review.
+- Drive implementation/test source was inspected but not executed here; no OAuth credential, live Drive call, physical phone, or external security audit used.
