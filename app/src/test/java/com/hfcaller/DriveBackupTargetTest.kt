@@ -43,4 +43,23 @@ class DriveBackupTargetTest {
                 runCatching{DriveLocationPolicy.uploadPath(bad)}.isFailure)
         }
     }
+    @Test fun acceptsOnlyCanonicalGoogleUploadVariants(){
+        val base="https://www.googleapis.com/upload/drive/v3/files"
+        val accepted=listOf(
+            "$base?uploadType=resumable&upload_id=abc_123-xy",
+            "https://www.googleapis.com:443/upload/drive/v3/files?upload_id=abc_123-xy&uploadType=resumable"
+        )
+        for(value in accepted){
+            assertTrue("Rejected valid Google upload URL: $value",
+                runCatching{DriveLocationPolicy.uploadPath(value)}.isSuccess)
+        }
+        for(id in listOf("", "a/b", "a%2Fb", "a b", "a\\\\b", "a?b", "a#b", "a=b")){
+            assertFalse("Accepted unsafe Drive file ID: $id",DriveLocationPolicy.validId(id))
+        }
+        for(id in listOf("a","A_2-b","0".repeat(512))){
+            assertTrue("Rejected valid Drive file ID",DriveLocationPolicy.validId(id))
+        }
+        assertFalse(DriveLocationPolicy.validId("0".repeat(513)))
+    }
+
 }
