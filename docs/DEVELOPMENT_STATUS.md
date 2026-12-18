@@ -586,3 +586,10 @@ Checkpoint 2026-12-17 — sender-cancel manifest digest cleanup
 - Android preview workflow run [50196223475](https://github.com/maenish-ai/HF_Caller/actions/runs/50196223475) on implementation commit `4fa7b295ec17bfc819ddee15a758dbee9c7a3487` failed at `:app:mergeDebugResources`: AAPT reported invalid unicode escape in English `group_retention_note` at `values-en/strings.xml:416`. Unit tests, lint and instrumentation were not reached.
 - Fixed the English resource wording to avoid the problematic apostrophe sequence ("copies held by other members"); Arabic wording unchanged. Source commit: `c1c3700ed1e6636d2ef7a1b52c6ce464abcafa1d`.
 - No Android test pass is claimed yet. Next: recheck CI on the fix commit; if green, inspect subsequent unit/lint/instrumentation failures. Physical-device and live Drive acceptance remain open.
+
+
+## Android lint follow-up — 2026-12-18
+- Re-read exact branch and main refs at session start: development `1dd3dadecc51b8cc47dc9d5e323ad1c2987c4d14`; main `f04cb41e634381790a56974f804dcbd19e431db1`.
+- Inspected Android CI run [50203618482](https://github.com/maenish-ai/HF_Caller/actions/runs/50203618482) for resource-fix commit `c1c3700ed1e6636d2ef7a1b52c6ce464abcafa1d`. JDK 17 and Android SDK setup succeeded; `:app:assembleDebug` and `:app:testDebugUnitTest` completed successfully. `:app:lintDebug` failed on one existing actionable `MissingTranslation`: base `app_name` had no English translation. Emulator instrumentation and artifact steps were skipped.
+- Fixed the lint finding by marking the invariant product identifier `HF_Caller` as `translatable="false"` in `app/src/main/res/values/strings.xml`; implementation commit `ad1f4723cd470230aca8b7728e98f90f7ee9a1ac`.
+- Next: verify exact-head Android CI; if lint passes, review remaining warnings and proceed to outstanding archive/Drive integration and physical acceptance. No live OAuth, deployment, release, or physical-device test performed.
